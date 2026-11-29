@@ -89,11 +89,36 @@ namespace Marabook.App
             return Settings.AppSettings.DisplayGesture(gesture);
         }
 
+        /// <summary>La largeur au-delà de laquelle une phrase d'un menu revient à la ligne.</summary>
+        public const double MenuNoteWidth = 340;
+
+        /// <summary>UNE PHRASE DANS UN MENU (29/11/2026, Rémi : une règle de grammaire « qui faisait la
+        /// largeur de mon écran ») : l'entrée qui EXPLIQUE — le signalement du correcteur, à la couleur
+        /// de sa catégorie — tient dans la largeur d'un menu et revient à la ligne. Inerte, comme un
+        /// intitulé ; l'appelant la rallume s'il lui donne un geste.</summary>
+        public static MenuItem MenuNote(string text, IBrush ink)
+        {
+            var label = new TextBlock { Text = text ?? "", TextWrapping = TextWrapping.Wrap, MaxWidth = MenuNoteWidth };
+            var item = new MenuItem { Header = label, IsEnabled = false, Tag = "menu-note" };
+            if (ink != null) { label.Foreground = ink; item.Foreground = ink; }
+            return item;
+        }
+
+        /// <summary>Le texte d'une entrée de menu, qu'elle soit une chaîne ou une phrase (MenuNote).</summary>
+        public static string MenuText(object entry)
+        {
+            var item = entry as MenuItem;
+            if (item == null) return null;
+            var label = item.Header as TextBlock;
+            return label != null ? label.Text : item.Header as string;
+        }
+
         // UN SEUL MENU CONTEXTUEL À LA FOIS (29/09) : un clic droit dans
         // l'éditeur pouvait ouvrir un second menu sans fermer le premier,
         // qui restait alors planté à l'écran, sans moyen de le fermer. Tout
         // menu ouvert à la main passe ici : le précédent se ferme d'abord.
         private static ContextMenu _openMenu;
+        internal static ContextMenu OpenMenuForProbe { get { return _openMenu; } }
 
         public static void ShowMenu(ContextMenu menu, Control target)
         {

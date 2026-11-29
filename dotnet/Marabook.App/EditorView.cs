@@ -87,7 +87,8 @@ namespace Marabook.App
         private Border _searchBar;
         private TextBox _searchBox, _replaceBox;
         private CheckBox _caseCheck;
-        private CheckBox _wholeWordCheck;
+        private ToggleButton _wholeWordCheck; // le bouton « Mot » du rail, plus une case (29/11)
+        private string _searchPrefill;        // la sélection posée dans le champ par Ctrl+F : pas de saut vers la première occurrence
         private PivotSearch.Match _searchCurrent; // résultat courant (composé)
         private TextBlock _searchInfo;
 
@@ -95,6 +96,10 @@ namespace Marabook.App
 
         // ---- correction (batch 26) : le pilote, ses signalements, son panneau
         private readonly Correction.CheckerHost _checkHost = new Correction.CheckerHost();
+        private DispatcherTimer _deferredTimer; // les réponses différées de la grammaire, une passe par battement (29/11)
+        private const int DeferredPassMs = 400, ScrollRestMs = 250;
+        private long _lastScrollTick;
+        private int _deferredPasses;
         private Correction.SpellChecker _spellChecker; // null sans dictionnaire
         private readonly Correction.RepetitionChecker _repetitionChecker = new Correction.RepetitionChecker();
         // b45 : les verbes de dialogue (incises), et la racine des mots pour
@@ -297,6 +302,20 @@ namespace Marabook.App
             _checkHost.GlobalIgnored = Settings.AppSettings.ProofIgnored;
             _checkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
             _checkTimer.Tick += delegate { _checkTimer.Stop(); RunCheck(); };
+            // LES RÉPONSES DIFFÉRÉES, ESPACÉES (29/11/2026, Rémi : « soucis de performance en scrollant ») : la
+            // grammaire d'un long écrit répond par lots pendant de longues secondes, et chaque lot relançait
+            // une passe entière (signalements, panneau, bulles) — mesuré : 100 ms de gel par lot sur 250 pages,
+            // autant de saccades sous la molette. Une passe toutes les 400 ms au plus, et jamais pendant que la
+            // page défile : elle attend que la molette se pose.
+            _deferredTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(DeferredPassMs) };
+            _deferredTimer.Tick += delegate
+            {
+                if (Environment.TickCount64 - _lastScrollTick < ScrollRestMs) return; // au prochain battement
+                _deferredTimer.Stop();
+                _deferredRepaintQueued = false;
+                _deferredPasses++;
+                RunCheck(true);
+            };
             // Le différé (batch 29, lot A) : l'événement arrive sur un thread
             // du pool — UN passage Dispatcher par LOT de réponses, coalescé
             // par le drapeau (dix réponses rapprochées = une repeinture).
@@ -304,11 +323,7 @@ namespace Marabook.App
             {
                 if (_deferredRepaintQueued) return;
                 _deferredRepaintQueued = true;
-                Ui.Post(DispatcherPriority.Background, new Action(delegate
-                    {
-                        _deferredRepaintQueued = false;
-                        RunCheck(); // tout est en cache : passe quasi gratuite
-                    }));
+                Ui.Post(DispatcherPriority.Background, new Action(delegate { if (!_deferredTimer.IsEnabled) _deferredTimer.Start(); }));
             };
         }
 
@@ -500,7 +515,10 @@ namespace Marabook.App
                 // Une seconde après la dernière frappe (09/10) : la première
                 // occurrence de l'écrit est sélectionnée, sans Entrée.
                 _searchJump.Stop();
-                if (!string.IsNullOrEmpty(_searchBox.Text)) _searchJump.Start();
+                // La sélection posée par Ctrl+F (29/11) : on est DÉJÀ sur une occurrence, la vue ne bouge pas.
+                var prefilled = _searchPrefill != null && _searchPrefill == _searchBox.Text;
+                _searchPrefill = null;
+                if (!string.IsNullOrEmpty(_searchBox.Text) && !prefilled) _searchJump.Start();
             };
             _searchJump = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _searchJump.Tick += delegate { _searchJump.Stop(); JumpToFirstMatch(); };
@@ -519,13 +537,20 @@ namespace Marabook.App
             };
             panel.Children.Add(_caseCheck);
 
-            _wholeWordCheck = new CheckBox
+            // « Mot entier » : le bouton à bascule du panneau Recherche du rail (29/11, Rémi), plus une case.
+            _wholeWordCheck = new ToggleButton
             {
-                Content = "Mot entier",
+                Classes = { Marabook.App.Theme.Owned },
+                Content = new TextBlock { Text = "Mot", FontSize = 11 },
+                Padding = new Thickness(7, 1, 7, 1),
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = Chrome.SoftText,
-                Margin = new Thickness(0, 0, 10, 0)
+                Margin = new Thickness(0, 0, 10, 0),
+                Focusable = false,
+                Tag = "search-whole-word",
+                [ToolTip.TipProperty] = "Mot entier"
             };
+            // Le compte suit la bascule, comme il suit la frappe.
+            _wholeWordCheck.IsCheckedChanged += delegate { if (_searchBar.IsVisible) { _searchCurrent = null; ShowSearchCount(); } };
             panel.Children.Add(_wholeWordCheck);
 
             var findPrevious = Buttons.Icon("previous", "Occurrence précédente", Buttons.Compact, Buttons.Look.Outline);
@@ -905,6 +930,15 @@ namespace Marabook.App
 
         public event Action<string, Correction.StyleReport> StyleReportReady;
         internal void ShowStyleReportForProbe() { ShowStyleReport(); }
+        internal void RunCheckForProbe() { RunCheck(); }
+        /// <summary>Sonde (29/11) : une réponse différée qui arrive, comme du fil de la grammaire.</summary>
+        internal void DeferredArrivedForProbe()
+        {
+            if (_deferredRepaintQueued) return;
+            _deferredRepaintQueued = true;
+            if (!_deferredTimer.IsEnabled) _deferredTimer.Start();
+        }
+        internal int DeferredPassesForProbe { get { return _deferredPasses; } }
 
         // ============================================================ correction
 
@@ -1204,7 +1238,9 @@ namespace Marabook.App
         /// <summary>La passe de correction complète : pilote → ondulés →
         /// panneau. Synchrone sur le fil UI, coût mesuré 46 ms / 50 000 mots
         /// (C5) — bien en deçà du debounce de 600 ms qui l'appelle.</summary>
-        private void RunCheck()
+        private void RunCheck() { RunCheck(false); }
+
+        private void RunCheck(bool deferred)
         {
             if (_checkTimer != null) _checkTimer.Stop();
             if (_item == null || !ComposedActive
@@ -1215,9 +1251,13 @@ namespace Marabook.App
                 RebuildCorrectionPanel();
                 return;
             }
+            var perf = Perf.Begin();
             _findings = _checkHost.Run(_item.Document, _styles);
             _composed.SetFindings(_findings);
             RebuildCorrectionPanel();
+            Perf.End("correction : passe", perf);
+            // Une réponse différée (29/11) ne déplace aucune ligne : les bulles restent où elles sont.
+            if (deferred) return;
             // Les bulles suivent la recomposition (leurs lignes ont pu bouger
             // sous la frappe) — même debounce, jamais pendant la saisie en
             // bulle (garde anti-vol de focus).
@@ -1813,6 +1853,8 @@ namespace Marabook.App
             annotation.Resolved = !annotation.Resolved;
             if (ComposedActive) _composed.RefreshAnnotation(annotation.Id);
             NotifyEdited();
+            _forceBubbleRebuild = true;   // la bulle a le clavier (son bouton) : elle se rebâtit quand même, « Rouvrir » à la place
+            _focusBubbleRequested = true; // …et le rend à son champ, pour se replier quand on la quitte
             RebuildAnnotationsPanel();
         }
 
@@ -1825,6 +1867,7 @@ namespace Marabook.App
             if (ComposedActive) _composed.ClearAnnotation(annotation.Id);
             _item.Document.Annotations.Remove(annotation);
             NotifyEdited();
+            _forceBubbleRebuild = true;
             RebuildAnnotationsPanel();
         }
 
@@ -1856,9 +1899,13 @@ namespace Marabook.App
         private bool _focusBubbleRequested; // création : champ prêt à la frappe
         private TextBox _activeBubbleEditor;
 
+        private bool _forceBubbleRebuild; // Résoudre / Supprimer : la bulle se rebâtit même si elle a le clavier (29/11)
+
         private void RebuildAnnotationBubbles()
         {
-            RebuildAnnotationBubbles(false);
+            var force = _forceBubbleRebuild;
+            _forceBubbleRebuild = false;
+            RebuildAnnotationBubbles(force);
         }
 
         /// <summary>Reconstruit les bulles de commentaire à droite des pages.
@@ -1867,21 +1914,23 @@ namespace Marabook.App
         /// outre la garde anti-vol de focus (dépliage/repli volontaire).</summary>
         private void RebuildAnnotationBubbles(bool force)
         {
+            var perf = Perf.Begin();
+            try { RebuildAnnotationBubblesCore(force); }
+            finally { Perf.End("annotations : bulles", perf); }
+        }
+
+        private void RebuildAnnotationBubblesCore(bool force)
+        {
             if (_composed == null) return;
             var layer = _composed.AnnotationBubbleLayer;
-            // Ne pas voler le focus d'une bulle en cours de frappe.
+            // Ne pas voler le focus d'une bulle en cours de frappe — ni la rebâtir sous un bouton qu'on
+            // est en train de cliquer (29/11) : une passe de correction tombée entre la pression et le
+            // relâchement remplaçait « Résoudre » par un jumeau, et le clic se perdait.
             if (!force)
                 foreach (var child in layer.Children)
                 {
                     var host = child as Border;
-                    if (host == null) continue;
-                    var panel = host.Child as StackPanel;
-                    if (panel == null) continue;
-                    foreach (var inner in panel.Children)
-                    {
-                        var focused = inner as TextBox;
-                        if (focused != null && focused.IsFocused) return;
-                    }
+                    if (host != null && Ui.FocusWithin(host)) return;
                 }
             layer.Children.Clear();
             layer.Width = 0;
@@ -1896,13 +1945,14 @@ namespace Marabook.App
             var pageRight = _composed.PagesRightX();
             if (pageRight <= 0) return;
 
+            var anchors = _composed.AnnotationAnchorYs(); // toutes les ancres en une traversée (29/11)
             var lastBottom = 0.0;
             foreach (var id in order)
             {
                 var annotation = _item.Document.FindAnnotation(id);
                 if (annotation == null) continue;
-                var y = _composed.AnnotationAnchorY(id); // en colonne
-                if (y < 0) continue;
+                double y; // en colonne
+                if (!anchors.TryGetValue(id, out y) || y < 0) continue;
                 y = Math.Max(y, lastBottom + 6);
 
                 var bubble = BuildAnnotationBubble(annotation, gold, bubbleWidth, layer);
@@ -1999,11 +2049,17 @@ namespace Marabook.App
                 var resolve = SmallButton(annotation.Resolved ? "Rouvrir" : "Résoudre",
                     delegate { ToggleAnnotationResolved(annotation); });
                 resolve.FontSize = 10;
+                // LE CLAVIER RESTE DANS LA BULLE (29/11/2026, Rémi : « on ne peut plus résoudre ou supprimer les
+                // annotations ») : ces boutons ne prenaient pas le clavier (Buttons.Dress), la pression de la
+                // souris l'envoyait donc à la page — la bulle, le croyant parti, se repliait AVANT le
+                // relâchement, et le clic tombait dans le vide. Eux le prennent : il ne quitte pas la bulle.
+                resolve.Focusable = true;
                 ToolTip.SetTip(resolve, annotation.Resolved ? "Réactiver l'annotation" : "Marquer comme traitée");
                 buttons.Children.Add(resolve);
                 var remove = SmallButton("Supprimer",
                     delegate { DeleteAnnotation(annotation); });
                 remove.FontSize = 10;
+                remove.Focusable = true;
                 ToolTip.SetTip(remove, "Supprimer le commentaire");
                 buttons.Children.Add(remove);
                 panel.Children.Add(buttons);
@@ -2189,7 +2245,7 @@ namespace Marabook.App
             };
             centerHost.Children.Add(_rulerV);
             centerHost.Children.Add(_rulerH);
-            _composed.ScrollChanged += delegate { UpdateRulers(); };
+            _composed.ScrollChanged += delegate { _lastScrollTick = Environment.TickCount64; UpdateRulers(); };
             Children.Add(centerHost); // last child fills the remaining space
 
             AddHandler(PointerWheelChangedEvent, delegate(object sender, PointerWheelEventArgs e)
@@ -2588,6 +2644,16 @@ namespace Marabook.App
             _searchBar.IsVisible = true;
             _searchInfo.Text = "";
             _searchCurrent = null;
+            // LE MOT SÉLECTIONNÉ PASSE DANS LE CHAMP (29/11/2026, Rémi) : Ctrl+F sur un mot surligné le
+            // cherche tout de suite — Entrée mène à l'occurrence suivante. Une sélection de plusieurs
+            // paragraphes n'est pas une recherche : le champ garde ce qu'il avait.
+            var selected = ComposedActive ? _composed.SelectedPlainText() : null;
+            if (!string.IsNullOrWhiteSpace(selected) && selected != _searchBox.Text)
+            {
+                _searchPrefill = selected;
+                _searchBox.Text = selected;
+            }
+            if (!string.IsNullOrEmpty(_searchBox.Text)) ShowSearchCount();
             _searchBox.Focus();
             _searchBox.SelectAll();
         }
@@ -2660,6 +2726,7 @@ namespace Marabook.App
             _searchBox.Text = needle;
         }
         internal string SearchInfoForProbe { get { return _searchInfo.Text; } }
+        internal string SearchTextForProbe { get { return _searchBox.Text; } }
 
         /// <summary>Sonde (hotfix 1.0.3-a) : cherche depuis la barre et rend
         /// le texte du compteur.</summary>

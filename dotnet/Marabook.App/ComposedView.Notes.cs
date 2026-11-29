@@ -288,7 +288,7 @@ namespace Marabook.App
             Canvas.SetLeft(_caretBar, x);
             Canvas.SetTop(_caretBar, y + 1);
             _caretBar.Height = Math.Max(8, caretLine.Height - 2);
-            _caretBar.IsVisible = true;
+            _caretBar.IsVisible = !WindowInactive();
             EnsureCaretVisible(y, caretLine.Height);
         }
 

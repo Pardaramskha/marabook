@@ -226,11 +226,59 @@ namespace Marabook.App
         /// pour le taire ; null = jamais (un seul écrit à l'écran).</summary>
         public Func<bool> CaretHidden;
         internal bool CaretShownForProbe { get { return _caretBar.IsVisible; } }
+        /// <summary>Sonde (29/11) : le milieu du caret, dans la fenêtre — où cliquer pour viser un mot.</summary>
+        internal Point? CaretPointForProbe()
+        {
+            var top = TopLevel.GetTopLevel(this);
+            if (top == null) return null;
+            return _overlay.TranslatePoint(new Point(Canvas.GetLeft(_caretBar) + 3, Canvas.GetTop(_caretBar) + _caretBar.Height / 2), top);
+        }
         /// <summary>Le caret se remet à jour tout de suite (le clavier vient de changer de côté).</summary>
         public void RefreshCaretNow()
         {
             if (_item == null) return;
-            _caretBar.IsVisible = _selectedImage == null && !(CaretHidden != null && CaretHidden());
+            _caretBar.IsVisible = !CaretSilenced();
+        }
+
+        /// <summary>LE CARET D'UNE FENÊTRE QUI N'EST PLUS DEVANT (29/11/2026, Rémi) : passé sur une autre
+        /// application ou un autre écran, le trait qui clignote dans Marabook attirait l'œil pour rien — il
+        /// s'éteint tant que la fenêtre n'a pas la main, et revient avec elle. Comme partout ailleurs.</summary>
+        private Window _caretWindow;
+        internal bool? WindowActiveForProbe; // la sonde sans écran n'a pas de fenêtre au premier plan
+
+        private bool WindowInactive()
+        {
+            if (WindowActiveForProbe.HasValue) return !WindowActiveForProbe.Value;
+            return _caretWindow != null && !_caretWindow.IsActive;
+        }
+
+        /// <summary>Le caret se tait : une image a la main, l'autre moitié de la vue scindée a le clavier,
+        /// ou la fenêtre n'est plus devant.</summary>
+        private bool CaretSilenced()
+        {
+            return _selectedImage != null || (CaretHidden != null && CaretHidden()) || WindowInactive();
+        }
+
+        private void OnCaretWindowActivity(object sender, EventArgs e) { RefreshCaretNow(); }
+
+        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToVisualTree(e);
+            _caretWindow = TopLevel.GetTopLevel(this) as Window;
+            if (_caretWindow == null) return;
+            _caretWindow.Activated += OnCaretWindowActivity;
+            _caretWindow.Deactivated += OnCaretWindowActivity;
+        }
+
+        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+        {
+            if (_caretWindow != null)
+            {
+                _caretWindow.Activated -= OnCaretWindowActivity;
+                _caretWindow.Deactivated -= OnCaretWindowActivity;
+                _caretWindow = null;
+            }
+            base.OnDetachedFromVisualTree(e);
         }
         public event Action<string> LinkClicked;
         public event Action<LexiconEntry, bool> DefinitionRequested; // « Afficher la définition » (18/09), portée projet
@@ -308,7 +356,7 @@ namespace Marabook.App
                 // Une image sélectionnée (0.50.0) : pas de caret qui clignote,
                 // c'est elle qui a la main (ses poignées le disent).
                 if (_selectedImage != null) { _caretBar.IsVisible = false; return; }
-                if (CaretHidden != null && CaretHidden()) { _caretBar.IsVisible = false; return; }
+                if (CaretSilenced()) { _caretBar.IsVisible = false; return; } // l'autre moitié a le clavier, ou la fenêtre n'est plus devant (29/11)
                 // Accessibilité (22/11) : un curseur qui ne clignote pas reste allumé.
                 _caretBar.IsVisible = _item != null && (Marabook.Settings.AppSettings.SteadyCaret || !_caretBar.IsVisible);
             };
@@ -975,7 +1023,7 @@ namespace Marabook.App
             Canvas.SetLeft(_caretBar, x);
             Canvas.SetTop(_caretBar, y + 1);
             _caretBar.Height = Math.Max(8, line.Height - 2);
-            _caretBar.IsVisible = _selectedImage != null || (CaretHidden != null && CaretHidden()) ? false : true;
+            _caretBar.IsVisible = !CaretSilenced();
 
             EnsureCaretVisible(y, line.Height);
             RaisePageInfo();
@@ -1407,15 +1455,14 @@ namespace Marabook.App
             var editItems = menu.Items.Count;
 
             // — Les signalements de correction sous le pointeur, en tête.
+            var spellingItems = 0; // ce qui est déjà posé en tête du menu
             foreach (var finding in findings)
             {
                 var findingRef = finding;
-                var header = new MenuItem
-                {
-                    Header = finding.Message,
-                    IsEnabled = false,
-                    Foreground = ComposedRenderer.FindingPen(finding).Brush
-                };
+                var section = new List<Control>();
+                // La phrase qui explique revient à la ligne (29/11, Rémi : « une qui faisait la largeur de
+                // mon écran ») : le menu garde une largeur de menu.
+                var header = Ui.MenuNote(finding.Message, ComposedRenderer.FindingPen(finding).Brush);
                 // Une répétition (29/09) : survoler le signalement éclaire
                 // l'occurrence précédente dans le texte (projecteur) — le
                 // clic ne fait rien. Actif, sinon la souris ne l'atteint pas.
@@ -1432,7 +1479,7 @@ namespace Marabook.App
                     header.Click += delegate(object sender, Avalonia.Interactivity.RoutedEventArgs args) { args.Handled = true; };
                     menu.Closed += delegate { ClearSpotlight(); };
                 }
-                menu.Items.Add(header);
+                section.Add(header);
                 // Suggestions À LA DEMANDE (batch 27) : le calcul n'a pas eu
                 // lieu pendant la passe, il a lieu ici, au moment de montrer.
                 var provider = SuggestionProvider;
@@ -1447,7 +1494,7 @@ namespace Marabook.App
                         FontWeight = FontWeight.SemiBold
                     };
                     apply.Click += delegate { ApplySuggestion(findingRef, suggestionRef); };
-                    menu.Items.Add(apply);
+                    section.Add(apply);
                 }
                 var here = new MenuItem
                 {
@@ -1458,7 +1505,7 @@ namespace Marabook.App
                     var handler = FindingIgnoreHere;
                     if (handler != null) handler(findingRef);
                 };
-                menu.Items.Add(here);
+                section.Add(here);
                 // « Ignorer cette règle » (batch 29) : réservé au
                 // grammatical — un RuleId d'orthographe (« spelling ») ou de
                 // répétition couvrirait TOUT le vérificateur.
@@ -1474,7 +1521,7 @@ namespace Marabook.App
                         var handler = FindingIgnoreRule;
                         if (handler != null) handler(findingRef);
                     };
-                    menu.Items.Add(rule);
+                    section.Add(rule);
                 }
                 // Un indice de style morphologique (adverbe, verbe terne) ne
                 // propose pas d'ignorer LE MOT dans le projet : cela
@@ -1490,7 +1537,7 @@ namespace Marabook.App
                         var handler = FindingIgnoreProject;
                         if (handler != null) handler(findingRef);
                     };
-                    menu.Items.Add(inProject);
+                    section.Add(inProject);
                 }
                 // « Ajouter au dictionnaire » ENSEIGNE un mot (dictionnaires
                 // personnels du lot D) — rien à voir avec « ignorer », qui
@@ -1521,9 +1568,18 @@ namespace Marabook.App
                         if (handler != null) handler(findingRef, false);
                     };
                     learn.Items.Add(everywhere);
-                    menu.Items.Add(learn);
+                    section.Add(learn);
                 }
-                menu.Items.Add(new Separator());
+                section.Add(new Separator());
+                // L'ORTHOGRAPHE D'ABORD (29/11/2026, Rémi, en pleine correction) : sur un mot mal écrit, on
+                // vient chercher la bonne graphie — ses propositions passent AVANT Couper / Copier / Coller.
+                // Les autres signalements (grammaire, typographie, style, répétition) restent après l'édition.
+                if (findingRef.CheckerId == "spelling")
+                {
+                    foreach (var entry in section) menu.Items.Insert(spellingItems++, entry);
+                    editItems += section.Count;
+                }
+                else foreach (var entry in section) menu.Items.Add(entry);
             }
 
             // — Les synonymes du mot (batch 44) : un sous-menu qui ne demande
@@ -3817,6 +3873,63 @@ namespace Marabook.App
         {
             var composition = _engine == null ? null : _engine.Current;
             return composition == null ? 0 : composition.PageWidthPx;
+        }
+
+        /// <summary>Les ordonnées de TOUTES les annotations en une traversée (29/11/2026) : poser les
+        /// bulles demandait AnnotationAnchorY une par une — chaque appel reparcourait les paragraphes
+        /// puis toutes les lignes de toutes les pages (40 annotations sur 250 pages : 20 ms par pose).
+        /// Mêmes valeurs qu'AnnotationAnchorY ; une annotation sans ancre n'y figure pas.</summary>
+        public Dictionary<string, double> AnnotationAnchorYs()
+        {
+            var result = new Dictionary<string, double>(StringComparer.Ordinal);
+            var composition = _engine == null ? null : _engine.Current;
+            if (_item == null || composition == null) return result;
+            // Le début de chaque annotation : son premier run, dans l'ordre du texte.
+            var starts = new Dictionary<int, List<KeyValuePair<string, int>>>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (var p = 0; p < _item.Document.Paragraphs.Count; p++)
+            {
+                var cursor = 0;
+                foreach (var run in _item.Document.Paragraphs[p].Runs)
+                {
+                    if (run.AnnotationId != null && seen.Add(run.AnnotationId))
+                    {
+                        // Une image annotée : la bulle à la hauteur de l'image — le chemin d'origine, rare.
+                        if (run.ImageId != null) result[run.AnnotationId] = AnnotationAnchorY(run.AnnotationId);
+                        else
+                        {
+                            List<KeyValuePair<string, int>> list;
+                            if (!starts.TryGetValue(p, out list)) starts[p] = list = new List<KeyValuePair<string, int>>();
+                            list.Add(new KeyValuePair<string, int>(run.AnnotationId, cursor));
+                        }
+                    }
+                    cursor += PivotEdit.IsElement(run) ? 1 : (run.Text ?? "").Length;
+                }
+            }
+            if (starts.Count == 0) return result;
+            var first = new Dictionary<int, double>(); // la première ligne du paragraphe : le repli
+            for (var pageIndex = 0; pageIndex < composition.Pages.Count; pageIndex++)
+            {
+                var pageTop = -1.0;
+                foreach (var placed in composition.Pages[pageIndex].Lines)
+                {
+                    List<KeyValuePair<string, int>> list;
+                    if (!starts.TryGetValue(placed.ParagraphIndex, out list)) continue;
+                    if (pageTop < 0) pageTop = PageTop(pageIndex);
+                    var line = placed.Line;
+                    if (!first.ContainsKey(placed.ParagraphIndex)) first[placed.ParagraphIndex] = pageTop + placed.Y;
+                    foreach (var pair in list)
+                        if (!result.ContainsKey(pair.Key) && pair.Value >= line.Start && pair.Value < Math.Max(line.Start + 1, line.End))
+                            result[pair.Key] = pageTop + placed.Y;
+                }
+            }
+            foreach (var entry in starts)
+                foreach (var pair in entry.Value)
+                {
+                    double y;
+                    if (!result.ContainsKey(pair.Key) && first.TryGetValue(entry.Key, out y)) result[pair.Key] = y;
+                }
+            return result;
         }
 
         /// <summary>Ordonnée, dans la colonne, de la ligne composée qui porte

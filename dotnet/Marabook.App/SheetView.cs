@@ -2788,11 +2788,17 @@ namespace Marabook.App
 
         /// <summary>LE menu du clic droit d'une zone de texte (10/10) — le
         /// même pour le corps Markdown et les champs, calqué sur celui de
-        /// l'éditeur composé : l'édition d'abord, le lien sous le clic, le
-        /// signalement sous le clic (corps seulement) avec ses suggestions.</summary>
+        /// l'éditeur composé : le signalement sous le clic (corps seulement) avec
+        /// ses suggestions, puis l'édition, puis le lien sous le clic.</summary>
         private ContextMenu BuildTextBoxMenu(TextBox box, int index, Correction.Finding finding)
         {
             var menu = new ContextMenu { PlacementTarget = box };
+            // L'orthographe d'abord (29/11, Rémi) : sur un mot mal écrit, ses propositions avant l'édition.
+            if (finding != null && box == _bodyBox)
+            {
+                AddSpellItems(menu, finding);
+                if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            }
             var hasSelection = box.SelectionStart != box.SelectionEnd;
             var cut = new MenuItem { Header = "Couper", InputGesture = new KeyGesture(Key.X, KeyModifiers.Control), IsEnabled = hasSelection && !box.IsReadOnly };
             cut.Click += delegate { box.Cut(); };
@@ -2811,11 +2817,6 @@ namespace Marabook.App
             {
                 menu.Items.Add(new Separator());
                 AddLinkItems(menu, box, link, index);
-            }
-            if (finding != null && box == _bodyBox)
-            {
-                menu.Items.Add(new Separator());
-                AddSpellItems(menu, finding);
             }
             return menu;
         }
@@ -2938,7 +2939,7 @@ namespace Marabook.App
         {
             var checker = Spell();
             if (checker == null || _item == null) return;
-            menu.Items.Add(new MenuItem { Header = finding.Message, IsEnabled = false, Foreground = ComposedRenderer.FindingPen(finding.Category).Brush });
+            menu.Items.Add(Ui.MenuNote(finding.Message, ComposedRenderer.FindingPen(finding.Category).Brush));
             var suggestions = checker.Suggestions(finding.Word);
             var shown = 0;
             foreach (var suggestion in suggestions)
