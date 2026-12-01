@@ -95,7 +95,7 @@ namespace Marabook.Model
         // hors du compte et des paliers (All ne les contient pas).
         public const string Curious = "il-suffit-d-etre-curieux"; // se gagne OU se perd au clic sur sa ligne
         public const string GodComplex = "complexe-de-dieu"; // le nom d'auteur des Préférences est celui de l'auteur de Marabook (1/11 — merci Orteil)
-        // « Doppleganger » (01/12/2026, Rémi) : le succès CLASSIQUE d'une fiche au nom de l'auteur portait le nom ET
+        // « Doppelgänger » (01/12/2026, Rémi) : le succès CLASSIQUE d'une fiche au nom de l'auteur portait le nom ET
         // l'identifiant du secret — l'un débloquait l'autre. Il a désormais les siens ; AppSettings trie les anciens.
         public const string Doppelganger = "doppleganger";
         public static readonly Achievement[] Secrets =
@@ -327,7 +327,7 @@ namespace Marabook.Model
             new Achievement("genealogiste", "Généalogiste", "Dans les fiches de personnages, atteignez un arbre généalogique à plus de vingt personnages ayant chacun·e leur fiche."),
             new Achievement("jamais-content", "Jamais content", "Créez dix catégories de fiches."),
             new Achievement("toujours-plus", "Toujours plus !", "Remplissez intégralement une fiche qui contient plus de 50 champs au total."),
-            new Achievement(Doppelganger, "Doppleganger", "Créez une fiche personnage qui porte le même nom que l'auteur d'un document ou d'un livre."),
+            new Achievement(Doppelganger, "Doppelgänger", "Créez une fiche personnage qui porte le même nom que l'auteur d'un document ou d'un livre."),
 
             new Achievement("terre-brulee", "Terre brûlée", "Supprimez définitivement un élément."),
             new Achievement("masochiste", "Masochiste", "Supprimez définitivement votre vingtième élément."),

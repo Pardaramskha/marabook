@@ -464,6 +464,8 @@ namespace Marabook.App
             // « Composition impossible » crash on adding a document).
             if (item.Document.Paragraphs.Count == 0)
                 item.Document.Paragraphs.Add(new TextParagraph());
+            if (_topTimer != null) { _topTimer.Stop(); _topTimer = null; }
+            RememberView(); // l'écrit qu'on quitte — ou celui-ci même, rechargé — garde sa place (02/12)
             _item = item;
             _styles = styles;
             _setup = setup;
@@ -489,19 +491,33 @@ namespace Marabook.App
             _undo = stacks.Undo;
             _redo = stacks.Redo;
             _lastWasTyping = false;
-            _caretParagraph = 0;
-            _caretOffset = 0;
+            // La place où l'on avait laissé l'écrit (02/12) : le caret tout de suite, la vue une fois les pages posées.
+            var remembered = !ReadOnly && item.View != null && item.View.Length == 5;
+            _caretParagraph = remembered ? Math.Max(0, Math.Min(item.View[0], item.Document.Paragraphs.Count - 1)) : 0;
+            _caretOffset = remembered ? Math.Max(0, item.View[1]) : 0;
             ClearSelection();
             perf = Perf.Begin();
             RebuildPages();
             Perf.End("ouverture : pages", perf);
+            if (remembered) ClampCaret();
             _blink.Start();
-            UpdateCaretVisual();
+            _keepScroll = remembered;
+            try { UpdateCaretVisual(); }
+            finally { _keepScroll = false; }
             RaisePageInfo();
+            if (remembered)
+            {
+                var caretParagraph = _caretParagraph;
+                var caretOffset = _caretOffset;
+                Ui.Post(DispatcherPriority.Background, new Action(delegate { ApplyRememberedView(item, caretParagraph, caretOffset); }));
+            }
+            else if (Viewport.Height > 0) Offset = new Vector(Offset.X, 0); // un écrit jamais quitté s'ouvre en haut
         }
 
         public void Detach()
         {
+            if (_topTimer != null) { _topTimer.Stop(); _topTimer = null; }
+            RememberView(); // 02/12
             CloseNoteEditor(false);
             DeselectImage(false);
             _item = null;
@@ -2343,6 +2359,10 @@ namespace Marabook.App
             // Les macros de styles (1.0.5) : après les actions, un style qui
             // porte la combinaison s'applique au paragraphe.
             if (TryStyleShortcut(e.Key.ToString(), Geo.ToCore(e.KeyModifiers))) { e.Handled = true; return; }
+            // Annuler / Rétablir suivent les Préférences (02/12) : Ctrl+Z et Ctrl+Y étaient câblés ici, et
+            // survivaient à un raccourci changé — ou avalaient la combinaison donnée à une autre action.
+            if (Ui.IsAction(e, "undo")) { Undo(); e.Handled = true; return; }
+            if (Ui.IsAction(e, "redo")) { Redo(); e.Handled = true; return; }
             var ctrl = Ui.HasCommand(e.KeyModifiers);
             var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
             var alt = (e.KeyModifiers & KeyModifiers.Alt) != 0;
@@ -2376,8 +2396,6 @@ namespace Marabook.App
                 case Key.C: if (ctrl) CopySelection(false, !alt); else handled = false; break;
                 case Key.X: if (ctrl) CopySelection(true, !alt); else handled = false; break;
                 case Key.V: if (ctrl) Paste(); else handled = false; break;
-                case Key.Z: if (ctrl) Undo(); else handled = false; break;
-                case Key.Y: if (ctrl) Redo(); else handled = false; break;
                 default: handled = false; break;
             }
             if (handled) e.Handled = true;
@@ -2478,6 +2496,141 @@ namespace Marabook.App
                 Offset = new Vector(Offset.X, Math.Max(0, Math.Min(scrollY, Math.Max(0, Extent.Height - Viewport.Height))));
             }
             else UpdateCaretVisual();
+        }
+
+        // ====================================================== la place retrouvée (02/12)
+
+        private const int ViewAtTop = -100000; // le décalage qui dit « tout en haut » (le caret, lui, peut être ailleurs)
+
+        /// <summary>RETIENT SUR L'ÉCRIT OÙ ON LE LAISSE (02/12, Rémi : « que l'on se retrouve au même
+        /// endroit en le rouvrant ») : le caret, et la ligne en haut de la fenêtre — un paragraphe et
+        /// une position, pas des pixels : la place survit au zoom, au passage Pages / Brouillon et à
+        /// une fermeture de Marabook (BinderItem.View, écrit dans le .plot). Appelé en quittant
+        /// l'écrit (Attach, Detach) et avant un enregistrement.</summary>
+        public void RememberView()
+        {
+            if (_item == null || ReadOnly || _engine == null || _engine.Current == null) return;
+            if (Viewport.Height <= 0) return; // jamais affichée : la place d'avant reste la bonne
+            if (Offset.Y < 1 && _caretParagraph == 0 && _caretOffset == 0) { _item.View = null; return; }
+            int topParagraph = 0, topOffset = 0, delta = ViewAtTop;
+            if (Offset.Y >= 1)
+            {
+                var topY = Offset.Y / _zoom - _column.Margin.Top; // en colonne, à 100 %
+                var composition = _engine.Current;
+                var found = false;
+                for (var p = 0; p < composition.Pages.Count && !found; p++)
+                {
+                    if (p + 1 < composition.Pages.Count && PageTop(p + 1) <= topY) continue; // la page est au-dessus
+                    var pageTop = PageTop(p);
+                    foreach (var placed in composition.Pages[p].Lines)
+                    {
+                        var y = pageTop + placed.Y;
+                        if (y + placed.Line.Height <= topY) continue;
+                        topParagraph = placed.ParagraphIndex;
+                        topOffset = placed.Line.Start;
+                        delta = (int)Math.Round(Math.Max(-5000, Math.Min(5000, topY - y)));
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) return; // rien sous la fenêtre (géométrie pas posée) : on garde l'ancienne place
+            }
+            _item.View = new[] { _caretParagraph, _caretOffset, topParagraph, topOffset, delta };
+        }
+
+        /// <summary>Repose la vue retenue, une fois les pages disposées — sauf si quelqu'un a déjà mené
+        /// le caret ailleurs depuis l'ouverture (un résultat de recherche, un onglet, un lien).</summary>
+        private void ApplyRememberedView(BinderItem item, int caretParagraph, int caretOffset)
+        {
+            if (_item != item || _engine == null || _engine.Current == null) return;
+            if (_caretParagraph != caretParagraph || _caretOffset != caretOffset || HasSelection()) return;
+            var view = item.View;
+            if (view == null || view.Length != 5 || Viewport.Height <= 0) return;
+            double target = 0;
+            if (view[4] != ViewAtTop)
+            {
+                var paragraph = Math.Max(0, Math.Min(view[2], item.Document.Paragraphs.Count - 1));
+                var offset = Math.Max(0, Math.Min(view[3], PivotEdit.FlatLength(item.Document.Paragraphs[paragraph])));
+                int pageIndex;
+                double lineY;
+                var line = LineOf(paragraph, offset, out pageIndex, out lineY);
+                if (line == null) return;
+                target = (_column.Margin.Top + PageTop(pageIndex) + lineY + view[4]) * _zoom;
+            }
+            Offset = new Vector(Offset.X, Math.Max(0, Math.Min(target, Math.Max(0, Extent.Height - Viewport.Height))));
+        }
+
+        /// <summary>La fenêtre est-elle descendue plus bas que la première page (02/12) ? Le bouton
+        /// « Retour en haut » ne paraît qu'alors. En Brouillon — une seule colonne sans fin — la
+        /// hauteur d'une feuille A4 tient lieu de première page.</summary>
+        public bool BelowFirstPage
+        {
+            get
+            {
+                if (_item == null || _engine == null || _engine.Current == null) return false;
+                return Offset.Y > (_column.Margin.Top + Math.Min(_engine.Current.PageHeightPx, 1123)) * _zoom;
+            }
+        }
+
+        private DispatcherTimer _topTimer;
+
+        /// <summary>RETOUR EN HAUT (02/12) : la vue remonte en douceur jusqu'au haut de la première page,
+        /// et le caret s'y repose. Sans animation si les Préférences les coupent ; un coup de molette
+        /// pendant la remontée la laisse tomber (c'est l'auteur qui conduit).</summary>
+        public void ScrollToTop(bool animate)
+        {
+            if (_item == null) return;
+            if (_topTimer != null) { _topTimer.Stop(); _topTimer = null; }
+            Action land = delegate
+            {
+                if (_item == null) return;
+                ClearSelection();
+                _caretParagraph = 0;
+                _caretOffset = 0;
+                ClampCaret();
+                _keepScroll = true;
+                try { UpdateCaretVisual(); }
+                finally { _keepScroll = false; }
+                Offset = new Vector(Offset.X, 0);
+                FocusSurface();
+            };
+            if (!animate || !Marabook.Settings.AppSettings.Animations || Offset.Y < 4) { land(); return; }
+            var from = Offset.Y;
+            var expected = from;
+            var started = DateTime.UtcNow;
+            var item = _item;
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+            _topTimer = timer;
+            timer.Tick += delegate
+            {
+                if (_topTimer != timer) { timer.Stop(); return; }
+                if (_item != item || Math.Abs(Offset.Y - expected) > 3) { timer.Stop(); _topTimer = null; return; } // écrit changé, ou molette reprise
+                var t = (DateTime.UtcNow - started).TotalMilliseconds / 420.0;
+                if (t >= 1) { timer.Stop(); _topTimer = null; land(); return; }
+                var eased = 1 - Math.Pow(1 - t, 3);
+                Offset = new Vector(Offset.X, from * (1 - eased));
+                expected = Offset.Y;
+            };
+            timer.Start();
+        }
+
+        /// <summary>La remontée animée est-elle en cours (sondes) ?</summary>
+        internal bool ScrollingToTop { get { return _topTimer != null; } }
+
+        /// <summary>La ligne du caret dans la colonne (02/12) — le bouton flottant « Annoter » s'y aligne.
+        /// Faux sans écrit ou sans sélection de texte.</summary>
+        public bool SelectionLine(out double y, out double height)
+        {
+            y = 0;
+            height = 0;
+            if (_item == null || _engine == null || _engine.Current == null || !HasSelection() || NoteEditing) return false;
+            int pageIndex;
+            double lineY;
+            var line = LineOf(_caretParagraph, _caretOffset, out pageIndex, out lineY);
+            if (line == null) return false;
+            y = PageTop(pageIndex) + lineY;
+            height = line.Height;
+            return true;
         }
 
         public void BackspacePublic() { Backspace(); }

@@ -958,7 +958,7 @@ namespace Marabook.App
                     if (home != null) carried.Add("le ciel du monde « " + home.Name + " »");
                     _foundation = AstrolabeUi.Notice("Ce système est une fondation : il porte " + string.Join(" et ", carried.ToArray())
                         + ". Changer ses segments, sa notation ou son calendrier relit toutes leurs dates : ce qui ne se lit plus attend dans « Problèmes », au rail, et "
-                        + Ui.Keys("Ctrl+Z") + " annule tout le changement.", false, "system-foundation-notice");
+                        + Ui.ActionKeys("undo") + " annule tout le changement.", false, "system-foundation-notice");
                     root.Children.Add(_foundation);
                 }
             }

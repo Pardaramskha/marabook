@@ -9,7 +9,7 @@ using Avalonia.Media;
 namespace Marabook.App
 {
     /// <summary>LA LISTE DES IGNORÉS (01/12/2026, Rémi) : tout ce que le correcteur tait pour l'écrit
-    /// ouvert, rangé par portée — ici (ce passage, cette session), dans tout l'écrit, dans tout le projet,
+    /// ouvert, rangé par portée — ici (ce passage précis), dans tout l'écrit, dans tout le projet,
     /// dans tous les projets — avec, sur chaque ligne, de quoi le RÉACTIVER. La fenêtre ne sait rien des
     /// listes : l'éditeur lui donne les lignes (Entries) et rejoue la passe après chaque réactivation.</summary>
     public class IgnoredListDialog : Window
@@ -31,7 +31,7 @@ namespace Marabook.App
         private static readonly string[] Scopes = { ScopeHere, ScopeItem, ScopeProject, ScopeEverywhere };
         private static readonly string[] Notes =
         {
-            "Un passage précis de cet écrit, jusqu'à la fermeture de Marabook.",
+            "Un passage précis de cet écrit. Retoucher son paragraphe le fait signaler de nouveau.",
             "Un mot ou une règle, partout dans cet écrit.",
             "Un mot ou une règle, dans tous les écrits de ce projet.",
             "Un mot, dans tous vos projets."

@@ -187,7 +187,8 @@ namespace Marabook.App
                 // corbeille — la fenêtre n'a plus de raccourci global.
                 // Un lot, même d'UNE ligne, prime sur la ligne ouverte (21/11, Rémi :
                 // un chapitre coché dans un livre ouvert, Suppr emportait le livre).
-                if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && _renameBox == null && _multi.Count > 0)
+                var deleteKey = Ui.IsAction(e, "delete"); // le raccourci des Préférences, plus « Suppr » en dur (02/12)
+                if (deleteKey && _renameBox == null && _multi.Count > 0)
                 {
                     e.Handled = true;
                     DeleteMany(MultiItems()); // tout le lot (1.0.3)
@@ -195,13 +196,13 @@ namespace Marabook.App
                 }
                 // Des cartes cochées dans la zone centrale priment aussi (le clavier
                 // peut être resté dans la Pile, sur le livre qui les contient).
-                if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && _renameBox == null
+                if (deleteKey && _renameBox == null
                     && DeleteInterceptor != null && DeleteInterceptor())
                 {
                     e.Handled = true;
                     return;
                 }
-                if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && _renameBox == null
+                if (deleteKey && _renameBox == null
                     && SelectedItem != null && !SelectedItem.IsCategory)
                 {
                     e.Handled = true;
@@ -1862,8 +1863,8 @@ namespace Marabook.App
 
             // ------------------------------------------------ créer
             // UN ÉCRIT (01/12/2026, Rémi : « créer à la position où le clic a été fait ») : ce qu’on crée depuis
-            // sa ligne ou sa tuile naît JUSTE APRÈS lui, au même niveau — plus DANS lui, comme un sous-écrit
-            // (ranger un écrit sous un autre reste possible en le glissant).
+            // sa ligne ou sa tuile naît JUSTE APRÈS lui, au même niveau — jamais DANS lui : seuls les
+            // dossiers et les livres contiennent des écrits (BinderItem.CanHaveChildren).
             if (item.Kind == ItemKind.Text && item.Parent != null) AddCreations(plan, item.Parent, rootKey, item);
             else if (item.CanHaveChildren) AddCreations(plan, item, rootKey);
             // Depuis la Pile seulement (14/09) : créer AU MÊME NIVEAU que

@@ -34,7 +34,8 @@ namespace Marabook.Correction
         public List<string> ItemIgnored = new List<string>();
         public const string RulePrefix = "règle:";
 
-        // « Ignorer ici » : clé règle|paragraphe|début|mot, session seulement.
+        // « Ignorer ici » : clé règle|paragraphe|début|mot, pour la session ; ce qui
+        // dure d'une session à l'autre est dans ItemHere (ProofSpot).
         private readonly HashSet<string> _here = new HashSet<string>();
 
         public List<IChecker> Checkers { get { return _checkers; } }
@@ -399,12 +400,68 @@ namespace Marabook.Correction
             return list;
         }
 
+        /// <summary>Les « Ignorer ici » ENREGISTRÉS de l'écrit ouvert (01/12/2026, Rémi) — brancher
+        /// BinderItem.ProofHere. Ancrés au texte de leur paragraphe : voir ProofSpot.</summary>
+        public List<ProofSpot> ItemHere = new List<ProofSpot>();
+
+        /// <summary>« Ignorer ici », enregistré : la session le tait aussitôt (clé de position), et le
+        /// point entre dans ItemHere, ancré au texte du paragraphe, pour la prochaine ouverture.</summary>
+        public ProofSpot IgnoreHere(Finding finding, object owner, string excerpt, string paragraphText)
+        {
+            IgnoreHere(finding, owner, excerpt);
+            if (paragraphText == null) return null;
+            var spot = new ProofSpot
+            {
+                Rule = finding.RuleId ?? "",
+                Word = finding.Word ?? "",
+                Start = finding.Start,
+                Anchor = ProofSpot.AnchorOf(paragraphText),
+                Excerpt = excerpt ?? "",
+                Message = finding.Message ?? "",
+                SessionKey = HereKey(finding)
+            };
+            foreach (var known in ItemHere)
+                if (known.Same(spot)) { known.SessionKey = spot.SessionKey; return known; }
+            ItemHere.Add(spot);
+            return spot;
+        }
+
+        /// <summary>Réactive un point enregistré (la « Liste des ignorés »).</summary>
+        public void UnignoreSpot(ProofSpot spot)
+        {
+            if (spot == null) return;
+            ItemHere.RemoveAll(delegate(ProofSpot known) { return ReferenceEquals(known, spot) || known.Same(spot); });
+            if (spot.SessionKey != null)
+            {
+                _here.Remove(spot.SessionKey);
+                _hereInfo.Remove(spot.SessionKey);
+            }
+        }
+
+        private bool MatchesSpot(TextDocument document, Finding finding)
+        {
+            if (ItemHere.Count == 0 || document == null) return false;
+            string anchor = null;
+            foreach (var spot in ItemHere)
+            {
+                if (spot.Start != finding.Start || spot.Rule != finding.RuleId || spot.Word != finding.Word) continue;
+                if (anchor == null)
+                {
+                    if (finding.ParagraphIndex < 0 || finding.ParagraphIndex >= document.Paragraphs.Count) return false;
+                    anchor = ProofSpot.AnchorOf(PivotEdit.FlatText(document.Paragraphs[finding.ParagraphIndex]));
+                }
+                if (spot.Anchor == anchor) return true;
+            }
+            return false;
+        }
+
         // — Les « ignorer » SE DÉFONT (30/11, Rémi) : un Ctrl+Z les retire.
         public void UnignoreHere(Finding finding)
         {
             var key = HereKey(finding);
             _here.Remove(key);
             _hereInfo.Remove(key);
+            ItemHere.RemoveAll(delegate(ProofSpot spot) { return spot.SessionKey == key; });
         }
 
         /// <summary>« Ignorer partout » (tous les projets) se défait aussi.</summary>
@@ -476,6 +533,7 @@ namespace Marabook.Correction
         private bool IsFiltered(TextDocument document, Finding finding)
         {
             if (_here.Contains(HereKey(finding))) return true;
+            if (MatchesSpot(document, finding)) return true;
             if (finding.Word.Length > 0
                 && (ContainsWord(ProjectIgnored, finding.Word)
                     || ContainsWord(GlobalIgnored, finding.Word)

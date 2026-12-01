@@ -577,9 +577,9 @@ namespace Marabook.App
                 case Key.C: if (ctrl) { NoteCopy(false); return true; } break;
                 case Key.X: if (ctrl) { if (!ReadOnly) NoteCopy(true); return true; } break;
                 case Key.V: if (ctrl) { if (!ReadOnly) NotePaste(); return true; } break;
-                case Key.Z: if (ctrl) { Undo(); return true; } break;
-                case Key.Y: if (ctrl) { Redo(); return true; } break;
             }
+            if (Ui.IsAction(e, "undo")) { Undo(); return true; } // suivent les Préférences (02/12)
+            if (Ui.IsAction(e, "redo")) { Redo(); return true; }
             // Un geste de l'éditeur (Ctrl+B, Ctrl+I…) vaut dans la note (28/09) :
             // les formats de caractère s'y appliquent ; les gestes de
             // paragraphe (alignements, listes) sont absorbés sans effet.

@@ -47,6 +47,54 @@ namespace Marabook.App
             new KeyValuePair<string, string>("Alt+Space", "le menu de la fenêtre"),
         };
 
+        // Les combinaisons de TOUT champ de texte (02/12) : un raccourci de la fenêtre passe AVANT le champ
+        // qui a le clavier — une action de Marabook posée dessus lui retirerait le copier-coller.
+        private static readonly KeyValuePair<string, string>[] EditingReserved =
+        {
+            new KeyValuePair<string, string>("Ctrl+A", "tout sélectionner"),
+            new KeyValuePair<string, string>("Ctrl+C", "copier"),
+            new KeyValuePair<string, string>("Ctrl+X", "couper"),
+            new KeyValuePair<string, string>("Ctrl+V", "coller"),
+            new KeyValuePair<string, string>("Ctrl+Alt+C", "copier sans mise en forme"),
+            new KeyValuePair<string, string>("Ctrl+Alt+X", "couper sans mise en forme"),
+        };
+
+        /// <summary>Ce que l'édition du texte fait de ce geste, ou null.</summary>
+        public static string EditingUse(string gesture)
+        {
+            if (string.IsNullOrEmpty(gesture)) return null;
+            foreach (var pair in EditingReserved)
+                if (SameGesture(pair.Key, gesture)) return pair.Value;
+            return null;
+        }
+
+        /// <summary>Une touche qui ÉCRIT ou qui DÉPLACE le curseur, sans Ctrl ni Alt (02/12) : en faire un
+        /// raccourci la retirerait du clavier — chaque « a » tapé lancerait l'action. Le message du refus,
+        /// ou null si le geste est acceptable. Les touches de fonction, Suppr, Tab, Inser et Échap seules
+        /// restent permises (F3, F12, Suppr et Tab sont des raccourcis d'origine).</summary>
+        public static string TextKeyRefusal(string gesture)
+        {
+            string key;
+            KeyModifiers modifiers;
+            if (!AppSettings.ParseGesture(gesture, out key, out modifiers)) return null;
+            var editing = EditingUse(gesture);
+            if (editing != null)
+                return AppSettings.DisplayGesture(gesture) + " sert à " + editing + " dans tous les champs de texte : un raccourci de Marabook le leur retirerait. Le raccourci n'a pas été changé.";
+            if ((modifiers & (KeyModifiers.Control | KeyModifiers.Alt)) != 0) return null;
+            var name = key.Trim();
+            var typed = (name.Length == 1 && char.IsLetter(name[0]))
+                || (name.Length == 2 && name[0] == 'D' && char.IsDigit(name[1]))
+                || name.StartsWith("NumPad", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Oem", StringComparison.OrdinalIgnoreCase)
+                || AppSettings.SameKey(name, "Space") || AppSettings.SameKey(name, "Return")
+                || AppSettings.SameKey(name, "Add") || AppSettings.SameKey(name, "Subtract") || AppSettings.SameKey(name, "Multiply")
+                || AppSettings.SameKey(name, "Divide") || AppSettings.SameKey(name, "Decimal");
+            var moves = AppSettings.SameKey(name, "Left") || AppSettings.SameKey(name, "Right") || AppSettings.SameKey(name, "Up") || AppSettings.SameKey(name, "Down")
+                || AppSettings.SameKey(name, "Home") || AppSettings.SameKey(name, "End") || AppSettings.SameKey(name, "PageUp") || AppSettings.SameKey(name, "PageDown");
+            if (!typed && !moves) return null;
+            return AppSettings.DisplayGesture(gesture) + (typed ? " sert à écrire" : " sert à déplacer le curseur")
+                + " : un raccourci ne peut pas la prendre sans " + Ui.CommandKey + " ni Alt. Le raccourci n'a pas été changé.";
+        }
+
         /// <summary>Ce que le système fait de ce geste, ou null s'il est libre.</summary>
         public static string SystemUse(string gesture)
         {

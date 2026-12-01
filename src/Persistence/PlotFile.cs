@@ -1155,6 +1155,28 @@ namespace Marabook.Persistence
             if (!string.IsNullOrEmpty(item.LimitUnit) && item.LimitUnit != TextGoal.Words) node["limitUnit"] = item.LimitUnit;
             if (item.Tags.Count > 0) node["tags"] = new List<object>(item.Tags.ToArray()); // v41 — les fiches, mais rien ne se perd ailleurs
             if (item.ProofIgnored.Count > 0) node["proofIgnored"] = new List<object>(item.ProofIgnored.ToArray()); // v44
+            if (item.ProofHere.Count > 0) // 01/12 — les « ignorés ici », champ optionnel sans changement de version
+            {
+                var spots = new List<object>();
+                foreach (var spot in item.ProofHere)
+                {
+                    var spotNode = new Dictionary<string, object>();
+                    spotNode["rule"] = spot.Rule;
+                    if (spot.Word.Length > 0) spotNode["word"] = spot.Word;
+                    spotNode["start"] = spot.Start;
+                    spotNode["anchor"] = spot.Anchor;
+                    if (spot.Excerpt.Length > 0) spotNode["excerpt"] = spot.Excerpt;
+                    if (spot.Message.Length > 0) spotNode["message"] = spot.Message;
+                    spots.Add(spotNode);
+                }
+                node["proofHere"] = spots;
+            }
+            if (item.View != null && item.View.Length == 5) // 02/12 — où l'on a laissé l'écrit
+            {
+                var view = new List<object>();
+                foreach (var value in item.View) view.Add(value);
+                node["view"] = view;
+            }
             if (item.Kind == ItemKind.Text && Scenes.HasAny(item)) node["scenes"] = SceneNodes(item.Scenes); // v46, 21/11
             if (item.Kind == ItemKind.Sheet)
             {
@@ -2180,6 +2202,28 @@ namespace Marabook.Persistence
                 foreach (var entry in proofIgnored)
                     if (entry is string && ((string)entry).Length > 0 && !item.ProofIgnored.Contains((string)entry))
                         item.ProofIgnored.Add((string)entry);
+            var viewNode = Json.AsList(Json.Field(obj, "view")); // 02/12
+            if (viewNode != null && viewNode.Count == 5)
+            {
+                item.View = new int[5];
+                for (var v = 0; v < 5; v++) item.View[v] = v < 4 ? Math.Max(0, Json.AsInt(viewNode[v], 0)) : Json.AsInt(viewNode[v], 0); // le décalage peut être négatif
+            }
+            var proofHere = Json.AsList(Json.Field(obj, "proofHere")); // 01/12 — les « ignorés ici »
+            if (proofHere != null)
+                foreach (var entry in proofHere)
+                {
+                    var anchor = Json.AsString(Json.Field(entry, "anchor"));
+                    if (string.IsNullOrEmpty(anchor)) continue;
+                    item.ProofHere.Add(new ProofSpot
+                    {
+                        Rule = Json.AsString(Json.Field(entry, "rule")) ?? "",
+                        Word = Json.AsString(Json.Field(entry, "word")) ?? "",
+                        Start = Json.AsInt(Json.Field(entry, "start"), 0),
+                        Anchor = anchor,
+                        Excerpt = Json.AsString(Json.Field(entry, "excerpt")) ?? "",
+                        Message = Json.AsString(Json.Field(entry, "message")) ?? ""
+                    });
+                }
             if (item.Kind == ItemKind.Sheet)
             {
                 item.TemplateId = Json.AsString(Json.Field(obj, "template"));

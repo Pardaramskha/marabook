@@ -399,7 +399,7 @@ namespace Marabook.App
             {
                 if (e.Key == Key.Escape && _selected.Count == 0 && _selectedPartId != null) { AnnounceSelection(null); e.Handled = true; return; }
                 if (_selected.Count == 0) return;
-                if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
+                if (Ui.IsAction(e, "delete")) // le raccourci des Préférences (02/12)
                 {
                     // Suppr sur le tableau (30/09) : la carte choisie part à la
                     // corbeille (avec la confirmation du menu) — tout le lot

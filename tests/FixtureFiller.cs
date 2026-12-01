@@ -130,6 +130,11 @@ namespace Marabook.Tests
                 {
                     if (Equals(current, initial)) field.SetValue(target, (double)initial + 3.25);
                 }
+                else if (fieldType == typeof(int[]))
+                {
+                    // BinderItem.View (02/12) : la place où l'on a laissé l'écrit — cinq entiers, le dernier négatif.
+                    if (current == null) field.SetValue(target, new[] { 11, 22, 33, 44, -55 });
+                }
                 else if (fieldType == typeof(double?))
                 {
                     if (current == null) field.SetValue(target, 8.5);

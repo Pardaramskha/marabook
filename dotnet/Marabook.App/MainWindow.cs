@@ -508,6 +508,9 @@ namespace Marabook.App
             format.Items.Add(Entry("styles", "Gérer les styles…", OpenStylesDialog));
             menu.Items.Add(format);
             AddGesture("insert-footnote", delegate { if (TextOrSheetActive()) InsertFootnoteInActive(); });
+            // « Annoter la sélection » (02/12, Rémi) : sans raccourci d'office, et seulement dans un écrit ouvert
+            // dans l'éditeur — le seul texte qui reçoit des annotations (ni fiche, ni note, ni moitié scindée).
+            AddGesture("add-annotation", delegate { if (TextActive() && !_calmMode && !(SplitOpen && _split.HasKeyboard)) _editor.CreateAnnotation(); });
             AddGesture("insert-image", delegate { if (TextOrSheetActive()) InsertImageInActive(); });
             AddGesture("insert-rule", delegate { if (TextOrSheetActive()) RouteToActiveEditor("rule"); });
             AddGesture("insert-separator", delegate { if (TextOrSheetActive()) RouteToActiveEditor("separator"); });
@@ -1405,7 +1408,7 @@ namespace Marabook.App
         {
             var text = "Remettre « " + item.Title + " » dans l'état de la version « " + snapshot.DisplayLabel + " » ("
                 + VersionsPanel.FormatDate(snapshot.Date) + ") ?\n\nL'état actuel est d'abord figé dans un instantané « avant restauration » ; "
-                + "la restauration s'annule ensuite en un seul " + Ui.Keys("Ctrl+Z") + ".";
+                + "la restauration s'annule ensuite en un seul " + Ui.ActionKeys("undo") + ".";
             if (item == _current && (item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet))
                 text += "\n\nLe document est ouvert : son historique d'annulation sera réinitialisé.";
             return text;
@@ -1489,7 +1492,7 @@ namespace Marabook.App
             var query = _searchPanel.Query();
             if (!query.IsValid) { _searchPanel.SetNotice(query.Error ?? "Rien à chercher."); return; }
             CommitActive();
-            var targets = ProjectSearch.Collect(_project, _searchPanel.Scope, _current, _searchPanel.Kind, _searchPanel.IncludeTrash);
+            var targets = _searchPanel.CollectTargets(); // la portée du panneau, élément désigné compris (02/12)
             var result = ProjectSearch.Run(targets, query, int.MaxValue, TimeSpan.FromSeconds(30), System.Threading.CancellationToken.None);
             if (result.Interrupted) { _searchPanel.SetNotice(result.Message); return; }
             if (result.Total == 0) { _searchPanel.SetNotice("Aucune occurrence à remplacer."); return; }
@@ -1600,7 +1603,7 @@ namespace Marabook.App
                 var what = rename.Plan.Occurrences == 1 ? "1 lien" : rename.Plan.Occurrences + " liens";
                 ShowToast(null, undone ? "Liens rendus" : "Liens mis à jour",
                     what + " dans " + where + (undone ? " visent de nouveau « " + rename.Item.Title + " »." : " visent maintenant « " + rename.Item.Title + " »."),
-                    undone ? null : Ui.Keys("Ctrl+Z") + " annule le renommage et les liens", 4);
+                    undone ? null : Ui.ActionKeys("undo") + " annule le renommage et les liens", 4);
                 return;
             }
             // Les restaurations (b38) : même règle du document ouvert.
@@ -1617,8 +1620,8 @@ namespace Marabook.App
                 _versionsPanel.SetNotice(conflict
                     ? "Rien n'a été écrit : le texte avait changé entre-temps."
                     : restore != null
-                        ? (undone ? "Restauration annulée." : "Version « " + restore.SnapshotLabel + " » restaurée — " + Ui.Keys("Ctrl+Z") + " pour annuler.")
-                        : (undone ? "Restauration du paragraphe annulée." : "Paragraphe restauré — " + Ui.Keys("Ctrl+Z") + " pour annuler."));
+                        ? (undone ? "Restauration annulée." : "Version « " + restore.SnapshotLabel + " » restaurée — " + Ui.ActionKeys("undo") + " pour annuler.")
+                        : (undone ? "Restauration du paragraphe annulée." : "Paragraphe restauré — " + Ui.ActionKeys("undo") + " pour annuler."));
                 return;
             }
             // Un document remplacé d'un bloc (b49 : commentaires relus) :
@@ -3103,6 +3106,7 @@ namespace Marabook.App
                 _busy.Run(delegate
                 {
                     CommitActive();
+                    if (_editor.IsVisible) _editor.RememberView(); // l'écrit ouvert s'enregistre avec sa place (02/12)
                     // La sérialisation lit le modèle : sur le fil de l'interface.
                     plan = PlotFile.Prepare(_project);
                 });
@@ -4190,6 +4194,11 @@ namespace Marabook.App
 
         internal string LastHistoryNoticeForProbe;
         internal void DoUndoForProbe() { DoUndo(); }
+        internal void RefreshShortcutsForProbe() { RefreshShortcuts(); }
+        internal int ToastsForProbe { get { return _toastHost.Children.Count; } }
+        internal void ClearToastsForProbe() { _toastHost.Children.Clear(); }
+        internal SearchPanel SearchPanelForProbe { get { return _searchPanel; } }
+        internal void SetCalmForProbe(bool calm) { SetCalmMode(calm); }
         internal void DoRedoForProbe() { DoRedo(); }
         internal int HistoryToastsForProbe
         {
@@ -4441,7 +4450,7 @@ namespace Marabook.App
                 _dirty = true; // freshly migrated, not yet saved as .plot
                 UpdateTitle();
                 MessageDialog.Show(this,
-                    "Projet Scrivener importé. Pensez à l'enregistrer au format .plot (" + Ui.Keys("Ctrl+S") + ").",
+                    "Projet Scrivener importé. Pensez à l'enregistrer au format .plot (" + Ui.ActionKeys("save") + ").",
                     AppName, MessageButtons.OK, MessageIcon.Information);
             }
             catch (Exception error)

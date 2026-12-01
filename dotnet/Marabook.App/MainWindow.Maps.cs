@@ -247,7 +247,7 @@ namespace Marabook.App
             MarkDirty();
             RefreshTimelineViews();
             RefreshMapViews();
-            ShowToast(null, "Astrolabe", "« " + world.Name + " » mesure " + Maps.KmLabel(world.Circumference) + " de tour", Ui.Keys("Ctrl+Z") + " rend la taille d'avant", 6);
+            ShowToast(null, "Astrolabe", "« " + world.Name + " » mesure " + Maps.KmLabel(world.Circumference) + " de tour", Ui.ActionKeys("undo") + " rend la taille d'avant", 6);
         }
 
         internal void GiveWorldSizeForProbe(World world, double circumference) { GiveWorldSize(world, circumference); }

@@ -1823,9 +1823,9 @@ namespace Marabook.App
             // Les icônes de l'éditeur de texte, en boutons CARRÉS (batch 42) ;
             // ce qui n'a pas d'icône dans le jeu reste en lettres, carré aussi.
             var bar = new WrapPanel { Margin = new Thickness(10, 8, 10, 4) };
-            bar.Children.Add(IconTool("bold", "Gras (" + Ui.Keys("Ctrl+B") + ")", delegate { Wrap("**", "**"); }));
-            bar.Children.Add(IconTool("italic", "Italique (" + Ui.Keys("Ctrl+I") + ")", delegate { Wrap("*", "*"); }));
-            bar.Children.Add(IconTool("underline", "Souligné (" + Ui.Keys("Ctrl+U") + ")", delegate { Wrap("<u>", "</u>"); }));
+            bar.Children.Add(IconTool("bold", Ui.WithKeys("Gras", "bold"), delegate { Wrap("**", "**"); }));
+            bar.Children.Add(IconTool("italic", Ui.WithKeys("Italique", "italic"), delegate { Wrap("*", "*"); }));
+            bar.Children.Add(IconTool("underline", Ui.WithKeys("Souligné", "underline"), delegate { Wrap("<u>", "</u>"); }));
             bar.Children.Add(IconTool("strikethrough", "Barré", delegate { Wrap("~~", "~~"); }));
             bar.Children.Add(Gap());
             bar.Children.Add(TextTool("H1", "Titre de niveau 1", delegate { ApplyHeading(1); }));
@@ -1843,7 +1843,7 @@ namespace Marabook.App
             bar.Children.Add(IconTool("connection", "Lien hypertexte", delegate { InsertLink(); }));
             bar.Children.Add(IconTool("image-square-bold", "Image", delegate { InsertImage(); }));
             // Le dialogue du lien (07/10), cible et texte — plus de « [[ ]] » nus autour de la sélection.
-            bar.Children.Add(IconTool("fiche-individual", "Lien vers une fiche (" + Ui.Keys("Ctrl+K") + ")", delegate { var h = LinkEditRequested; if (h != null) h(); }));
+            bar.Children.Add(IconTool("fiche-individual", Ui.WithKeys("Lien vers une fiche", "insert-link"), delegate { var h = LinkEditRequested; if (h != null) h(); }));
             return bar;
         }
 
@@ -1916,10 +1916,10 @@ namespace Marabook.App
         private void OnBodyKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && ContinueList()) { e.Handled = true; return; }
-            if (!Ui.HasCommand(e.KeyModifiers)) return;
-            if (e.Key == Key.B) { Wrap("**", "**"); e.Handled = true; }
-            else if (e.Key == Key.I) { Wrap("*", "*"); e.Handled = true; }
-            else if (e.Key == Key.U) { Wrap("<u>", "</u>"); e.Handled = true; }
+            // Gras, italique, souligné : les raccourcis des Préférences, comme dans un écrit (02/12).
+            if (Ui.IsAction(e, "bold")) { Wrap("**", "**"); e.Handled = true; }
+            else if (Ui.IsAction(e, "italic")) { Wrap("*", "*"); e.Handled = true; }
+            else if (Ui.IsAction(e, "underline")) { Wrap("<u>", "</u>"); e.Handled = true; }
         }
 
         /// <summary>La sélection ORDONNÉE du corps (hotfix 1.0.3-a) : tirée de

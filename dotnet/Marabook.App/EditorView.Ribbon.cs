@@ -651,6 +651,7 @@ namespace Marabook.App
         public void SetCalm(bool calm)
         {
             _calm = calm;
+            Ui.Post(DispatcherPriority.Background, new Action(delegate { SyncTopFloat(); PlaceAnnotateFloat(); })); // les boutons flottants s'effacent en mode calme (02/12)
             _ribbonBar.IsVisible = calm ? false : true;
             if (calm) _searchBar.IsVisible = false;
             // La feuille du calme (13/09) : A4 nue, ombre réelle, air en tête,

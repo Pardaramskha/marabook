@@ -107,6 +107,16 @@ namespace Marabook.Model
         // seul — ni dans le projet, ni globalement. Vide = rien.
         public List<string> ProofIgnored = new List<string>();
 
+        // « IGNORER ICI » enregistré (01/12/2026, Rémi) : des signalements précis,
+        // ancrés au texte de leur paragraphe — voir ProofSpot. Vide = rien.
+        public List<ProofSpot> ProofHere = new List<ProofSpot>();
+
+        /// <summary>LA PLACE OÙ L'ON A LAISSÉ L'ÉCRIT (02/12, Rémi : « se retrouver au même endroit en
+        /// le rouvrant ») : paragraphe et position du caret, puis paragraphe et position de la ligne
+        /// en haut de la fenêtre, puis son décalage en px (à 100 %). Null = jamais quitté, ou quitté
+        /// tout en haut. Enregistrée avec l'écrit ; ne salit pas le projet à elle seule.</summary>
+        public int[] View;
+
         // LES FICHES DE SCÈNE d'un écrit (2.0.0, 21/11, clé "scenes") : une par
         // scène, dans l'ordre du texte — le découpage suit les séparateurs de
         // scène (Scenes). Vide = rien de renseigné.
@@ -276,16 +286,17 @@ namespace Marabook.Model
         /// un dossier — jamais d'enfant, jamais de dépôt, pas un conteneur.</summary>
         public bool IsHomeRoot { get { return IsCategory && CategoryKey == Project.KeyHome; } }
 
-        /// <summary>Items that may hold children. Texts qualify (Scrivener
-        /// model: a document can carry sub-documents); clicking one still opens
-        /// the text — the corkboard is reserved to true containers.</summary>
+        /// <summary>Ce qui peut RECEVOIR des enfants. Un écrit n’en reçoit plus (01/12/2026, Rémi : « seuls
+        /// des dossiers ou des livres peuvent contenir des écrits ») : ni création, ni dépôt, ni import ne
+        /// rangent rien sous un écrit. Les sous-écrits d’un ancien projet restent où ils sont, visibles, et
+        /// se sortent en les glissant.</summary>
         public bool CanHaveChildren
         {
             get
             {
                 if (IsHomeRoot) return false;
                 return Kind == ItemKind.Category || Kind == ItemKind.Folder
-                    || Kind == ItemKind.Text || Kind == ItemKind.Book;
+                    || Kind == ItemKind.Book;
             }
         }
 

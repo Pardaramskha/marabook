@@ -207,6 +207,8 @@ namespace Marabook.App
                 Check(entries.Any(delegate(IgnoredListDialog.Entry e) { return e.Scope == IgnoredListDialog.ScopeHere && e.Label.Contains("consiente") && e.Label.Contains("paragraphe 1"); })
                     && entries.Any(delegate(IgnoredListDialog.Entry e) { return e.Scope == IgnoredListDialog.ScopeProject && e.Label.Contains("sonde_retouches"); }),
                     "…chaque ligne dit ce qu'elle tait (le mot et son paragraphe, la règle)");
+                Check(text.ProofHere.Count == 1 && text.ProofHere[0].Word == "consiente" && text.ProofHere[0].ParagraphIn(text.Document) == 0,
+                    "l'« ignoré ici » est ENREGISTRÉ dans l'écrit, ancré au texte de son paragraphe");
                 var dialog = IgnoredListDialog.BuildForProbe(text.Title, editor.IgnoredEntries);
                 dialog.Show(shell);
                 for (var i = 0; i < 4; i++) await Settle();
@@ -215,7 +217,7 @@ namespace Marabook.App
                 Shot(dialog, "retouches-ignores.png");
                 Check(dialog.RestoreFirstForProbe(), "« Réactiver » sur la première ligne (ignoré ici)");
                 await Settle();
-                Check(dialog.RowsForProbe == entries.Count - 1 && editor.IgnoredEntries().All(delegate(IgnoredListDialog.Entry e) { return e.Scope != IgnoredListDialog.ScopeHere; }),
+                Check(dialog.RowsForProbe == entries.Count - 1 && text.ProofHere.Count == 0 && editor.IgnoredEntries().All(delegate(IgnoredListDialog.Entry e) { return e.Scope != IgnoredListDialog.ScopeHere; }),
                     "…la ligne s'en va, le signalement n'est plus ignoré ici");
                 foreach (var entry in editor.IgnoredEntries())
                     if (entry.Label.Contains("« danger »") || entry.Label.Contains("« Ca »") || entry.Label.Contains("sonde_retouches")) entry.Restore();

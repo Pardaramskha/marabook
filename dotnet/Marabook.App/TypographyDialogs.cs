@@ -106,7 +106,7 @@ namespace Marabook.App
                 Content = new TextBlock
                 {
                     Text = "Corriger aussi au moment où j'écris (dans les pages composées) — "
-                        + Ui.Keys("Ctrl+Z") + " annule une correction automatique sans effacer la frappe",
+                        + Ui.ActionKeys("undo") + " annule une correction automatique sans effacer la frappe",
                     Foreground = Chrome.Ink,
                     TextWrapping = TextWrapping.Wrap,
                     MaxWidth = 660
@@ -121,7 +121,7 @@ namespace Marabook.App
                 Content = new TextBlock
                 {
                     Text = "Majuscule automatique en début de phrase, accents compris (é → É) — après un point, « ! », « ? », en tête de réplique ; "
-                        + Ui.Keys("Ctrl+Z") + " la refuse, l'incise reste en bas de casse",
+                        + Ui.ActionKeys("undo") + " la refuse, l'incise reste en bas de casse",
                     Foreground = Chrome.Ink,
                     TextWrapping = TextWrapping.Wrap,
                     MaxWidth = 660

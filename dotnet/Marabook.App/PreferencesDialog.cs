@@ -1189,6 +1189,15 @@ namespace Marabook.App
             };
             Action<string> store = async delegate(string gesture)
             {
+                // Une touche qui écrit ne devient pas un raccourci (02/12) : refusée, rien n'est enregistré.
+                var refusal = gesture.Length == 0 ? null : ShortcutConflicts.TextKeyRefusal(gesture);
+                if (refusal != null)
+                {
+                    ClearFocus();
+                    sync();
+                    await MessageDialog.Show(this, refusal, "Raccourcis", MessageButtons.OK, MessageIcon.Information);
+                    return;
+                }
                 if (gesture == (action.DefaultGesture ?? "")) AppSettings.Shortcuts.Remove(action.Id);
                 else AppSettings.Shortcuts[action.Id] = gesture;
                 AppSettings.Save();

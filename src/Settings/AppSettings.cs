@@ -74,6 +74,7 @@ namespace Marabook.Settings
             new ActionDefinition("search-previous", "Édition", "Occurrence précédente", "Shift+F3"),
             new ActionDefinition("versions-panel", "Édition", "Versions de l'écrit", "Ctrl+Shift+H"),
             new ActionDefinition("conjugator", "Édition", "Conjugueur", null), // 20/11
+            new ActionDefinition("add-annotation", "Édition", "Annoter la sélection", null), // 02/12 : sans raccourci d'office
             new ActionDefinition("read-aloud", "Édition", "Lire à voix haute", null), // 21/11
             new ActionDefinition("new-sheet", "Pile", "Nouvelle fiche", "Ctrl+Shift+K"),
             new ActionDefinition("import-media", "Pile", "Importer dans Recherche", null),
@@ -942,7 +943,7 @@ namespace Marabook.Settings
                         Achievements[id] = (string)pair.Value;
                     }
                     // L'ancien « complexe-de-dieu » valait pour deux succès (01/12/2026) : sans le nom
-                    // d'auteur du secret, c'est le classique qui avait été gagné — « Doppleganger ».
+                    // d'auteur du secret, c'est le classique qui avait été gagné — « Doppelgänger ».
                     string godDate;
                     if (Achievements.TryGetValue(Model.Achievements.GodComplex, out godDate) && !Model.Achievements.IsGodName(DefaultAuthor))
                     {

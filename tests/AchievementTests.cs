@@ -293,7 +293,7 @@ namespace Marabook.Tests
             t.Equal(1, facts.MaxPlanBricks, "une brique");
             t.Equal(4, facts.Sheets, "quatre fiches");
             t.Equal(2, facts.CharacterSheets, "dont deux personnages");
-            t.Check(facts.GodComplex, "« rémi » porte le nom de l'auteur : Doppleganger");
+            t.Check(facts.GodComplex, "« rémi » porte le nom de l'auteur : Doppelgänger");
             t.Check(facts.FullSheet, "51 champs tous remplis : toujours plus");
             t.Equal(1, facts.LexiconEntries, "une entrée de dictionnaire");
             t.Equal(21004, facts.TotalWords, "mots du journal");

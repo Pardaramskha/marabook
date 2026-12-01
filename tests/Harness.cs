@@ -160,6 +160,7 @@ namespace Marabook.Tests
                 EncyclopediaTests.Run,   // C60 — 1.1.0 : l'Encyclopédie — export des fiches (pivot, HTML, .plot v45) (31/10)
                 ExportManagerTests.Run,   // C80 — 2.0.0 : gestionnaire d'export (préréglages, plan, flux, sections Word, PDF en parties) (18/11)
                 FineTypographyTests.Run,  // C82 — 2.0.0 : typographie fine — césure hybride (Liang), crénage, ligatures, petites capitales, PDF/X-1a (20/11)
+                Batch0212Tests.Run,       // C95 — 2.0.0 : recherche désignée, place retrouvée, raccourci d'annotation (02/12)
                 Lot23Tests.Run,           // C84 — 2.0.0 : lot 23 — éléments, lieu, tags et âge d'un événement, fiches en Markdown / CSV, voix haute, LISEZMOI, champs et forces du graphe (21/11)
                 PdfXTests.Run,            // C85 — 2.0.0 : profil ICC livré, lecteur de PDF, contrôle PDF/X-1a:2003 par les objets (21/11)
                 PdfImportTests.Run,       // C86 — 2.0.0 : import PDF — paragraphes déduits, dépendance PdfPig téléchargée et vérifiée (21/11)

@@ -99,7 +99,7 @@ namespace Marabook.App
             if (change.LinksRewritten > 0) parts.Add(TimeSystem.Count(change.LinksRewritten, "lien de date réécrit", "liens de date réécrits"));
             if (change.LinksUnreadable > 0) parts.Add(TimeSystem.Count(change.LinksUnreadable, "lien de date devenu illisible", "liens de date devenus illisibles"));
             if (parts.Count == 0) parts.Add("L'époque suit la nouvelle notation");
-            ShowToast(null, "Temporalité modifiée", string.Join(" · ", parts.ToArray()) + ".", Ui.Keys("Ctrl+Z") + " annule le changement", 7);
+            ShowToast(null, "Temporalité modifiée", string.Join(" · ", parts.ToArray()) + ".", Ui.ActionKeys("undo") + " annule le changement", 7);
         }
 
         /// <summary>Un monde de l'Astrolabe (14/11) : créé (world null) ou modifié —

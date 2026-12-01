@@ -89,6 +89,34 @@ namespace Marabook.App
             return Settings.AppSettings.DisplayGesture(gesture);
         }
 
+        /// <summary>Cette frappe est-elle le raccourci de l'action — le personnalisé, sinon celui
+        /// d'origine (02/12, Rémi : « vérifier que changer les raccourcis fonctionne ») ? Les vues qui
+        /// traitent une touche elles-mêmes (Suppr dans la Pile, Annuler dans l'éditeur) passent par
+        /// ici : câblées en dur, elles ignoraient les Préférences.</summary>
+        public static bool IsAction(KeyEventArgs e, string actionId)
+        {
+            string key;
+            Settings.KeyModifiers modifiers;
+            if (e == null || !Settings.AppSettings.ParseGesture(Settings.AppSettings.Gesture(actionId), out key, out modifiers)) return false;
+            return Settings.AppSettings.SameKey(key, e.Key.ToString()) && modifiers == Geo.ToCore(e.KeyModifiers);
+        }
+
+        /// <summary>Le raccourci d'une action tel qu'il se lit ; sans raccourci, son nom entre guillemets.</summary>
+        public static string ActionKeys(string actionId)
+        {
+            var gesture = Settings.AppSettings.Gesture(actionId);
+            if (!string.IsNullOrEmpty(gesture)) return Settings.AppSettings.DisplayGesture(gesture);
+            var definition = Settings.AppSettings.Definition(actionId);
+            return definition == null ? "" : "« " + definition.Name + " »";
+        }
+
+        /// <summary>« Gras » → « Gras (Ctrl+B) » ; rien d'ajouté quand l'action n'a pas de raccourci.</summary>
+        public static string WithKeys(string text, string actionId)
+        {
+            var gesture = Settings.AppSettings.Gesture(actionId);
+            return string.IsNullOrEmpty(gesture) ? text : text + " (" + Settings.AppSettings.DisplayGesture(gesture) + ")";
+        }
+
         /// <summary>La largeur au-delà de laquelle une phrase d'un menu revient à la ligne.</summary>
         /// <summary>Une correction qui NE SE VOIT PAS (30/11, Rémi : « plutôt
         /// que d'afficher un espace ou rien dans un bouton ») : rien, ou des

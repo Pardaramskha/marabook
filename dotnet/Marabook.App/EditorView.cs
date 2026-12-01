@@ -619,7 +619,7 @@ namespace Marabook.App
         {
             var panel = TabPanel();
             var footnote = BigSquare("footnote", "Note de bas de page",
-                "Insère un appel de note au curseur (" + Ui.Keys("Ctrl+Shift+N") + ") — la note "
+                Ui.WithKeys("Insère un appel de note au curseur", "insert-footnote") + " — la note "
                 + "s'édite en place, au bas de la page : cliquez-la, ou son appel");
             footnote.Click += delegate { InsertFootnote(); };
             panel.Children.Add(footnote);
@@ -633,7 +633,7 @@ namespace Marabook.App
             panel.Children.Add(VerticalRuleTall());
 
             var link = OneLine("connection", "Lien vers une fiche",
-                "Insère un [[lien]] vers une fiche ou un écrit (" + Ui.Keys("Ctrl+K") + ") : l'expression "
+                Ui.WithKeys("Insère un [[lien]] vers une fiche ou un écrit", "insert-link") + " : l'expression "
                 + "sélectionnée reste le texte du lien — " + Ui.CommandKey + "+clic sur le lien pour l'ouvrir");
             link.Click += delegate
             {
@@ -654,7 +654,7 @@ namespace Marabook.App
             panel.Children.Add(VerticalRuleTall());
 
             var pageBreak = OneLine("file-arrow-down-bold", "Saut de page",
-                "Commencer une nouvelle page au paragraphe du curseur (" + Ui.Keys("Ctrl+Return") + ")");
+                Ui.WithKeys("Commencer une nouvelle page au paragraphe du curseur", "page-break"));
             pageBreak.Click += delegate { InsertPageBreak(); };
             panel.Children.Add(pageBreak);
             return panel;
@@ -821,8 +821,8 @@ namespace Marabook.App
         {
             var panel = TabPanel();
             var annotate = BigSquare("add-annotation", "Annoter la sélection",
-                "Ancre un commentaire de révision au passage sélectionné "
-                + "(teinte or à l'écran, jamais imprimée)");
+                Ui.WithKeys("Ancre un commentaire de révision au passage sélectionné "
+                + "(teinte or à l'écran, jamais imprimée)", "add-annotation"));
             annotate.Click += delegate { CreateAnnotation(); };
             panel.Children.Add(annotate);
             panel.Children.Add(VerticalRuleTall());
@@ -1591,6 +1591,13 @@ namespace Marabook.App
         /// <summary>Le passage couvert par un signalement SANS Word (la
         /// grammaire vise une plage, pas un mot) — extrait du document
         /// vivant, borné à 40 caractères.</summary>
+        /// <summary>Le texte plat du paragraphe d’un signalement — l’ancre d’un « Ignorer ici » enregistré.</summary>
+        private string ParagraphTextOf(Correction.Finding finding)
+        {
+            if (_item == null || finding.ParagraphIndex < 0 || finding.ParagraphIndex >= _item.Document.Paragraphs.Count) return null;
+            return PivotEdit.FlatText(_item.Document.Paragraphs[finding.ParagraphIndex]);
+        }
+
         private string ExcerptOf(Correction.Finding finding)
         {
             if (_item == null || finding.ParagraphIndex < 0
@@ -1946,6 +1953,8 @@ namespace Marabook.App
             var perf = Perf.Begin();
             try { RebuildAnnotationBubblesCore(force); }
             finally { Perf.End("annotations : bulles", perf); }
+            PlaceAnnotateFloat(); // la couche vient d'être vidée : le bouton « Annoter » y revient (02/12)
+            Ui.Post(DispatcherPriority.Loaded, new Action(UpdateRulers)); // la colonne a pu changer de largeur
         }
 
         private void RebuildAnnotationBubblesCore(bool force)
@@ -1962,7 +1971,7 @@ namespace Marabook.App
                     if (host != null && Ui.FocusWithin(host)) return;
                 }
             layer.Children.Clear();
-            layer.Width = 0;
+            layer.Width = FloatRoom(); // la place du bouton « Annoter », à demeure : la colonne ne bouge pas quand il paraît (02/12)
             _activeBubbleEditor = null;
             if (_item == null || _calm || !ComposedActive
                 || !Settings.AppSettings.ShowAnnotations) return;
@@ -2222,6 +2231,7 @@ namespace Marabook.App
             };
             _composed.SelectionStateChanged += delegate
             {
+                PlaceAnnotateFloat(); // le raccourci d'annotation suit la sélection (02/12)
                 SyncTrackingBox();
                 SyncToolbarComposed();
                 SyncImageTab(); // l'onglet Image suit l'image sélectionnée (0.50.0)
@@ -2271,7 +2281,8 @@ namespace Marabook.App
             };
             centerHost.Children.Add(_rulerV);
             centerHost.Children.Add(_rulerH);
-            _composed.ScrollChanged += delegate { _lastScrollTick = Environment.TickCount64; UpdateRulers(); };
+            BuildFloating(centerHost); // « Retour en haut » et « Annoter » (02/12)
+            _composed.ScrollChanged += delegate { _lastScrollTick = Environment.TickCount64; UpdateRulers(); SyncTopFloat(); };
             Children.Add(centerHost); // last child fills the remaining space
 
             AddHandler(PointerWheelChangedEvent, delegate(object sender, PointerWheelEventArgs e)
@@ -2397,6 +2408,9 @@ namespace Marabook.App
             _item = item;
             // « Ignorer partout » vit avec CET écrit (v44, 30/10).
             _checkHost.ItemIgnored = item != null ? item.ProofIgnored : new List<string>();
+            // Les « ignorés ici » enregistrés (01/12) ; ceux dont le paragraphe a été récrit depuis n’ont plus rien à taire.
+            if (item != null && item.Document != null) ProofSpot.Prune(item.ProofHere, item.Document);
+            _checkHost.ItemHere = item != null ? item.ProofHere : new List<ProofSpot>();
             RefreshStyleCombo(); // les styles de CET écrit (portées, 22/09)
             SyncPageTab();
             HideSearch();
@@ -2405,6 +2419,7 @@ namespace Marabook.App
             // dès l'ouverture.
             SyncToolbarComposed();
             Ui.Post(DispatcherPriority.Loaded, new Action(UpdateRulers));
+            Ui.Post(DispatcherPriority.Background, new Action(SyncTopFloat));
         }
 
         /// <summary>Re-renders the current item (after the style sheet changed).</summary>
@@ -2422,6 +2437,7 @@ namespace Marabook.App
         {
             _item = null;
             _checkHost.ItemIgnored = new List<string>();
+            _checkHost.ItemHere = new List<ProofSpot>();
             if (_composed != null)
             {
                 _composed.Detach();
@@ -2433,6 +2449,7 @@ namespace Marabook.App
             SyncPageTab();
             RebuildAnnotationsPanel();
             HideSearch();
+            SyncTopFloat();
         }
 
         public void FocusEditor()
@@ -2470,14 +2487,14 @@ namespace Marabook.App
             return "« " + text + " »";
         }
 
-        /// <summary>« Ignorer » / « Ignorer ici » : ce signalement, cette session.</summary>
+        /// <summary>« Ignorer » / « Ignorer ici » : ce signalement précis, ENREGISTRÉ avec l’écrit (01/12/2026, Rémi).</summary>
         private void IgnoreHere(Correction.Finding finding)
         {
             var excerpt = ExcerptOf(finding);
             var owner = _item; // la « Liste des ignorés » le rangera sous cet écrit
             var what = Quoted(finding, excerpt);
-            IgnoreUndoable("Signalement ignoré", what + " est de nouveau signalé.", what + " n'est plus signalé ici.", false,
-                delegate { _checkHost.IgnoreHere(finding, owner, excerpt); },
+            IgnoreUndoable("Signalement ignoré", what + " est de nouveau signalé.", what + " n'est plus signalé ici.", true,
+                delegate { _checkHost.IgnoreHere(finding, owner, excerpt, ParagraphTextOf(finding)); },
                 delegate { _checkHost.UnignoreHere(finding); });
         }
 
@@ -2545,17 +2562,18 @@ namespace Marabook.App
         {
             var entries = new List<IgnoredListDialog.Entry>();
             var host = _checkHost;
-            // — Ici : les signalements tus un à un dans cet écrit, cette session.
-            foreach (var here in host.HereOf(_item))
+            // — Ici : les signalements tus un à un dans cet écrit, enregistrés avec lui.
+            foreach (var spot in new List<ProofSpot>(host.ItemHere))
             {
-                var finding = here.Finding;
-                var shown = finding.Word.Length > 0 ? finding.Word : here.Excerpt;
+                var spotRef = spot;
+                var shown = spot.Word.Length > 0 ? spot.Word : spot.Excerpt;
+                var at = _item != null ? spot.ParagraphIn(_item.Document) : -1;
                 entries.Add(new IgnoredListDialog.Entry
                 {
                     Scope = IgnoredListDialog.ScopeHere,
-                    Label = "« " + shown + " » — paragraphe " + (finding.ParagraphIndex + 1),
-                    Detail = finding.Message,
-                    Restore = delegate { host.UnignoreHere(finding); AfterRestore(false, false); }
+                    Label = "« " + shown + " »" + (at >= 0 ? " — paragraphe " + (at + 1) : ""),
+                    Detail = spot.Message,
+                    Restore = delegate { host.UnignoreSpot(spotRef); AfterRestore(true, false); }
                 });
             }
             // — Dans tout l'écrit : des mots, des règles (« règle:id »).

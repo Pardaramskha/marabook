@@ -34,7 +34,8 @@ namespace Marabook.App
     {
         private readonly TextBox _queryBox;
         private readonly ToggleButton _caseButton, _wordButton, _accentButton, _regexButton;
-        private readonly ComboBox _scopeCombo, _kindCombo;
+        private readonly ComboBox _scopeCombo, _kindCombo, _targetCombo;
+        private bool _fillingTargets;
         private readonly CheckBox _trashCheck;
         private readonly TextBlock _summary, _error, _notice;
         private readonly TextBox _replaceBox;
@@ -138,8 +139,9 @@ namespace Marabook.App
             _scopeCombo.Items.Add("Document courant");
             _scopeCombo.Items.Add("Livre ou dossier courant");
             _scopeCombo.Items.Add("Projet entier");
+            _scopeCombo.Items.Add("Un livre ou un écrit…"); // 02/12 : un élément DÉSIGNÉ, pas forcément celui qui est ouvert
             _scopeCombo.SelectedIndex = 2;
-            _scopeCombo.SelectionChanged += delegate { Schedule(); };
+            _scopeCombo.SelectionChanged += delegate { SyncTargetPicker(); Schedule(); };
             scopeRow.Children.Add(_scopeCombo);
             _kindCombo = new ComboBox { FontSize = 11, MinWidth = 96, Margin = new Thickness(0, 0, 4, 3), [ToolTip.TipProperty] = "La nature des éléments fouillés"};
             foreach (var label in new[] { "Tout", "Écrits", "Fiches", "Plans", "Dictionnaire", "Médias" }) _kindCombo.Items.Add(label);
@@ -151,6 +153,20 @@ namespace Marabook.App
             _trashCheck.Unchecked += delegate { Schedule(); };
             scopeRow.Children.Add(_trashCheck);
             head.Children.Add(scopeRow);
+            // Le livre, le dossier ou l'écrit désigné (02/12, Rémi) : sous la portée, seulement quand elle le demande.
+            _targetCombo = new ComboBox
+            {
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                MaxDropDownHeight = 320,
+                Margin = new Thickness(0, 2, 0, 0),
+                IsVisible = false,
+                Tag = "search-target",
+                [ToolTip.TipProperty] = "Le livre, le dossier ou l'écrit à fouiller — ouvert ou non"
+            };
+            _targetCombo.SelectionChanged += delegate { if (!_fillingTargets) Schedule(); };
+            _targetCombo.DropDownOpened += delegate { FillTargets(); };
+            head.Children.Add(_targetCombo);
 
             // — Remplacer (lot C) : le texte, l'occurrence courante, tout (prévisualisé).
             var replaceRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -234,7 +250,92 @@ namespace Marabook.App
         {
             _project = project;
             _current = null;
+            _fillingTargets = true;
+            try { _targetCombo.Items.Clear(); }
+            finally { _fillingTargets = false; }
+            SyncTargetPicker();
             ClearResults();
+        }
+
+        /// <summary>Le sélecteur de l'élément désigné ne paraît que pour sa portée ; il se remplit alors.</summary>
+        private void SyncTargetPicker()
+        {
+            var wanted = _scopeCombo.SelectedIndex == (int)SearchScope.Chosen;
+            _targetCombo.IsVisible = wanted;
+            if (wanted) FillTargets();
+        }
+
+        /// <summary>Les livres, dossiers et écrits du projet, dans l'ordre de la Pile, en retrait selon
+        /// leur profondeur (les conteneurs en demi-gras) ; jamais ceux de la corbeille. Le choix d'avant
+        /// est gardé ; à défaut l'écrit ouvert, sinon son livre, sinon le premier.</summary>
+        private void FillTargets()
+        {
+            var keep = ChosenItem;
+            _fillingTargets = true;
+            try
+            {
+                _targetCombo.Items.Clear();
+                if (_project == null) return;
+                ComboBoxItem selected = null, fallback = null;
+                var preferred = keep ?? _current;
+                foreach (var item in ProjectSearch.PileOrder(_project))
+                {
+                    if (item.IsCategory) continue;
+                    var container = item.Kind == ItemKind.Book || item.Kind == ItemKind.Folder;
+                    if (!container && item.Kind != ItemKind.Text) continue;
+                    if (item.RootCategory().CategoryKey == Project.KeyTrash) continue;
+                    var depth = 0;
+                    for (var parent = item.Parent; parent != null && !parent.IsCategory; parent = parent.Parent) depth++;
+                    var entry = new ComboBoxItem
+                    {
+                        Tag = item,
+                        Content = new TextBlock
+                        {
+                            Text = new string('\u2002', depth * 2) + (string.IsNullOrEmpty(item.Title) ? "(sans titre)" : item.Title),
+                            FontSize = 11,
+                            FontWeight = container ? FontWeight.SemiBold : FontWeight.Normal,
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        }
+                    };
+                    _targetCombo.Items.Add(entry);
+                    if (ReferenceEquals(item, preferred)) selected = entry;
+                    if (fallback == null && preferred != null && preferred.IsDescendantOf(item)) fallback = entry; // le livre de l'élément ouvert
+                }
+                if (selected == null) selected = fallback;
+                if (selected != null) _targetCombo.SelectedItem = selected;
+                else if (_targetCombo.Items.Count > 0) _targetCombo.SelectedIndex = 0;
+            }
+            finally { _fillingTargets = false; }
+            if (!ReferenceEquals(keep, ChosenItem) && (_queryBox.Text ?? "").Length > 0) Schedule();
+        }
+
+        /// <summary>L'élément désigné de la portée « Un livre ou un écrit… » (null hors de cette portée,
+        /// ou s'il a quitté le projet).</summary>
+        public BinderItem ChosenItem
+        {
+            get
+            {
+                var entry = _targetCombo.SelectedItem as ComboBoxItem;
+                var item = entry == null ? null : entry.Tag as BinderItem;
+                return item != null && _project != null && _project.FindById(item.Id) == item ? item : null;
+            }
+            set
+            {
+                FillTargets();
+                foreach (var raw in _targetCombo.Items)
+                {
+                    var entry = raw as ComboBoxItem;
+                    if (entry != null && ReferenceEquals(entry.Tag, value)) { _targetCombo.SelectedItem = entry; return; }
+                }
+            }
+        }
+
+        /// <summary>Les cibles de la portée posée — la coquille (Tout remplacer) passe par ici, pour
+        /// que l'élément désigné vaille aussi pour elle.</summary>
+        public List<SearchTarget> CollectTargets()
+        {
+            var scope = Scope;
+            return ProjectSearch.Collect(_project, scope, scope == SearchScope.Chosen ? ChosenItem : _current, Kind, IncludeTrash);
         }
 
         /// <summary>L'item courant (portées « document » et « conteneur »).</summary>
@@ -348,7 +449,7 @@ namespace Marabook.App
                 ClearResults();
                 return;
             }
-            var targets = ProjectSearch.Collect(_project, Scope, _current, Kind, IncludeTrash);
+            var targets = CollectTargets();
             if (synchronous)
             {
                 Show(ProjectSearch.Run(targets, query, ProjectSearch.DefaultCap, ProjectSearch.DefaultBudget, CancellationToken.None));
