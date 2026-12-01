@@ -42,6 +42,7 @@ namespace Marabook.App
         /// <summary>Un lien, une relation suivis depuis le volet : l'élément s'ouvre à GAUCHE.</summary>
         public event Action<BinderItem> NavigateRequested;
         public event Action<string> LinkClicked;
+        public event Action<bool, string, string> HistoryStepped;
 
         public SplitPane()
         {
@@ -67,6 +68,7 @@ namespace Marabook.App
 
             _text = new ComposedView { IsVisible = false, Tag = "split-text" };
             _text.Edited += delegate { RaiseEdited(); };
+            _text.HistoryStepped += delegate(bool undone, string label, string detail) { var handler = HistoryStepped; if (handler != null) handler(undone, label, detail); }; // un Ctrl+Z qui rend autre chose que du texte (30/11)
             _text.LinkClicked += delegate(string target) { var handler = LinkClicked; if (handler != null) handler(target); };
             _sheet = new SheetView { IsVisible = false, Tag = "split-sheet" };
             _sheet.Edited += delegate { RaiseEdited(); };

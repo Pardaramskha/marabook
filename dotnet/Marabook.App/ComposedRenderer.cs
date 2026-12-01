@@ -94,7 +94,7 @@ namespace Marabook.App
                 DrawImage(dc, image, composition, screenExtras);
 
             foreach (var placed in page.Lines)
-                DrawLine(dc, placed.Line, left, placed.Y, screenExtras);
+                DrawLine(dc, placed.Line, left, placed.Y, screenExtras, StyleSizeOf(composition, placed.ParagraphIndex));
 
             // Bottom-of-page footnotes: separator rule, then the note lines.
             if (page.NoteLines.Count > 0)
@@ -519,8 +519,20 @@ namespace Marabook.App
 
         /// <summary>One composed line (body or footnote), pieces drawn through
         /// translations at page position <paramref name="top"/>.</summary>
+        /// <summary>Le corps du style d'un paragraphe (30/11) : ce qu'il faut
+        /// pour poser la marque « ¶ » d'une ligne VIDE, qui n'a aucune pièce
+        /// pour dire sa taille ni sa ligne de base. 0 : inconnu.</summary>
+        private static double StyleSizeOf(Composition composition, int paragraphIndex)
+        {
+            if (composition == null || paragraphIndex < 0 || paragraphIndex >= composition.Paragraphs.Count) return 0;
+            var layout = composition.Paragraphs[paragraphIndex];
+            return layout == null || layout.Style == null ? 0 : layout.Style.FontSize;
+        }
+
+        /// <summary>styleSize : le corps du style du paragraphe, pour la marque
+        /// d'une ligne vide (0 : inconnu).</summary>
         private static void DrawLine(DrawingContext dc, ComposedLine line, double left, double top,
-            bool screenExtras = true)
+            bool screenExtras = true, double styleSize = 0)
         {
             var baseline = top + line.Ascent;
 
@@ -546,12 +558,13 @@ namespace Marabook.App
                     w, size * 1.05));
             }
 
-            var lastSize = 14.0;
+            var lastSize = styleSize > 0 ? styleSize : 14.0;
             var lineEnd = 0.0;
+            var inked = false; // la ligne porte au moins une pièce de texte
             foreach (var piece in line.Pieces)
             {
                 DrawDecorations(dc, piece, left, baseline);
-                if (piece.FontSizePx > 0) lastSize = piece.FontSizePx;
+                if (piece.FontSizePx > 0) { lastSize = piece.FontSizePx; inked = true; }
                 lineEnd = Math.Max(lineEnd, piece.Origin.X + piece.VisualWidth());
                 if (piece.IsSpace)
                 {
@@ -607,9 +620,15 @@ namespace Marabook.App
                 }
             }
             // Fin de paragraphe « ¶ », saut de ligne forcé « ↵ ».
+            // UNE LIGNE VIDE (30/11, Rémi : « un léger décalage vertical des caractères d'impression sur les
+            // premières pages ou les sauts de lignes répétés ») n'a ni pièce ni ascendante : sa marque
+            // tombait contre la marge, une ligne trop haut, et plus petite que les autres. Elle prend
+            // l'abscisse de la ligne (alinéa, centrage) et la ligne de base qu'aurait son texte.
             if (screenExtras && ShowMarks && (line.EndsParagraph || line.ForcedBreak))
                 DrawMark(dc, line.ForcedBreak && !line.EndsParagraph ? "↵" : "¶",
-                    left + lineEnd + 2, baseline, lastSize * 0.85);
+                    left + (inked || lineEnd > 0 ? lineEnd : line.X) + 2,
+                    inked || line.Ascent >= 1 ? baseline : top + Math.Min(lastSize * 0.9, Math.Max(1, line.Height - 2)),
+                    lastSize * 0.85);
         }
 
         /// <summary>Underline and strikethrough, spaces included so the line

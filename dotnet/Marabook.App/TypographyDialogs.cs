@@ -322,12 +322,21 @@ namespace Marabook.App
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 10, 0, 0)
             };
-            var apply = new Button { Content = "Appliquer", IsDefault = true, MinWidth = 100, FontWeight = FontWeight.SemiBold };
+            // « Appliquer » À DROITE, en bouton principal (30/11, Rémi : « on le confond facilement
+            // avec le bouton annuler ») ; « Annuler » à sa gauche, discret.
+            var apply = Buttons.Text("Appliquer", null, Buttons.Bar, Buttons.Look.Primary);
+            apply.IsDefault = true;
+            apply.MinWidth = 110;
+            apply.Margin = new Thickness(8, 0, 0, 0);
+            apply.Tag = "typo-apply";
             apply.Click += delegate { _accepted = true; Close(); };
-            var cancel = new Button { Content = "Annuler", IsCancel = true, MinWidth = 90, Margin = new Thickness(8, 0, 0, 0) };
+            var cancel = Buttons.Text("Annuler", null, Buttons.Bar, Buttons.Look.Calm);
+            cancel.IsCancel = true;
+            cancel.MinWidth = 90;
+            cancel.Tag = "typo-cancel";
             cancel.Click += delegate { Close(); }; // IsCancel ne ferme pas la fenêtre sur Avalonia (28/09)
-            buttons.Children.Add(apply);
             buttons.Children.Add(cancel);
+            buttons.Children.Add(apply);
             DockPanel.SetDock(buttons, Dock.Bottom);
             root.Children.Add(buttons);
 

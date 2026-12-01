@@ -164,6 +164,7 @@ namespace Marabook.App
                 // clic, elle restait après un clic gauche et doublait la
                 // surbrillance de sélection d'un second rectangle.
                 if (node == null || !IsRightClick(e)) return;
+                MarkSpot(node, e);
                 var header = node.Header as Panel;
                 if (header == null) return;
                 _menuTarget = header;
@@ -794,6 +795,93 @@ namespace Marabook.App
 
         // L'en-tête surligné pendant un menu contextuel (batch 28).
         private Panel _menuTarget;
+
+        // L'ENDROIT DU CLIC DROIT (01/12/2026, Rémi) : « Nouvel écrit » ou « Nouveau dossier » demandés
+        // sur l'interligne d'un conteneur déplié — entre les chapitres 1 et 2 — naissent LÀ, pas en queue.
+        // On retient le menu ouvert et l'enfant qui suit le clic ; le menu d'une tuile, lui, n'a pas d'endroit.
+        private ContextMenu _spotMenu;
+        private BinderItem _spotBefore;
+
+        private void MarkSpot(TreeViewItem node, PointerEventArgs e)
+        {
+            _spotMenu = node.ContextMenu;
+            _spotBefore = null;
+            var header = node.Header as Control;
+            if (header != null)
+            {
+                var inHeader = e.GetPosition(header).Y;
+                if (inHeader >= 0 && inHeader <= header.Bounds.Height) return; // sur la ligne du conteneur lui-même : en queue, comme avant
+            }
+            _spotBefore = ChildBelow(node, e.GetPosition(_tree).Y);
+        }
+
+        /// <summary>Le premier enfant AFFICHÉ dont la ligne commence sous cette hauteur (repère de la Pile) ;
+        /// null = plus rien dessous.</summary>
+        private BinderItem ChildBelow(TreeViewItem node, double y)
+        {
+            foreach (var entry in node.Items)
+            {
+                var child = entry as TreeViewItem;
+                var item = child == null ? null : child.Tag as BinderItem;
+                if (item == null || !child.IsVisible) continue;
+                var top = child.TranslatePoint(new Point(0, 0), _tree);
+                if (top.HasValue && top.Value.Y >= y - 1) return item;
+            }
+            return null;
+        }
+
+        /// <summary>Où poser ce qui naît de ce menu : juste après <paramref name="after"/> (clic sur un écrit),
+        /// à l'endroit du clic (interligne d'un conteneur), sinon -1 = en queue.</summary>
+        private int SpotIn(MenuPlan plan, BinderItem parent, BinderItem after)
+        {
+            if (after != null)
+            {
+                var at = parent.Children.IndexOf(after);
+                return at < 0 ? -1 : at + 1;
+            }
+            if (plan.Menu == null || plan.Menu != _spotMenu || _spotBefore == null) return -1;
+            return parent.Children.IndexOf(_spotBefore);
+        }
+
+        /// <summary>Sonde : le clic droit tombé à cette hauteur de la Pile, sur l'interligne de ce conteneur.</summary>
+        internal void MarkSpotForProbe(string containerId, double y)
+        {
+            TreeViewItem node;
+            if (!_nodesById.TryGetValue(containerId, out node)) return;
+            _spotMenu = node.ContextMenu;
+            _spotBefore = ChildBelow(node, y);
+        }
+
+        /// <summary>Sonde : ce conteneur déplié.</summary>
+        internal void ExpandForProbe(string id) { _expandedIds.Add(id); Rebuild(); }
+
+        /// <summary>Sonde : un point de la Pile (son repère) dans celui de la fenêtre.</summary>
+        internal Point? TreePointForProbe(double x, double y, Visual top) { return _tree.TranslatePoint(new Point(x, y), top); }
+
+        /// <summary>Sonde : où naîtrait ce que le menu de ce conteneur crée (-1 = en queue).</summary>
+        internal int SpotIndexForProbe(string containerId)
+        {
+            TreeViewItem node;
+            var item = _project == null ? null : _project.FindById(containerId);
+            if (item == null || !_nodesById.TryGetValue(containerId, out node)) return -2;
+            return node.ContextMenu != null && node.ContextMenu == _spotMenu && _spotBefore != null ? item.Children.IndexOf(_spotBefore) : -1;
+        }
+
+        /// <summary>Sonde : le haut de la ligne de cet élément, dans le repère de la Pile.</summary>
+        internal double RowTopForProbe(string id)
+        {
+            TreeViewItem node;
+            if (!_nodesById.TryGetValue(id, out node)) return double.NaN;
+            var top = node.TranslatePoint(new Point(0, 0), _tree);
+            return top.HasValue ? top.Value.Y : double.NaN;
+        }
+
+        /// <summary>Sonde : le menu de la Pile de cet élément (celui de sa ligne).</summary>
+        internal ContextMenu NodeMenuForProbe(string id)
+        {
+            TreeViewItem node;
+            return _nodesById.TryGetValue(id, out node) ? node.ContextMenu : null;
+        }
 
         private void ClearMenuHighlight()
         {
@@ -1684,9 +1772,13 @@ namespace Marabook.App
                 return entry;
             }
 
+            /// <summary>Le menu bâti — à qui reconnaître l'endroit du clic droit (SpotIn).</summary>
+            public ContextMenu Menu;
+
             public ContextMenu Build()
             {
                 var menu = new ContextMenu();
+                Menu = menu;
                 foreach (var group in _groups)
                 {
                     if (group.Count == 0) continue;
@@ -1769,7 +1861,11 @@ namespace Marabook.App
             }
 
             // ------------------------------------------------ créer
-            if (item.CanHaveChildren) AddCreations(plan, item, rootKey);
+            // UN ÉCRIT (01/12/2026, Rémi : « créer à la position où le clic a été fait ») : ce qu’on crée depuis
+            // sa ligne ou sa tuile naît JUSTE APRÈS lui, au même niveau — plus DANS lui, comme un sous-écrit
+            // (ranger un écrit sous un autre reste possible en le glissant).
+            if (item.Kind == ItemKind.Text && item.Parent != null) AddCreations(plan, item.Parent, rootKey, item);
+            else if (item.CanHaveChildren) AddCreations(plan, item, rootKey);
             // Depuis la Pile seulement (14/09) : créer AU MÊME NIVEAU que
             // l'item cliqué — une fiche à côté d'une fiche, un import à côté
             // d'un document de Recherche, un plan à côté d'un plan.
@@ -1892,12 +1988,16 @@ namespace Marabook.App
         /// natif (pack du 12/09/2026) : Fiches = fiches et dossiers, Recherche = import seulement,
         /// Écrits = écrits, dossiers (des PARTIES dans un livre), livres. Le dépôt par
         /// glisser-déposer reste libre.</summary>
-        private void AddCreations(MenuPlan plan, BinderItem item, string rootKey)
+        private void AddCreations(MenuPlan plan, BinderItem item, string rootKey) { AddCreations(plan, item, rootKey, null); }
+
+        /// <summary><paramref name="after"/> : l'écrit cliqué, quand le menu est le sien — ce qui se crée le suit.
+        /// Sans lui, l'endroit du clic droit sur l'interligne du conteneur (SpotIn).</summary>
+        private void AddCreations(MenuPlan plan, BinderItem item, string rootKey, BinderItem after)
         {
             if (rootKey == Project.KeySheets)
             {
                 plan.Add(MenuPlan.Create, "Nouvelle fiche", delegate { NewSheet(item); });
-                plan.Add(MenuPlan.Create, "Nouveau dossier", delegate { NewFolder(item); });
+                plan.Add(MenuPlan.Create, "Nouveau dossier", delegate { NewFolder(item, SpotIn(plan, item, after)); });
             }
             else if (rootKey == Project.KeyResearch)
             {
@@ -1905,12 +2005,12 @@ namespace Marabook.App
             }
             else
             {
-                plan.Add(MenuPlan.Create, "Nouvel écrit", delegate { NewText(item); });
+                plan.Add(MenuPlan.Create, "Nouvel écrit", delegate { NewText(item, SpotIn(plan, item, after)); });
                 if (!item.IsInsideOutOfBook()) // pas de parties dans le Hors-livre (29/09)
                 {
                     // Dans un livre, un dossier est une PARTIE : elle se nomme ainsi.
-                    if (item.EnclosingBook() != null) plan.Add(MenuPlan.Create, "Nouvelle partie", delegate { NewPart(item); });
-                    else plan.Add(MenuPlan.Create, "Nouveau dossier", delegate { NewFolder(item); });
+                    if (item.EnclosingBook() != null) plan.Add(MenuPlan.Create, "Nouvelle partie", delegate { NewPart(item, SpotIn(plan, item, after)); });
+                    else plan.Add(MenuPlan.Create, "Nouveau dossier", delegate { NewFolder(item, SpotIn(plan, item, after)); });
                 }
                 // Un Livre se crée dans Écrits uniquement, jamais dans un autre livre.
                 if (rootKey == Project.KeyWritings && item.EnclosingBook() == null)
@@ -1919,13 +2019,16 @@ namespace Marabook.App
         }
 
         /// <summary>Une PARTIE (22/11) : le dossier d'un livre, purement indicatif — la compilation et les folios le traversent.</summary>
-        public async void NewPart(BinderItem parent)
+        public void NewPart(BinderItem parent) { NewPart(parent, -1); }
+
+        /// <summary><paramref name="index"/> : la place parmi les enfants (-1 = en queue) — l'endroit du clic droit.</summary>
+        public async void NewPart(BinderItem parent, int index)
         {
             if (parent == null) parent = TargetParent();
             var title = await InputDialog.Ask(Ui.OwnerOf(this), "Nouvelle partie", "Nom de la partie :", "Partie");
             if (title == null) return;
             var item = new BinderItem { Kind = ItemKind.Folder, Title = title };
-            RunAndSelect(new AddItemAction(parent, item, -1), item.Id, parent.Id);
+            RunAndSelect(new AddItemAction(parent, item, index), item.Id, parent.Id);
         }
 
         internal static bool HasTile(BinderItem item)
@@ -2122,7 +2225,9 @@ namespace Marabook.App
             RunAndSelect(new AddItemAction(item.Parent, copy, index), copy.Id, item.Parent.Id);
         }
 
-        public async void NewText(BinderItem parent)
+        public void NewText(BinderItem parent) { NewText(parent, -1); }
+
+        public async void NewText(BinderItem parent, int index)
         {
             if (parent == null) parent = TargetParent();
             var title = await InputDialog.Ask(Ui.OwnerOf(this), "Nouvel écrit", "Titre de l'écrit :", "Nouvel écrit");
@@ -2133,16 +2238,18 @@ namespace Marabook.App
             var book = parent.EnclosingBook();
             if (book != null && book.Book != null)
                 item.Page = book.Book.Template.Clone();
-            RunAndSelect(new AddItemAction(parent, item, -1), item.Id, parent.Id);
+            RunAndSelect(new AddItemAction(parent, item, index), item.Id, parent.Id);
         }
 
-        public async void NewFolder(BinderItem parent)
+        public void NewFolder(BinderItem parent) { NewFolder(parent, -1); }
+
+        public async void NewFolder(BinderItem parent, int index)
         {
             if (parent == null) parent = TargetParent();
             var title = await InputDialog.Ask(Ui.OwnerOf(this), "Nouveau dossier", "Nom du dossier :", "Nouveau dossier");
             if (title == null) return;
             var item = new BinderItem { Kind = ItemKind.Folder, Title = title };
-            RunAndSelect(new AddItemAction(parent, item, -1), item.Id, parent.Id);
+            RunAndSelect(new AddItemAction(parent, item, index), item.Id, parent.Id);
         }
 
         /// <summary>Books live in Écrits only (never nested in another book):

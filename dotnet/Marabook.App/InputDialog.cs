@@ -61,8 +61,12 @@ namespace Marabook.App
         }
 
         /// <summary>Le texte saisi, ou null si annulé ou vide.</summary>
+        /// <summary>Sonde : la réponse à rendre sans ouvrir la fenêtre (titre du dialogue → texte saisi).</summary>
+        internal static System.Func<string, string> AnswerForProbe;
+
         public static async Task<string> Ask(Window owner, string title, string label, string initial)
         {
+            if (AnswerForProbe != null) return AnswerForProbe(title);
             var dialog = new InputDialog(title, label, initial);
             Dialogs.FitToScreen(dialog, owner);
             if (owner != null) await dialog.ShowDialog(owner);

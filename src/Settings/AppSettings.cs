@@ -337,6 +337,9 @@ namespace Marabook.Settings
         /// <summary>La police de l'interface, parmi celles du système ; null = celle de Marabook (ou du skin).</summary>
         public static string UiFont;
         /// <summary>Le curseur de l'éditeur, plus épais.</summary>
+        /// <summary>« Lire à voix haute » dans le clic droit du texte (30/11,
+        /// Rémi) : éteint d'office — l'entrée du menu Édition reste.</summary>
+        public static bool ReadAloudInMenu;
         public static bool ThickCaret;
         /// <summary>Le curseur de l'éditeur ne clignote pas.</summary>
         public static bool SteadyCaret;
@@ -786,6 +789,7 @@ namespace Marabook.Settings
                 UiFont = Json.AsString(Json.Field(root, "uiFont"));
                 if (string.IsNullOrWhiteSpace(UiFont)) UiFont = null;
                 ThickCaret = Json.AsBool(Json.Field(root, "thickCaret"), false);
+                ReadAloudInMenu = Json.AsBool(Json.Field(root, "readAloudInMenu"), false);
                 SteadyCaret = Json.AsBool(Json.Field(root, "steadyCaret"), false);
                 UnderlineLinks = Json.AsBool(Json.Field(root, "underlineLinks"), false);
                 Model.ColorPalette.FromJson(Json.Field(root, "palette"), Json.Field(root, "paletteDismissed"));
@@ -937,6 +941,14 @@ namespace Marabook.Settings
                         var id = Model.Achievements.RenamedIds.TryGetValue(pair.Key, out renamed) ? renamed : pair.Key;
                         Achievements[id] = (string)pair.Value;
                     }
+                    // L'ancien « complexe-de-dieu » valait pour deux succès (01/12/2026) : sans le nom
+                    // d'auteur du secret, c'est le classique qui avait été gagné — « Doppleganger ».
+                    string godDate;
+                    if (Achievements.TryGetValue(Model.Achievements.GodComplex, out godDate) && !Model.Achievements.IsGodName(DefaultAuthor))
+                    {
+                        Achievements.Remove(Model.Achievements.GodComplex);
+                        Achievements[Model.Achievements.Doppelganger] = godDate;
+                    }
                 }
                 EverythingUnlocked = Json.AsBool(Json.Field(root, "everythingUnlocked"), false);
                 PermanentlyDeleted = (int)Json.AsDouble(Json.Field(root, "permanentlyDeleted"), 0);
@@ -1015,6 +1027,7 @@ namespace Marabook.Settings
                 if (ColorBlindSafe) root["colorBlindSafe"] = true;
                 if (UiFont != null) root["uiFont"] = UiFont;
                 if (ThickCaret) root["thickCaret"] = true;
+                if (ReadAloudInMenu) root["readAloudInMenu"] = true;
                 if (SteadyCaret) root["steadyCaret"] = true;
                 if (UnderlineLinks) root["underlineLinks"] = true;
                 if (Model.ColorPalette.Custom.Count > 0) root["palette"] = Model.ColorPalette.ToJson();

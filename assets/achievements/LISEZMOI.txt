@@ -51,7 +51,7 @@ maitre-planificateur       Maître planificateur
 genealogiste               Généalogiste
 jamais-content             Jamais content
 toujours-plus              Toujours plus !
-complexe-de-dieu           Complexe de dieu
+doppleganger               Doppleganger
 
 terre-brulee               Terre brûlée
 masochiste                 Masochiste

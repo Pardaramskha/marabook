@@ -131,7 +131,7 @@ namespace Marabook.App
             _format.Margin = new Thickness(0);
             DockPanel.SetDock(formatSection, Dock.Top);
             formatTab.Children.Add(formatSection);
-            _templates = new CorkboardView { BookTexts = false };
+            _templates = new CorkboardView { BookTexts = false, TemplateActionsElsewhere = true };
             Wire(_templates);
             formatTab.Children.Add(_templates);
             _formatTab = Tab("blueprint-bold", "Gabarits & Format", formatTab);
@@ -161,9 +161,80 @@ namespace Marabook.App
                 if (!ReferenceEquals(e.Source, _tabs)) return;
                 _lastTab = _tabs.SelectedIndex;
                 RefreshCountingTab();
+                ShowBanner();
             };
-            Children.Add(_tabs);
+            BuildBanners();
+            var frame = new DockPanel();
+            DockPanel.SetDock(_bannerHost, Dock.Top);
+            frame.Children.Add(_bannerHost);
+            frame.Children.Add(_tabs);
+            Children.Add(frame);
         }
+
+        // ============================================================ le bandeau (01/12/2026)
+
+        // LE BANDEAU DU LIVRE RESTE EN HAUT (01/12/2026, Rémi) : au-dessus des onglets, jamais glissé entre
+        // deux sections d’un onglet. Ses actions suivent l’onglet : « Textes » garde les siennes (filtres,
+        // Curation, « Nouveau ▾ ») ; « Gabarits & Format » : « Nouveau gabarit… », « Importer… » ;
+        // « Publication » : « Publier… », « Créer un EPUB… » ; Édition, Styles et Statistiques : le titre seul.
+        private readonly Grid _bannerHost = new Grid();
+        private ViewBanner _textsBanner, _formatBanner, _publicationBanner, _plainBanner;
+
+        private void BuildBanners()
+        {
+            _textsBanner = _texts.TakeBanner();
+            _templates.TakeBanner(); // le tableau des gabarits n’a plus de bandeau à lui
+            _plainBanner = new ViewBanner();
+
+            _formatBanner = new ViewBanner();
+            var create = Buttons.IconText("plus-bold", "Nouveau gabarit…", null, Buttons.Bar, Buttons.Look.Primary);
+            create.Tag = "book-new-template";
+            create.Click += delegate { var h = NewTemplateRequested; if (h != null && _item != null) h(_item); };
+            var import = Buttons.IconText("file-arrow-down-bold", "Importer…", "(.marag ou .usgab)", Buttons.Bar, Buttons.Look.Outline);
+            import.Tag = "book-import-template";
+            import.Click += delegate { var h = ImportTemplateRequested; if (h != null && _item != null) h(_item); };
+            var formatActions = new StackPanel { Orientation = Orientation.Horizontal };
+            formatActions.Children.Add(create);
+            formatActions.Children.Add(import);
+            ViewBanner.Adopt(formatActions); // le principal en dernier, contre le bord droit
+            _formatBanner.Actions.Children.Add(formatActions);
+
+            _publicationBanner = new ViewBanner();
+            ViewBanner.Adopt(_publication.Actions);
+            _publicationBanner.Actions.Children.Add(_publication.Actions);
+
+            foreach (var banner in new[] { _textsBanner, _formatBanner, _publicationBanner, _plainBanner })
+                _bannerHost.Children.Add(banner);
+            ShowBanner();
+        }
+
+        /// <summary>Le bandeau de l’onglet montré ; un seul à la fois, tous de même hauteur.</summary>
+        private void ShowBanner()
+        {
+            if (_plainBanner == null) return;
+            var selected = _tabs.SelectedItem;
+            var shown = _tabs.SelectedIndex <= 0 ? _textsBanner
+                : selected == _formatTab ? _formatBanner
+                : selected == _publicationTab ? _publicationBanner
+                : _plainBanner;
+            foreach (var banner in new[] { _textsBanner, _formatBanner, _publicationBanner, _plainBanner })
+                banner.IsVisible = ReferenceEquals(banner, shown);
+        }
+
+        /// <summary>Sonde : le bandeau montré, et où il se tient.</summary>
+        internal ViewBanner BannerForProbe
+        {
+            get
+            {
+                foreach (var child in _bannerHost.Children)
+                {
+                    var banner = child as ViewBanner;
+                    if (banner != null && banner.IsVisible) return banner;
+                }
+                return null;
+            }
+        }
+        internal Control TabsForProbe { get { return _tabs; } }
 
         /// <summary>Les onglets qui COMPTENT (pages, signes) ne se refont qu'à
         /// l'écran : Statistiques et Publication.</summary>
@@ -288,6 +359,7 @@ namespace Marabook.App
             _flowWarnings.IsChecked = book.Book.FlowWarnings;
             _syncingFlow = false;
             BuildStylesTab();
+            foreach (var banner in new[] { _formatBanner, _publicationBanner, _plainBanner }) banner.SetItem(book);
             if (_tabs.SelectedIndex != _lastTab && _lastTab >= 0 && _lastTab < _tabs.Items.Count)
                 _tabs.SelectedIndex = _lastTab;
             ApplyProfile();
@@ -308,6 +380,7 @@ namespace Marabook.App
             var format = Profiles.Enabled(Profiles.BookFormat);
             _formatTab.IsVisible = format;
             if (!format && _tabs.SelectedItem == _formatTab) _tabs.SelectedIndex = 0;
+            ShowBanner();
             _edition.ApplyProfile();
             if (_item != null)
             {

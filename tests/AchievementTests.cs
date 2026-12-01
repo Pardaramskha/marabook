@@ -293,7 +293,7 @@ namespace Marabook.Tests
             t.Equal(1, facts.MaxPlanBricks, "une brique");
             t.Equal(4, facts.Sheets, "quatre fiches");
             t.Equal(2, facts.CharacterSheets, "dont deux personnages");
-            t.Check(facts.GodComplex, "« rémi » porte le nom de l'auteur : complexe de dieu");
+            t.Check(facts.GodComplex, "« rémi » porte le nom de l'auteur : Doppleganger");
             t.Check(facts.FullSheet, "51 champs tous remplis : toujours plus");
             t.Equal(1, facts.LexiconEntries, "une entrée de dictionnaire");
             t.Equal(21004, facts.TotalWords, "mots du journal");
@@ -310,7 +310,7 @@ namespace Marabook.Tests
                 && earned.Contains("dans-deux-mois") && earned.Contains("et-d-un") && earned.Contains("debut-de-la-fin")
                 && earned.Contains("chirurgien") && earned.Contains("illustrateur") && earned.Contains("profiler")
                 && earned.Contains("cartographieur") && earned.Contains("archiviste-debutant") && earned.Contains("chercheur-debutant")
-                && earned.Contains("gros-beta") && earned.Contains("sniffeur-de-papier") && earned.Contains("complexe-de-dieu") && earned.Contains("toujours-plus"),
+                && earned.Contains("gros-beta") && earned.Contains("sniffeur-de-papier") && earned.Contains("doppleganger") && earned.Contains("toujours-plus"),
                 "les succès du projet synthétique tombent d'un coup");
             t.Check(earned.Contains("petit-nerd") && !earned.Contains("poisson-panerd"), "plus de cinq d'un coup : Petit nerd, pas Poisson panerd (moins de vingt)");
             t.Check(!earned.Contains(Achievements.Emperor) && !earned.Contains("masochiste"), "…ni l'Empereur ni ceux qui manquent");

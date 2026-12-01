@@ -217,6 +217,62 @@ namespace Marabook.Correction.Hunspell
             return result;
         }
 
+        /// <summary>Ce mot peut-il être un VERBE (30/11) — un infinitif du
+        /// dictionnaire, ou une forme qu'un modèle de conjugaison tire d'un
+        /// infinitif (« répondant » : le nom, et aussi « répondre ») ? Le
+        /// dictionnaire range les modèles de conjugaison sous des drapeaux à
+        /// initiale minuscule (a0, tA, p+…), tout le reste (pluriels, féminins,
+        /// élisions) sous une majuscule ou avec une apostrophe. Le clic droit
+        /// s'en sert pour ne proposer « Conjuguer » que sur un verbe.</summary>
+        public bool IsVerbForm(string word)
+        {
+            if (string.IsNullOrEmpty(word)) return false;
+            var w = ApplyIconv(word);
+            if (VerbIn(w, false)) return true;
+            var shape = ShapeOf(w);
+            return (shape == Shape.Capitalized || shape == Shape.AllCaps) && VerbIn(Lower(w), true);
+        }
+
+        private static bool IsVerbFlag(string flag)
+        {
+            return flag != null && flag.Length == 2 && flag[0] >= 'a' && flag[0] <= 'z' && flag[1] != (char)39;
+        }
+
+        private bool VerbIn(string form, bool caseChanged)
+        {
+            List<string[]> sets;
+            if (_stems.TryGetValue(form, out sets))
+                foreach (var flags in sets)
+                {
+                    if (Has(flags, _affix.ForbiddenFlag) || Has(flags, _affix.NeedAffixFlag)) continue;
+                    if (caseChanged && Has(flags, _affix.KeepCaseFlag)) continue;
+                    foreach (var flag in flags) if (IsVerbFlag(flag)) return true;
+                }
+            foreach (var length in _suffixLengths)
+            {
+                if (length > form.Length) break;
+                List<AffixHit> hits;
+                if (!_suffixByAppend.TryGetValue(form.Substring(form.Length - length), out hits)) continue;
+                foreach (var hit in hits)
+                {
+                    if (!IsVerbFlag(hit.Rule.Flag)) continue;
+                    var stem = form.Substring(0, form.Length - length) + hit.Entry.Strip;
+                    if (stem.Length == 0 && !_affix.FullStrip) continue;
+                    if (!MatchesEnd(stem, hit.Entry.Condition)) continue;
+                    if (RequiresCircumfixPartner(hit.Entry)) continue;
+                    List<string[]> stemSets;
+                    if (!_stems.TryGetValue(stem, out stemSets)) continue;
+                    foreach (var flags in stemSets)
+                    {
+                        if (!Has(flags, hit.Rule.Flag) || Has(flags, _affix.ForbiddenFlag)) continue;
+                        if (caseChanged && Has(flags, _affix.KeepCaseFlag)) continue;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
         private void CollectStems(string form, bool caseChanged, List<string> into)
         {
             List<string[]> sets;

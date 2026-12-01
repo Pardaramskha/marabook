@@ -19,6 +19,8 @@ namespace Marabook.History
         }
 
         public int Count { get { return _actions.Count; } }
+        /// <summary>La première action du lot (30/11) : elle dit sa nature dans la notification d'un Ctrl+Z.</summary>
+        public IUndoableAction First { get { return _actions.Count == 0 ? null : _actions[0]; } }
 
         public void Do()
         {

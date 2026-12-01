@@ -188,6 +188,8 @@ namespace Marabook.App
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "bulles") { await ProbeTips(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "museum") { await ProbeMuseum(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "correction") { await ProbeCorrection(shell); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "relecture") { await ProbeProofing(shell); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "retouches") { await ProbeRetouches(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "acces") { await ProbeAccessibility(shell); throw new OperationCanceledException(); }
                 // — La coquille sur le projet d'exemple.
                 Check(shell.Project != null, "le projet d'exemple est ouvert");
@@ -2770,6 +2772,8 @@ namespace Marabook.App
                 await ProbeLot31(shell);     // correctifs des skins premium, correctifs généraux (2.0.0, 25/11)
                 await ProbeMuseum(shell);    // la série « Museum » : trois skins PREMIUM et leurs trois options (2.0.0, 24/11)
                 await ProbeDebt(shell);      // la dette : très gros paragraphes, annulation par différence, miroir, annotations, idéogrammes (2.0.0, 21/11)
+                await ProbeRetouches(shell);  // retouches du 01/12 : endroit du clic droit, suggestions, natures, insécables, ignorés, bandeau du livre (2.0.0)
+                await ProbeProofing(shell);   // la relecture : clic droit trié, synonymes par nature, « ignorer » annulables, Ctrl+Z qui dit ce qu'il rend (2.0.0, 30/11)
                 await ProbeCorrection(shell); // le confort de correction : menu de l'orthographe, phrases de menu, caret, Ctrl+F, bulles, réponses différées (2.0.0, 29/11)
                 await ProbeLot23(shell);    // événements à plusieurs éléments, lieu et tags ; bibliothèque en liste ; natures de champ ; forces du graphe ; fiches en données ; voix haute (2.0.0, 21/11)
                 // ================================================== 1.1.0 : la passe des dialogues (29/10)

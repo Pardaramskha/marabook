@@ -842,7 +842,11 @@ namespace Marabook.Correction
                 if (accept)
                 {
                     accepted.Add(new KeyValuePair<int, string>(startOld, deleted.ToString()));
-                    caretDelta += inserts - deletes;
+                    // UNE INSERTION POSÉE AU CURSEUR MÊME reste DEVANT lui (01/12/2026, Rémi) : l'insécable
+                    // que la passe remet devant un « » », un « ! », un « : » collé au curseur appartient au
+                    // signe qui suit. Poussé derrière elle, le curseur la séparait du signe, et la lettre
+                    // suivante en recevait une autre — chaque caractère tapé, séparé par une insécable.
+                    if (startOld < caretOld) caretDelta += inserts - deletes;
                 }
                 i = endOld;
                 k = end;

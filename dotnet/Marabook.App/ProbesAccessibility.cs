@@ -62,7 +62,7 @@ namespace Marabook.App
                 var groups = new List<string>();
                 foreach (var border in prefs.GetVisualDescendants().OfType<Border>()) { var tag = border.Tag as string; if (tag != null && tag.StartsWith("prefs-group:") && border.IsEffectivelyVisible) groups.Add(tag.Substring(12)); }
                 var unchecked_ = prefs.GetVisualDescendants().OfType<CheckBox>().Where(delegate(CheckBox c) { return c.IsEffectivelyVisible; }).All(delegate(CheckBox c) { return c.IsChecked != true; });
-                Check(string.Join(" ", groups.ToArray()) == "see keyboard text reader" && prefs.AccessChecksForProbe == 7 && unchecked_, "Préférences › Accessibilité : quatre blocs (voir, au clavier, dans le texte, lecteur d'écran), sept cases, toutes décochées");
+                Check(string.Join(" ", groups.ToArray()) == "see keyboard text reader" && prefs.AccessChecksForProbe == 8 && unchecked_, "Préférences › Accessibilité : quatre blocs (voir, au clavier, dans le texte, lecteur d'écran), huit cases, toutes décochées");
                 Shot(prefs, "acces-preferences.png");
 
                 // ------------------------------------------------ le zoom de l'interface

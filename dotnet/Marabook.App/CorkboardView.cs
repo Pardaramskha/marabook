@@ -193,6 +193,19 @@ namespace Marabook.App
         private ViewBanner _banner;
         internal ViewBanner BannerForProbe { get { return _banner; } }
 
+        /// <summary>Le bandeau quitte le tableau (01/12/2026, Rémi) : la page Livre le pose AU-DESSUS de ses
+        /// onglets, où il reste quel que soit l’onglet. Le tableau continue de le tenir à jour (titre, actions).</summary>
+        internal ViewBanner TakeBanner()
+        {
+            var frame = _banner.Parent as Panel;
+            if (frame != null) frame.Children.Remove(_banner);
+            return _banner;
+        }
+
+        /// <summary>« Nouveau gabarit… » et « Importer… » vivent ailleurs (le bandeau de la page Livre) : la
+        /// rangée de boutons ne se pose plus à la suite des cartes de gabarit.</summary>
+        public bool TemplateActionsElsewhere;
+
         public CorkboardView()
         {
             Focusable = true; // le focus logique quitte la Pile à l'affichage
@@ -1040,7 +1053,7 @@ namespace Marabook.App
                 foreach (var child in _folder.Children)
                     if (child.Kind == ItemKind.PageTemplate)
                         _cards.Children.Add(BuildTemplateCard(child));
-                _cards.Children.Add(BuildTemplateActions());
+                if (!TemplateActionsElsewhere) _cards.Children.Add(BuildTemplateActions());
             }
             if (_folder.Kind == ItemKind.Book && !BookTexts)
             {

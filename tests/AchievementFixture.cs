@@ -31,7 +31,7 @@ namespace Marabook.Tests
             "fouille-merde", "probleme-de-worldbuilding", "aristote",
             "archiviste-debutant", "academicien", "tolkienniste",
             "profiler", "liberticide", "fier-parent", "pas-de-petit-detail", "maitre-planificateur", "genealogiste",
-            "jamais-content", "toujours-plus", "complexe-de-dieu", "chirurgien", "accessible", "incertitude",
+            "jamais-content", "toujours-plus", "doppleganger", "chirurgien", "accessible", "incertitude",
             "illustrateur", "pointilliste", "sniffeur-de-papier", "sanderson", "speedrunner"
         };
 

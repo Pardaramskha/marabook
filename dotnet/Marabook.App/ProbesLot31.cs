@@ -150,18 +150,20 @@ namespace Marabook.App
                 var label = toggle.GetVisualDescendants().OfType<TextBlock>().Select(delegate(TextBlock block) { return block.Text; }).FirstOrDefault();
                 Check(toggle.IsVisible && label == "Curation", "le bouton « Tableau » des écrits s'appelle « Curation »");
                 // La barre de commande d'un livre (26/11) : UN bouton « Nouveau ▾ », qui déroule ses cinq créations.
-                var newMenus = texts.GetVisualDescendants().OfType<Button>().Count(delegate(Button button) { return button.IsVisible && "new-menu".Equals(button.Tag); });
+                // Le bandeau du livre vit AU-DESSUS des onglets depuis le 01/12 : c’est en lui qu’on cherche, plus dans le tableau.
+                var bannerHost = (Control)texts.BannerForProbe;
+                var newMenus = bannerHost.GetVisualDescendants().OfType<Button>().Count(delegate(Button button) { return button.IsVisible && "new-menu".Equals(button.Tag); });
                 var created = texts.BookNewLabelsForProbe;
                 Check(newMenus == 1 && created.Count == 5 && created[0] == "Écrit" && created.Contains("Partie") && created.Contains("Liminaire…") && created.Contains("Annexe…"),
                     "la barre d'un livre n'a plus qu'un bouton « Nouveau ▾ » : " + string.Join(", ", created.ToArray()));
-                var newText = texts.GetVisualDescendants().OfType<Button>().FirstOrDefault(delegate(Button button) { return button.IsVisible && "new-menu".Equals(button.Tag); }); // « Nouveau ▾ » (26/11)
-                var toggleAt = toggle.TranslatePoint(new Point(0, 0), texts);
-                var newAt = newText == null ? null : newText.TranslatePoint(new Point(0, 0), texts);
+                var newText = bannerHost.GetVisualDescendants().OfType<Button>().FirstOrDefault(delegate(Button button) { return button.IsVisible && "new-menu".Equals(button.Tag); }); // « Nouveau ▾ » (26/11)
+                var toggleAt = toggle.TranslatePoint(new Point(0, 0), bannerHost);
+                var newAt = newText == null ? null : newText.TranslatePoint(new Point(0, 0), bannerHost);
                 // Le bandeau de la vue (26/11 soir, Rémi) : icône, titre, et toutes les actions à droite — « Curation » puis « Nouveau ▾ », contre le bord.
                 var banner = texts.BannerForProbe;
                 Check(banner != null && banner.IsVisible && banner.Title == book.Title && toggle.GetVisualAncestors().Contains(banner) && newText != null && newText.GetVisualAncestors().Contains(banner)
                     && toggleAt.HasValue && newAt.HasValue && Math.Abs(toggleAt.Value.Y - newAt.Value.Y) < 6 && newAt.Value.X > toggleAt.Value.X
-                    && newAt.Value.X + newText.Bounds.Width > texts.Bounds.Width - 30,
+                    && newAt.Value.X + newText.Bounds.Width > bannerHost.Bounds.Width - 30,
                     "…il est dans le bandeau du tableau (« " + (banner == null ? "" : banner.Title) + " »), à droite avec « Nouveau ▾ » (y " + (toggleAt.HasValue ? toggleAt.Value.Y.ToString("0") : "-") + " / " + (newAt.HasValue ? newAt.Value.Y.ToString("0") : "-") + ")");
                 Shot(shell, "lot31-curation.png");
 

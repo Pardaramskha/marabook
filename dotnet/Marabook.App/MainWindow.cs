@@ -862,6 +862,7 @@ namespace Marabook.App
             FontCatalog.Changed += delegate { Ui.Post(DispatcherPriority.Background, new Action(RefreshFontAlert)); };
             _editor.DefinitionRequested += ShowDefinition; // clic droit › « Afficher la définition » (18/09)
             _editor.ConjugateRequested += OpenConjugator;  // clic droit › « Conjuguer… » (20/11)
+            _editor.HistoryStepped += NotifyHistoryStep;   // un Ctrl+Z qui rend autre chose que du texte (30/11)
             _editor.ReadAloudRequested += ToggleReadAloud; // clic droit › « Lire à voix haute » (21/11)
             _editor.ZoomStepRequested += delegate(int step) { ApplyZoom(AppSettings.Zoom + step); };
             _editor.DocumentSettingChanged += MarkDirty; // l'interligne du document (22/09)
@@ -4154,8 +4155,10 @@ namespace Marabook.App
                 if (answer != MessageResult.Yes) return;
                 if (!_history.CanUndo) return;
             }
+            var undoing = _history.PeekUndo;
             _history.Undo();
             AfterHistoryJump();
+            NotifyHistoryStep(true, UndoNature.Of(undoing), null);
         }
 
         private void DoRedo()
@@ -4164,8 +4167,38 @@ namespace Marabook.App
             if (_editor.IsVisible && _editor.TryRedo()) return;
             if (_sheetView.IsVisible && _sheetView.TryRedo()) return;
             if (!_history.CanRedo) return;
+            var redoing = _history.PeekRedo;
             _history.Redo();
             AfterHistoryJump();
+            NotifyHistoryStep(false, UndoNature.Of(redoing), null);
+        }
+
+        /// <summary>CE QU'UN CTRL+Z VIENT DE RENDRE (30/11, Rémi) : dès qu'il ne
+        /// s'agit pas du texte qu'on a sous les yeux — une suppression, une
+        /// mise en forme, un réglage, un signalement ignoré — une notification
+        /// dit quoi, pour qu'on ne défasse pas à la chaîne sans le savoir. Une
+        /// seule à la fois : la suivante remplace la précédente. Sans son.</summary>
+        private void NotifyHistoryStep(bool undone, string label, string detail)
+        {
+            if (string.IsNullOrEmpty(label)) return;
+            LastHistoryNoticeForProbe = (undone ? "Annulé : " : "Rétabli : ") + label;
+            for (var i = _toastHost.Children.Count - 1; i >= 0; i--)
+                if (Equals(_toastHost.Children[i].Tag, "toast-history")) _toastHost.Children.RemoveAt(i);
+            ShowToast(null, undone ? "Annulé" : "Rétabli", label, detail, 4, false);
+            if (_toastHost.Children.Count > 0) _toastHost.Children[_toastHost.Children.Count - 1].Tag = "toast-history";
+        }
+
+        internal string LastHistoryNoticeForProbe;
+        internal void DoUndoForProbe() { DoUndo(); }
+        internal void DoRedoForProbe() { DoRedo(); }
+        internal int HistoryToastsForProbe
+        {
+            get
+            {
+                var count = 0;
+                foreach (var child in _toastHost.Children) if (Equals(child.Tag, "toast-history")) count++;
+                return count;
+            }
         }
 
         private void AfterHistoryJump()

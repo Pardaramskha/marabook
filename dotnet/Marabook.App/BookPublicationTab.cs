@@ -36,6 +36,8 @@ namespace Marabook.App
 
         public event Action<BinderItem> PublishRequested;
         public event Action<BinderItem> EpubRequested; // « Créer un EPUB » (22/09)
+        /// <summary>La rangée « Publier… », « Créer un EPUB… » — posée dans le bandeau du livre par BookView.</summary>
+        internal readonly StackPanel Actions;
 
         public BookPublicationTab()
         {
@@ -63,9 +65,11 @@ namespace Marabook.App
                 if (handler != null && _item != null) handler(_item);
             };
             actions.Children.Add(epub);
-            Children.Add(actions);
+            // « Publier… » et « Créer un EPUB… » montent dans le bandeau du livre (01/12/2026, Rémi) : la
+            // page Livre les y pose ; l’onglet commence à sa check-list.
+            Actions = actions;
 
-            Children.Add(BookPanelParts.Caption("Check-list", 18));
+            Children.Add(BookPanelParts.Caption("Check-list", 0));
             _checklist = new StackPanel();
             Children.Add(_checklist);
 

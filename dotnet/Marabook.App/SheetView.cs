@@ -2940,7 +2940,11 @@ namespace Marabook.App
             var checker = Spell();
             if (checker == null || _item == null) return;
             menu.Items.Add(Ui.MenuNote(finding.Message, ComposedRenderer.FindingPen(finding.Category).Brush));
-            var suggestions = checker.Suggestions(finding.Word);
+            var body = _bodyBox == null ? null : _bodyBox.Text;
+            var written = body != null && finding.Start >= 0 && finding.Start + finding.Word.Length <= body.Length
+                && string.CompareOrdinal(body, finding.Start, finding.Word, 0, finding.Word.Length) == 0;
+            var suggestions = Correction.SuggestionOrder.Arrange(finding.Word, checker.Suggestions(finding.Word),
+                written && Correction.SuggestionOrder.MidSentence(body, finding.Start));
             var shown = 0;
             foreach (var suggestion in suggestions)
             {

@@ -362,7 +362,78 @@ namespace Marabook.Correction
         /// réapparaître le signalement — limite assumée, testée en C5.</summary>
         public void IgnoreHere(Finding finding)
         {
-            _here.Add(HereKey(finding));
+            IgnoreHere(finding, null, null);
+        }
+
+        /// <summary>Le même, en retenant DE QUI et DE QUOI il s'agit (01/12/2026,
+        /// Rémi : la « Liste des ignorés ») : l'écrit où le signalement a été
+        /// tu et le passage visé — de quoi le montrer et le réactiver.</summary>
+        public void IgnoreHere(Finding finding, object owner, string excerpt)
+        {
+            var key = HereKey(finding);
+            _here.Add(key);
+            _hereInfo[key] = new IgnoredHere { Finding = finding, Owner = owner, Excerpt = excerpt ?? "" };
+        }
+
+        /// <summary>Un « Ignorer ici » de la session.</summary>
+        public sealed class IgnoredHere
+        {
+            public Finding Finding;
+            public object Owner;
+            public string Excerpt = "";
+        }
+
+        private readonly Dictionary<string, IgnoredHere> _hereInfo = new Dictionary<string, IgnoredHere>();
+
+        /// <summary>Les « Ignorer ici » posés dans cet écrit pendant la session, dans l'ordre du texte.</summary>
+        public List<IgnoredHere> HereOf(object owner)
+        {
+            var list = new List<IgnoredHere>();
+            foreach (var entry in _hereInfo.Values)
+                if (ReferenceEquals(entry.Owner, owner)) list.Add(entry);
+            list.Sort(delegate(IgnoredHere a, IgnoredHere b)
+            {
+                var byParagraph = a.Finding.ParagraphIndex.CompareTo(b.Finding.ParagraphIndex);
+                return byParagraph != 0 ? byParagraph : a.Finding.Start.CompareTo(b.Finding.Start);
+            });
+            return list;
+        }
+
+        // — Les « ignorer » SE DÉFONT (30/11, Rémi) : un Ctrl+Z les retire.
+        public void UnignoreHere(Finding finding)
+        {
+            var key = HereKey(finding);
+            _here.Remove(key);
+            _hereInfo.Remove(key);
+        }
+
+        /// <summary>« Ignorer partout » (tous les projets) se défait aussi.</summary>
+        public void UnignoreEverywhere(string word)
+        {
+            RemoveWord(GlobalIgnored, word);
+        }
+
+        public void UnignoreInProject(string word)
+        {
+            RemoveWord(ProjectIgnored, word);
+        }
+
+        public void UnignoreInItem(string key)
+        {
+            if (key == null) return;
+            if (key.StartsWith(RulePrefix, StringComparison.Ordinal)) ItemIgnored.Remove(key);
+            else RemoveWord(ItemIgnored, key);
+        }
+
+        public void UnignoreRule(string ruleId)
+        {
+            if (!string.IsNullOrEmpty(ruleId)) IgnoredRules.Remove(ruleId);
+        }
+
+        private static void RemoveWord(List<string> list, string word)
+        {
+            for (var i = list.Count - 1; i >= 0; i--)
+                if (string.Equals(list[i], word, StringComparison.OrdinalIgnoreCase)) list.RemoveAt(i);
         }
 
         /// <summary>« Ignorer dans ce projet » : le mot, insensible à la

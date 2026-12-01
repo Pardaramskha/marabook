@@ -90,6 +90,21 @@ namespace Marabook.App
         }
 
         /// <summary>La largeur au-delà de laquelle une phrase d'un menu revient à la ligne.</summary>
+        /// <summary>Une correction qui NE SE VOIT PAS (30/11, Rémi : « plutôt
+        /// que d'afficher un espace ou rien dans un bouton ») : rien, ou des
+        /// espaces — ce qu'elle fait, en mots (« supprimer », « une espace
+        /// insécable »…). Null quand la proposition se lit toute seule.</summary>
+        public static string UnseenSuggestion(string suggestion)
+        {
+            if (string.IsNullOrEmpty(suggestion)) return "supprimer";
+            foreach (var c in suggestion) if (!char.IsWhiteSpace(c)) return null;
+            if (suggestion == " ") return "une espace";
+            if (suggestion == "\u00A0") return "une espace insécable";
+            if (suggestion == "\u202F") return "une espace fine insécable";
+            if (suggestion == "\u2009") return "une espace fine";
+            return "des espaces";
+        }
+
         public const double MenuNoteWidth = 340;
 
         /// <summary>UNE PHRASE DANS UN MENU (29/11/2026, Rémi : une règle de grammaire « qui faisait la

@@ -321,6 +321,9 @@ namespace Marabook.App
             AccessCheck(text, "underline-links", "Souligner les liens",
                 "Quand les liens sont montrés (le bouton « Afficher les liens » du ruban), ceux qui mènent à une fiche ou à une date sont soulignés à l'écran, en plus de leur couleur. Rien ne change à l'export.",
                 delegate { return AppSettings.UnderlineLinks; }, delegate(bool on) { AppSettings.UnderlineLinks = on; });
+            AccessCheck(text, "read-aloud-menu", "« Lire à voix haute » dans le clic droit",
+                "Ajoute au menu du clic droit, dans un écrit, de quoi faire lire la sélection — ou la suite du texte depuis le curseur — par la voix de votre système. Sans cette case, la lecture reste dans le menu Édition.",
+                delegate { return AppSettings.ReadAloudInMenu; }, delegate(bool on) { AppSettings.ReadAloudInMenu = on; });
 
             // ---- le lecteur d'écran
             var reader = Group(page, "reader");

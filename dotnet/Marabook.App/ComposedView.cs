@@ -151,6 +151,10 @@ namespace Marabook.App
             // veuve/orpheline cliqué loin du caret — l'annuler ne doit pas
             // ramener la vue au caret. -1 = le caret fait loi.
             public double ScrollY = -1;
+            // Un geste qui ne touche pas au document (30/11) : un signalement, une règle ou un mot
+            // ignoré. Side(true) le défait, Side(false) le refait ; SideLabel le nomme.
+            public Action<bool> Side;
+            public string SideLabel, SideUndone, SideRedone;
         }
 
         /// <summary>Une correction automatique REFUSÉE par Ctrl+Z (b45) : à
@@ -445,6 +449,8 @@ namespace Marabook.App
         public bool CanUndo { get { return _undo.Count > 0; } }
         /// <summary>Sonde : pose le curseur, sans sélection.</summary>
         internal void PlaceCaretForProbe(int paragraph, int offset) { _caretParagraph = paragraph; _caretOffset = offset; ClearSelection(); ClampCaret(); UpdateCaretVisual(); }
+        internal void SetSelectionForProbe(int anchorParagraph, int anchorOffset, int paragraph, int offset) { _anchorParagraph = anchorParagraph; _anchorOffset = anchorOffset; _caretParagraph = paragraph; _caretOffset = offset; UpdateCaretVisual(); }
+        internal void ClearSelectionForProbe() { ClearSelection(); UpdateCaretVisual(); }
         public bool CanRedo { get { return _redo.Count > 0; } }
 
         // ============================================================ lifecycle
@@ -1449,6 +1455,11 @@ namespace Marabook.App
                 menu.Items.Add(remove);
             }
             var word = WordAt(paragraph, offset);
+            // PLUSIEURS MOTS SÉLECTIONNÉS (30/11, Rémi) : un clic droit dans la sélection ne propose plus
+            // ce qui ne vaut que pour UN mot — synonymes, conjugueur, Wiktionnaire, césure. Un mot
+            // composé (« arc-en-ciel », « aujourd'hui ») reste un mot : le Wiktionnaire le cherche entier.
+            string compound;
+            var severalWords = SelectionSpansWords(paragraph, offset, out compound);
             var findings = FindingsAt(paragraph, offset);
             if ((word == null || word.Length < 2) && findings.Count == 0) { Ui.ShowMenu(menu, this); return; }
             menu.Items.Add(new Separator());
@@ -1493,6 +1504,15 @@ namespace Marabook.App
                         Header = suggestion,
                         FontWeight = FontWeight.SemiBold
                     };
+                    // Une correction qui ne se voit pas (une espace, une suppression — 30/11) : une coche
+                    // et ce qu'elle fait, plutôt qu'une ligne vide.
+                    var unseen = Ui.UnseenSuggestion(suggestion);
+                    if (unseen != null)
+                    {
+                        apply.Header = "Corriger : " + unseen;
+                        apply.Icon = Icons.Check(12, Chrome.Ink);
+                        apply.Tag = "menu-fix";
+                    }
                     apply.Click += delegate { ApplySuggestion(findingRef, suggestionRef); };
                     section.Add(apply);
                 }
@@ -1588,7 +1608,7 @@ namespace Marabook.App
             // répond — jamais d'attente sur le fil UI.
             int wordStart, wordLength;
             string wordText;
-            if (word != null && word.Length >= 2 && SynonymLookup != null
+            if (!severalWords && word != null && word.Length >= 2 && SynonymLookup != null
                 && WordRangeAt(paragraph, offset, out wordStart, out wordLength, out wordText))
             {
                 var target = new SynonymTarget
@@ -1605,8 +1625,12 @@ namespace Marabook.App
                 // Un item de garde : sans enfant, le sous-menu n'aurait pas
                 // de flèche et ne s'ouvrirait jamais.
                 target.Menu.Items.Add(new MenuItem { Header = "Recherche…", IsEnabled = false });
-                target.Menu.SubmenuOpened += delegate
+                target.Menu.SubmenuOpened += delegate(object opened, Avalonia.Interactivity.RoutedEventArgs args)
                 {
+                    // L'évènement REMONTE (01/12/2026, Rémi : « les types clignotent et n'ouvrent rien ») :
+                    // ouvrir le sous-menu d'une nature repassait ici, qui vidait et rebâtissait la liste —
+                    // la nature survolée mourait avant de s'ouvrir. Seule l'ouverture de CE menu remplit.
+                    if (!ReferenceEquals(args.Source, target.Menu)) return;
                     _openSynonyms = target;
                     FillSynonymMenu(target);
                 };
@@ -1648,16 +1672,22 @@ namespace Marabook.App
 
             // — Le conjugueur et le Wiktionnaire (20/11) : le premier dresse le tableau du verbe,
             //   le second ouvre la page du mot dans le navigateur — rien ne part sans ce clic.
-            if (word != null && word.Length >= 2 && char.IsLetter(word[0]))
+            if (!severalWords && word != null && word.Length >= 2 && char.IsLetter(word[0]))
             {
                 var wordRef = word;
-                var conjugate = new MenuItem { Header = "Conjuguer « " + word + " »…", Tag = "menu-conjugate" };
-                conjugate.Click += delegate { var handler = ConjugateRequested; if (handler != null) handler(wordRef); };
-                menu.Items.Add(conjugate);
-                var url = Correction.Wiktionary.UrlFor(word);
+                // « Conjuguer » sur un VERBE seulement (30/11) — sans dictionnaire chargé, on ne sait pas : il reste.
+                var verbLookup = VerbLookup;
+                if (verbLookup == null || verbLookup(word))
+                {
+                    var conjugate = new MenuItem { Header = "Conjuguer « " + word + " »…", Tag = "menu-conjugate" };
+                    conjugate.Click += delegate { var handler = ConjugateRequested; if (handler != null) handler(wordRef); };
+                    menu.Items.Add(conjugate);
+                }
+                var looked = compound ?? word;
+                var url = Correction.Wiktionary.UrlFor(looked);
                 if (url != null)
                 {
-                    var wiktionary = new MenuItem { Header = "Chercher « " + word + " » sur le Wiktionnaire", Tag = "menu-wiktionary" };
+                    var wiktionary = new MenuItem { Header = "Chercher « " + looked + " » sur le Wiktionnaire", Tag = "menu-wiktionary" };
                     ToolTip.SetTip(wiktionary, "Ouvre la page du mot dans votre navigateur : le mot part alors sur Internet");
                     wiktionary.Click += delegate
                     {
@@ -1669,6 +1699,8 @@ namespace Marabook.App
             }
 
             // — La lecture à voix haute (21/11) : la sélection, ou la suite de l'écrit depuis le curseur.
+            //   Éteinte d'office (30/11) : Préférences › Accessibilité la rallume ; le menu Édition la garde.
+            if (Settings.AppSettings.ReadAloudInMenu)
             {
                 var reading = ReadAloud.IsReading;
                 var read = new MenuItem { Header = reading ? "Arrêter la lecture" : HasSelection() ? "Lire la sélection à voix haute" : "Lire à voix haute à partir d'ici", Tag = "menu-read-aloud" };
@@ -1677,7 +1709,7 @@ namespace Marabook.App
             }
 
             // — La césure du mot (batch 25).
-            if (word != null && word.Length >= 2)
+            if (!severalWords && word != null && word.Length >= 2)
             {
                 var excepted = false;
                 string chosen = null; // les coupes choisies à la main : « ma-ra-bout »
@@ -1710,14 +1742,55 @@ namespace Marabook.App
                     menu.Items.Add(automatic);
                 }
             }
-            else if (menu.Items.Count > editItems)
-            {
-                // Pas de mot sous le clic : retirer le séparateur de queue.
-                menu.Items.RemoveAt(menu.Items.Count - 1);
-            }
-            if (menu.Items.Count == editItems) menu.Items.RemoveAt(editItems - 1); // pas de séparateur orphelin
+            // Pas de séparateur orphelin en queue (rien n'a suivi les signalements, ou l'édition).
+            while (menu.Items.Count > 0 && menu.Items[menu.Items.Count - 1] is Separator) menu.Items.RemoveAt(menu.Items.Count - 1);
             Ui.ShowMenu(menu, this);
             e.Handled = true;
+        }
+
+        /// <summary>Le verbe se reconnaît au dictionnaire (30/11), posé par
+        /// EditorView : vrai si ce mot peut être un verbe. Null : on ne sait pas.</summary>
+        public Func<string, bool> VerbLookup;
+
+        /// <summary>Le clic droit tombe-t-il dans une sélection de PLUSIEURS
+        /// mots (30/11) ? Un seul mot composé — des lettres liées par des
+        /// traits d'union ou des apostrophes, sans espace — n'en est pas
+        /// plusieurs : il est rendu dans <paramref name="compound"/>.</summary>
+        private bool SelectionSpansWords(int paragraph, int offset, out string compound)
+        {
+            compound = null;
+            if (NoteEditing || !HasSelection()) return false;
+            int pa, oa, pb, ob;
+            OrderedSelection(out pa, out oa, out pb, out ob);
+            if (paragraph < pa || paragraph > pb || (paragraph == pa && offset < oa) || (paragraph == pb && offset > ob)) return false;
+            if (pa != pb)
+            {
+                // Sur plusieurs paragraphes : plusieurs mots dès que deux d'entre eux portent du texte.
+                var filled = 0;
+                for (var p = pa; p <= pb && filled < 2; p++)
+                {
+                    var text = PivotEdit.FlatText(_item.Document.Paragraphs[p]);
+                    var from = p == pa ? Math.Min(oa, text.Length) : 0;
+                    var to = p == pb ? Math.Min(ob, text.Length) : text.Length;
+                    for (var i = from; i < to; i++) if (char.IsLetterOrDigit(text[i])) { filled++; break; }
+                }
+                return filled >= 2;
+            }
+            var selected = (SelectedPlainText() ?? "").Trim();
+            var words = 0;
+            var inWord = false;
+            var linked = false;
+            for (var i = 0; i < selected.Length; i++)
+            {
+                var c = selected[i];
+                if (char.IsLetterOrDigit(c)) { if (!inWord) { words++; inWord = true; } continue; }
+                // Un trait d'union ou une apostrophe ENTRE deux lettres lie le mot composé.
+                var joins = (c == '-' || c == '‐' || c == '‑' || c == (char)39 || c == '’') && inWord && i + 1 < selected.Length && char.IsLetterOrDigit(selected[i + 1]);
+                if (joins) { linked = true; continue; }
+                inWord = false;
+            }
+            if (words == 1 && linked) compound = selected.Trim('.', ',', ';', ':', '!', '?', '«', '»', '"', '(', ')', '…', ' ', ' ', ' ');
+            return words >= 2;
         }
 
         /// <summary>Le libellé de « ne plus signaler cette règle » — la
@@ -2658,6 +2731,106 @@ namespace Marabook.App
             PushUndo(typing);
         }
 
+        /// <summary>Un cran d'annulation pour un geste HORS du document (30/11,
+        /// Rémi : « Ignorer », « Ignorer cette règle », « Ignorer partout »
+        /// doivent s'annuler au Ctrl+Z) : il prend sa place dans la pile de
+        /// l'écrit, entre les frappes — side(true) le défait, side(false) le
+        /// refait. undone / redone : ce que la notification en dit.</summary>
+        public void PushSideUndo(string label, string undone, string redone, Action<bool> side)
+        {
+            if (_item == null || ReadOnly || side == null) return;
+            _lastWasTyping = false;
+            _undo.Add(new Snapshot
+            {
+                Document = Capture(null),
+                Paragraph = _caretParagraph,
+                Offset = _caretOffset,
+                ScrollY = Offset.Y, // la vue ne bouge pas : rien n'a changé dans le texte
+                Side = side,
+                SideLabel = label,
+                SideUndone = undone,
+                SideRedone = redone
+            });
+            if (_undo.Count > 100) _undo.RemoveAt(0);
+            _redo.Clear();
+        }
+
+        /// <summary>Un Ctrl+Z ou un Ctrl+Y vient de rendre AUTRE CHOSE que du
+        /// texte (30/11, Rémi) : une mise en forme, une annotation, une image,
+        /// une feuille de styles, un signalement ignoré… — (défait ?, nature,
+        /// détail). La fenêtre le dit par une notification, pour qu'on ne
+        /// défasse pas à la chaîne sans savoir quoi.</summary>
+        public event Action<bool, string, string> HistoryStepped;
+
+        /// <summary>Sonde : la dernière nature annoncée, et combien l'ont été.</summary>
+        internal string LastHistoryLabelForProbe;
+        internal int HistoryNoticesForProbe;
+
+        /// <summary>Ce qu'un cran va changer, à dire APRÈS l'avoir rendu.</summary>
+        private sealed class StepNotice
+        {
+            public string Label, Detail;
+            public int Paragraph = -1, Offset;
+        }
+
+        private StepNotice DescribeStep(Snapshot snapshot, bool undone)
+        {
+            var notice = new StepNotice();
+            if (snapshot.Side != null)
+            {
+                notice.Label = snapshot.SideLabel;
+                notice.Detail = undone ? snapshot.SideUndone : snapshot.SideRedone;
+                return notice;
+            }
+            var change = PivotEdit.Compare(_item.Document, snapshot.Document);
+            switch (change.Kind)
+            {
+                case DocumentChangeKind.Text:
+                    notice.Paragraph = change.FirstParagraph;
+                    notice.Offset = change.FirstOffset;
+                    break;
+                case DocumentChangeKind.Format: notice.Label = "Mise en forme du texte"; break;
+                case DocumentChangeKind.ParagraphFormat: notice.Label = "Mise en forme du paragraphe"; break;
+                case DocumentChangeKind.Annotation: notice.Label = "Annotation"; break;
+                case DocumentChangeKind.Image: notice.Label = "Image"; break;
+                case DocumentChangeKind.Footnote: notice.Label = "Note de bas de page"; break;
+            }
+            // La feuille de styles l'emporte : c'est elle que ce cran rend.
+            if (snapshot.Styles != null && change.Kind != DocumentChangeKind.Text) notice.Label = "Feuille de styles";
+            if (notice.Label != null && change.FirstParagraph >= 0)
+            {
+                notice.Paragraph = change.FirstParagraph;
+                notice.Offset = change.FirstOffset;
+            }
+            return notice;
+        }
+
+        /// <summary>Après un cran : la notification s'il ne s'agit pas de
+        /// texte ; et la vue ramenée au passage touché s'il est hors de
+        /// l'écran (30/11, Rémi) — sauf quand le cran demande de ne pas
+        /// bouger (signet veuve/orpheline, geste hors du document).</summary>
+        private void AnnounceStep(StepNotice notice, Snapshot snapshot, bool undone)
+        {
+            if (notice.Paragraph >= 0 && snapshot.ScrollY < 0) EnsureParagraphVisible(notice.Paragraph, notice.Offset);
+            if (notice.Label == null) return;
+            LastHistoryLabelForProbe = (undone ? "Annulé : " : "Rétabli : ") + notice.Label;
+            HistoryNoticesForProbe++;
+            var handler = HistoryStepped;
+            if (handler != null) handler(undone, notice.Label, notice.Detail);
+        }
+
+        /// <summary>Amène ce passage à l'écran s'il n'y est pas.</summary>
+        private void EnsureParagraphVisible(int paragraph, int offset)
+        {
+            if (_item == null || paragraph < 0 || paragraph >= _item.Document.Paragraphs.Count) return;
+            offset = Math.Max(0, Math.Min(offset, PivotEdit.FlatLength(_item.Document.Paragraphs[paragraph])));
+            int pageIndex;
+            double lineY;
+            var line = LineOf(paragraph, offset, out pageIndex, out lineY);
+            if (line == null) return;
+            EnsureCaretVisible(PageTop(pageIndex) + lineY, line.Height);
+        }
+
         /// <summary>La feuille de styles a été rendue par un Ctrl+Z (ou un
         /// Ctrl+Y) : la fenêtre la repose sur le projet et recharge.</summary>
         public event Action<StyleSheet> StylesRestored;
@@ -2693,15 +2866,22 @@ namespace Marabook.App
             if (ReadOnly || _undo.Count == 0) return false;
             var snapshot = _undo[_undo.Count - 1];
             _undo.RemoveAt(_undo.Count - 1);
+            var notice = DescribeStep(snapshot, true);
             _redo.Add(new Snapshot
             {
                 Document = Capture(snapshot.Document),
                 Paragraph = _caretParagraph,
                 Offset = _caretOffset,
                 Styles = snapshot.Styles != null && _project != null ? _project.Styles.Clone() : null,
-                ScrollY = snapshot.ScrollY >= 0 ? Offset.Y : -1 // le Ctrl+Y d'un signet garde la vue aussi
+                ScrollY = snapshot.ScrollY >= 0 ? Offset.Y : -1, // le Ctrl+Y d'un signet garde la vue aussi
+                Side = snapshot.Side,
+                SideLabel = snapshot.SideLabel,
+                SideUndone = snapshot.SideUndone,
+                SideRedone = snapshot.SideRedone
             });
             RestoreSnapshot(snapshot);
+            if (snapshot.Side != null) snapshot.Side(true);
+            AnnounceStep(notice, snapshot, true);
             // Ctrl+Z sur une correction automatique (b45) : l'auteur la
             // refuse — elle ne reviendra pas tant que ces caractères sont là.
             if (snapshot.AutoBlocks != null)
@@ -2725,15 +2905,22 @@ namespace Marabook.App
             if (ReadOnly || _redo.Count == 0) return false;
             var snapshot = _redo[_redo.Count - 1];
             _redo.RemoveAt(_redo.Count - 1);
+            var notice = DescribeStep(snapshot, false);
             _undo.Add(new Snapshot
             {
                 Document = Capture(snapshot.Document),
                 Paragraph = _caretParagraph,
                 Offset = _caretOffset,
                 Styles = snapshot.Styles != null && _project != null ? _project.Styles.Clone() : null,
-                ScrollY = snapshot.ScrollY >= 0 ? Offset.Y : -1
+                ScrollY = snapshot.ScrollY >= 0 ? Offset.Y : -1,
+                Side = snapshot.Side,
+                SideLabel = snapshot.SideLabel,
+                SideUndone = snapshot.SideUndone,
+                SideRedone = snapshot.SideRedone
             });
             RestoreSnapshot(snapshot);
+            if (snapshot.Side != null) snapshot.Side(false);
+            AnnounceStep(notice, snapshot, false);
             _lastWasTyping = false;
             return true;
         }
@@ -3382,15 +3569,21 @@ namespace Marabook.App
             if (NoteEditing) return NoteRangeHas(predicate);
             int pa, oa, pb, ob;
             OrderedSelection(out pa, out oa, out pb, out ob);
+            var any = false;
             for (var p = pa; p <= pb; p++)
             {
                 var paragraph = _item.Document.Paragraphs[p];
                 var style = _styles.Find(paragraph.StyleId);
                 var from = p == pa ? oa : 0;
                 var to = p == pb ? ob : PivotEdit.FlatLength(paragraph);
+                // Un paragraphe SANS TEXTE dans la sélection (ligne vide, tête du paragraphe suivant —
+                // 30/11, Rémi : « recliquer sur l'italique ne le fait pas sauter ») ne dit rien : avant,
+                // il valait « pas en italique », et la bascule remettait l'italique au lieu de l'ôter.
+                if (!PivotEdit.RangeHasText(paragraph, from, to)) continue;
+                any = true;
                 if (!PivotEdit.RangeHas(paragraph, from, to, style, predicate)) return false;
             }
-            return true;
+            return any;
         }
 
         // Les bascules valent aussi SANS sélection (0.50.0) : elles règlent
@@ -3786,16 +3979,30 @@ namespace Marabook.App
                 });
                 return;
             }
-            foreach (var candidate in answer.Words)
+            // PLUSIEURS NATURES (30/11, Rémi : « répondant », le nom et le verbe) : un sous-menu par
+            // nature. Une seule : la liste, comme avant.
+            if (answer.Groups != null && answer.Groups.Count > 1)
             {
-                var replacement = Correction.Typography.KeepCase(target.Word, candidate);
-                var item = new MenuItem { Header = replacement };
-                item.Click += delegate
+                foreach (var group in answer.Groups)
                 {
-                    ReplaceRange(target.Paragraph, target.Start, target.Length, replacement);
-                };
-                target.Menu.Items.Add(item);
+                    var nature = new MenuItem { Header = group.Pos, Tag = "menu-synonym-nature" };
+                    foreach (var candidate in group.Words) nature.Items.Add(SynonymItem(target, candidate));
+                    target.Menu.Items.Add(nature);
+                }
+                return;
             }
+            foreach (var candidate in answer.Words) target.Menu.Items.Add(SynonymItem(target, candidate));
+        }
+
+        private MenuItem SynonymItem(SynonymTarget target, string candidate)
+        {
+            var replacement = Correction.Typography.KeepCase(target.Word, candidate);
+            var item = new MenuItem { Header = replacement, Tag = "menu-synonym" };
+            item.Click += delegate
+            {
+                ReplaceRange(target.Paragraph, target.Start, target.Length, replacement);
+            };
+            return item;
         }
 
         /// <summary>Affiche ces signalements (ondulés). Liste triée par le
@@ -4150,7 +4357,9 @@ namespace Marabook.App
                     if (run.AnnotationId == id) { run.AnnotationId = null; touched = true; }
                 if (touched) _engine.RecomposeParagraph(p);
             }
-            AfterEdit(0);
+            // La vue reste où elle est (30/11, Rémi : « la page saute à la position du caret ») : la
+            // bulle qu'on supprime est rarement à côté du curseur.
+            AfterEditKeepingView(0);
         }
 
         /// <summary>Recompose les paragraphes porteurs d'une annotation (la

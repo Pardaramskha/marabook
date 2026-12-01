@@ -296,7 +296,7 @@ namespace Marabook.App
                 // les synonymes prêts sont listés, les autres attendent le
                 // sous-menu « Synonymes » du même mot.
                 if (finding.Suggests == Correction.SuggestionSource.Spelling && _spellChecker != null)
-                    return _spellChecker.Suggestions(finding.Word);
+                    return Arranged(finding, _spellChecker.Suggestions(finding.Word));
                 return SuggestionsFor(finding, 8, false);
             };
             _checkHost.GlobalIgnored = Settings.AppSettings.ProofIgnored;
@@ -931,6 +931,13 @@ namespace Marabook.App
         public event Action<string, Correction.StyleReport> StyleReportReady;
         internal void ShowStyleReportForProbe() { ShowStyleReport(); }
         internal void RunCheckForProbe() { RunCheck(); }
+        internal void IgnoreHereForProbe(Correction.Finding finding) { IgnoreHere(finding); }
+        internal void IgnoreInItemForProbe(Correction.Finding finding) { IgnoreInItem(finding); }
+        internal void IgnoreInProjectForProbe(Correction.Finding finding) { IgnoreInProject(finding); }
+        internal void IgnoreRuleForProbe(Correction.Finding finding) { IgnoreRule(finding); }
+        internal Control CorrectionPanelForProbe { get { return _corrBar; } }
+        internal Control FindingRowForProbe(Correction.Finding finding) { return BuildFindingRow(finding); }
+        internal void DeleteAnnotationForProbe(Annotation annotation) { DeleteAnnotation(annotation); }
         /// <summary>Sonde (29/11) : une réponse différée qui arrive, comme du fil de la grammaire.</summary>
         internal void DeferredArrivedForProbe()
         {
@@ -983,8 +990,20 @@ namespace Marabook.App
             {
                 if (await ProofOptionsDialog.Ask(Ui.OwnerOf(this))) RefreshProofing();
             };
-            head.Children.Add(options);
-            head.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 10, 0, 0) });
+            // « Liste des ignorés » (01/12/2026, Rémi) : à côté des options, tout ce que le correcteur
+            // tait pour cet écrit — et de quoi le réactiver. La rangée passe à la ligne dans un rail étroit.
+            var ignoredList = Buttons.IconText("list-dashes-bold", "Liste des ignorés",
+                "Ce que le correcteur ne signale plus — ici, dans cet écrit, dans le projet — et de quoi le réactiver",
+                Buttons.Compact, Buttons.Look.Outline);
+            ignoredList.Tag = "corr-ignored";
+            ignoredList.Click += async delegate { await ShowIgnoredList(); };
+            var headButtons = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+            options.Margin = new Thickness(0, 0, 6, 4);
+            ignoredList.Margin = new Thickness(0, 0, 0, 4);
+            headButtons.Children.Add(options);
+            headButtons.Children.Add(ignoredList);
+            head.Children.Add(headButtons);
+            head.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 6, 0, 0) });
             panel.Children.Add(head);
             _corrList = new StackPanel();
             panel.Children.Add(new ScrollViewer
@@ -1109,6 +1128,15 @@ namespace Marabook.App
             return before != '.' && before != '!' && before != '?' && before != '…' && before != ':';
         }
 
+        /// <summary>Les suggestions du moteur, rangées pour CE mot à CET endroit (01/12/2026) : voir SuggestionOrder.</summary>
+        private List<string> Arranged(Correction.Finding finding, List<string> suggestions)
+        {
+            var mid = false;
+            if (_item != null && _item.Document != null && finding.ParagraphIndex >= 0 && finding.ParagraphIndex < _item.Document.Paragraphs.Count)
+                mid = Correction.SuggestionOrder.MidSentence(PivotEdit.FlatText(_item.Document.Paragraphs[finding.ParagraphIndex]), finding.Start);
+            return Correction.SuggestionOrder.Arrange(finding.Word, suggestions, mid);
+        }
+
         private List<string> SuggestionsFor(Correction.Finding finding, int cap, bool requestMissing)
         {
             switch (finding.Suggests)
@@ -1116,7 +1144,7 @@ namespace Marabook.App
                 case Correction.SuggestionSource.Spelling:
                     if (_spellChecker == null) return new List<string>();
                     var cached = _spellChecker.CachedSuggestions(finding.Word);
-                    if (cached != null) return cached;
+                    if (cached != null) return Arranged(finding, cached);
                     if (requestMissing) QueueSuggestion(finding.Word, true);
                     return new List<string>();
                 case Correction.SuggestionSource.Synonyms:
@@ -1652,7 +1680,17 @@ namespace Marabook.App
                     var apply = SmallButton(replacement,
                         delegate { _composed.ApplySuggestion(findingRef, replacement); });
                     TightenButton(apply);
-                    ToolTip.SetTip(apply, "Remplacer par « " + replacement + " »");
+                    // Une correction qui ne se voit pas (une espace à poser, un caractère à ôter —
+                    // 30/11, Rémi) : UNE COCHE qui corrige sur-le-champ, pas un bouton vide.
+                    var unseen = Ui.UnseenSuggestion(replacement);
+                    if (unseen != null)
+                    {
+                        apply.Content = Icons.Check(12, Chrome.Ink);
+                        apply.MinWidth = 30;
+                        apply.Tag = "corr-fix";
+                        ToolTip.SetTip(apply, "Corriger : " + unseen);
+                    }
+                    else ToolTip.SetTip(apply, "Remplacer par « " + replacement + " »");
                     row.Children.Add(apply);
                 }
                 content.Children.Add(row);
@@ -1673,11 +1711,7 @@ namespace Marabook.App
                 ToolTip.SetTip(learn, "« " + finding.Word + " » a l'air d'un nom propre : l'apprendre au dictionnaire du projet, avec sa nature");
                 actions.Children.Add(learn);
             }
-            var ignore = SmallButton("Ignorer", Chrome.Warn, delegate
-            {
-                _checkHost.IgnoreHere(actionRef);
-                RunCheck();
-            });
+            var ignore = SmallButton("Ignorer", Chrome.Warn, delegate { IgnoreHere(actionRef); });
             TightenButton(ignore);
             ignore.Tag = "corr-ignore";
             ToolTip.SetTip(ignore, "Taire ce signalement, ici seulement");
@@ -1685,12 +1719,7 @@ namespace Marabook.App
             var itemKey = Correction.CheckerHost.ItemKey(finding);
             if (itemKey != null)
             {
-                var everywhere = SmallButton("Ignorer partout", Chrome.Warn, delegate
-                {
-                    _checkHost.IgnoreInItem(actionRef);
-                    NotifyEdited(); // la liste de l'écrit vit dans le .plot (v44)
-                    RunCheck();
-                });
+                var everywhere = SmallButton("Ignorer partout", Chrome.Warn, delegate { IgnoreInItem(actionRef); });
                 TightenButton(everywhere);
                 everywhere.Tag = "corr-ignore-item";
                 ToolTip.SetTip(everywhere, itemKey.StartsWith(Correction.CheckerHost.RulePrefix, StringComparison.Ordinal)
@@ -2150,22 +2179,19 @@ namespace Marabook.App
                 if (handler != null) handler(_marksBtn.IsChecked == true);
             };
             _composed.NoteEditingStarted += delegate(string id) { _lastNoteId = id; };
-            _composed.FindingIgnoreHere += delegate(Correction.Finding finding)
+            _composed.FindingIgnoreHere += IgnoreHere;
+            _composed.FindingIgnoreProject += IgnoreInProject;
+            _composed.FindingIgnoreRule += IgnoreRule;
+            // « Conjuguer » ne se propose que sur un verbe (30/11) : le dictionnaire le sait.
+            _composed.VerbLookup = delegate(string word)
             {
-                _checkHost.IgnoreHere(finding);
-                RunCheck();
+                var engine = Correction.SpellDictionary.Default;
+                return engine == null || engine.IsVerbForm(word);
             };
-            _composed.FindingIgnoreProject += delegate(Correction.Finding finding)
+            _composed.HistoryStepped += delegate(bool undone, string label, string detail)
             {
-                _checkHost.IgnoreInProject(finding.Word);
-                NotifyEdited(); // la liste d'ignorés du projet est persistée
-                RunCheck();
-            };
-            _composed.FindingIgnoreRule += delegate(Correction.Finding finding)
-            {
-                _checkHost.IgnoreRule(finding.RuleId);
-                NotifyEdited(); // Project.IgnoredRules vit dans le .plot (v10)
-                RunCheck();     // filtré après cache : aucune invalidation
+                var handler = HistoryStepped;
+                if (handler != null) handler(undone, label, detail);
             };
             _composed.LinkClicked += delegate(string title)
             {
@@ -2412,6 +2438,175 @@ namespace Marabook.App
         public void FocusEditor()
         {
             if (ComposedActive) _composed.FocusSurface();
+        }
+
+        // ============================================================ ignorer, et le défaire (30/11)
+
+        /// <summary>Un Ctrl+Z ou un Ctrl+Y de l'écrit a rendu autre chose que
+        /// du texte (30/11) : (défait ?, nature, détail) — la fenêtre notifie.</summary>
+        public event Action<bool, string, string> HistoryStepped;
+
+        /// <summary>UN « IGNORER » QUI S'ANNULE (30/11, Rémi) : le geste prend
+        /// un cran dans la pile de l'écrit — Ctrl+Z le défait (le signalement
+        /// revient), Ctrl+Y le refait, et la fenêtre le dit. persisted : la
+        /// liste touchée vit dans le .plot, le projet est donc modifié.</summary>
+        private void IgnoreUndoable(string label, string undone, string redone, bool persisted, Action apply, Action revert)
+        {
+            if (ComposedActive)
+                _composed.PushSideUndo(label, undone, redone, delegate(bool undo)
+                {
+                    if (undo) revert(); else apply();
+                    if (persisted) NotifyEdited();
+                    RunCheck();
+                });
+            apply();
+            if (persisted) NotifyEdited();
+            RunCheck(); // filtré après cache : aucune invalidation
+        }
+
+        private static string Quoted(Correction.Finding finding, string excerpt)
+        {
+            var text = finding.Word.Length > 0 ? finding.Word : excerpt;
+            return "« " + text + " »";
+        }
+
+        /// <summary>« Ignorer » / « Ignorer ici » : ce signalement, cette session.</summary>
+        private void IgnoreHere(Correction.Finding finding)
+        {
+            var excerpt = ExcerptOf(finding);
+            var owner = _item; // la « Liste des ignorés » le rangera sous cet écrit
+            var what = Quoted(finding, excerpt);
+            IgnoreUndoable("Signalement ignoré", what + " est de nouveau signalé.", what + " n'est plus signalé ici.", false,
+                delegate { _checkHost.IgnoreHere(finding, owner, excerpt); },
+                delegate { _checkHost.UnignoreHere(finding); });
+        }
+
+        /// <summary>« Ignorer … dans ce projet » : le mot, dans tout le projet.</summary>
+        private void IgnoreInProject(Correction.Finding finding)
+        {
+            var word = finding.Word;
+            IgnoreUndoable("Mot ignoré dans le projet", "« " + word + " » est de nouveau signalé dans le projet.", "« " + word + " » n'est plus signalé dans le projet.", true,
+                delegate { _checkHost.IgnoreInProject(word); },
+                delegate { _checkHost.UnignoreInProject(word); });
+        }
+
+        /// <summary>« Ignorer cette règle » : la règle, dans tout le projet.</summary>
+        private void IgnoreRule(Correction.Finding finding)
+        {
+            var rule = finding.RuleId;
+            var message = finding.Message.Length > 90 ? finding.Message.Substring(0, 90) + "…" : finding.Message;
+            IgnoreUndoable("Règle ignorée", "La règle est de nouveau signalée : " + message, "La règle n'est plus signalée : " + message, true,
+                delegate { _checkHost.IgnoreRule(rule); },
+                delegate { _checkHost.UnignoreRule(rule); });
+        }
+
+        /// <summary>« Ignorer partout » : le mot (ou la règle) dans CET écrit.</summary>
+        private void IgnoreInItem(Correction.Finding finding)
+        {
+            var key = Correction.CheckerHost.ItemKey(finding);
+            if (key == null) return;
+            var isRule = key.StartsWith(Correction.CheckerHost.RulePrefix, StringComparison.Ordinal);
+            var what = isRule ? "La règle" : "« " + key + " »";
+            IgnoreUndoable(isRule ? "Règle ignorée dans cet écrit" : "Mot ignoré dans cet écrit",
+                what + (isRule ? " est de nouveau signalée dans cet écrit." : " est de nouveau signalé dans cet écrit."),
+                what + (isRule ? " n'est plus signalée dans cet écrit." : " n'est plus signalé dans cet écrit."), true,
+                delegate { _checkHost.IgnoreInItem(finding); },
+                delegate { _checkHost.UnignoreInItem(key); });
+        }
+
+        // ============================================================ la liste des ignorés (01/12/2026)
+
+        private Task ShowIgnoredList()
+        {
+            return IgnoredListDialog.Show(Ui.OwnerOf(this), _item == null ? null : _item.Title, IgnoredEntries);
+        }
+
+        /// <summary>Le nom d'une règle ignorée : les trois indices de style ont le leur, une règle de
+        /// grammaire n'a que son identifiant.</summary>
+        private static string RuleName(string ruleId)
+        {
+            if (ruleId == Correction.Grammalecte.StyleChecker.AdverbRule) return "Adverbes en -ment";
+            if (ruleId == Correction.Grammalecte.StyleChecker.DullVerbRule) return "Verbes ternes";
+            if (ruleId == Correction.DialogueChecker.Rule) return "Verbes de dialogue";
+            if (ruleId == "spelling") return "Orthographe";
+            return "Règle « " + ruleId + " »";
+        }
+
+        /// <summary>Après une réactivation : la liste touchée s'enregistre (le .plot, ou les réglages) et la passe rejoue.</summary>
+        private void AfterRestore(bool project, bool settings)
+        {
+            if (project) NotifyEdited();
+            if (settings) Settings.AppSettings.Save();
+            RunCheck(); // filtré après cache : aucune invalidation
+        }
+
+        /// <summary>Tout ce qui est ignoré pour l'écrit ouvert, par portée — les lignes de la fenêtre.</summary>
+        internal List<IgnoredListDialog.Entry> IgnoredEntries()
+        {
+            var entries = new List<IgnoredListDialog.Entry>();
+            var host = _checkHost;
+            // — Ici : les signalements tus un à un dans cet écrit, cette session.
+            foreach (var here in host.HereOf(_item))
+            {
+                var finding = here.Finding;
+                var shown = finding.Word.Length > 0 ? finding.Word : here.Excerpt;
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeHere,
+                    Label = "« " + shown + " » — paragraphe " + (finding.ParagraphIndex + 1),
+                    Detail = finding.Message,
+                    Restore = delegate { host.UnignoreHere(finding); AfterRestore(false, false); }
+                });
+            }
+            // — Dans tout l'écrit : des mots, des règles (« règle:id »).
+            foreach (var key in new List<string>(host.ItemIgnored))
+            {
+                var keyRef = key;
+                var isRule = key.StartsWith(Correction.CheckerHost.RulePrefix, StringComparison.Ordinal);
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeItem,
+                    Label = isRule ? RuleName(key.Substring(Correction.CheckerHost.RulePrefix.Length)) : "« " + key + " »",
+                    Detail = isRule ? "Une règle" : "Un mot",
+                    Restore = delegate { host.UnignoreInItem(keyRef); AfterRestore(true, false); }
+                });
+            }
+            // — Dans tout le projet : des mots, puis des règles.
+            foreach (var word in new List<string>(host.ProjectIgnored))
+            {
+                var wordRef = word;
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeProject,
+                    Label = "« " + word + " »",
+                    Detail = "Un mot",
+                    Restore = delegate { host.UnignoreInProject(wordRef); AfterRestore(true, false); }
+                });
+            }
+            foreach (var rule in new List<string>(host.IgnoredRules))
+            {
+                var ruleRef = rule;
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeProject,
+                    Label = RuleName(rule),
+                    Detail = "Une règle",
+                    Restore = delegate { host.UnignoreRule(ruleRef); AfterRestore(true, false); }
+                });
+            }
+            // — Dans tous les projets.
+            foreach (var word in new List<string>(host.GlobalIgnored))
+            {
+                var wordRef = word;
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeEverywhere,
+                    Label = "« " + word + " »",
+                    Detail = "Un mot",
+                    Restore = delegate { host.UnignoreEverywhere(wordRef); AfterRestore(false, true); }
+                });
+            }
+            return entries;
         }
 
         /// <summary>Text undo/redo, claimed by the composed surface when it

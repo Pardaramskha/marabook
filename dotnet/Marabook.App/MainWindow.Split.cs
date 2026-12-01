@@ -34,6 +34,7 @@ namespace Marabook.App
             _split.CloseRequested += delegate { CloseSplit(); };
             _split.KeyboardMoved += delegate { _editor.Composed.RefreshCaretNow(); };
             _split.Edited += OnSplitEdited;
+            _split.HistoryStepped += NotifyHistoryStep;
             _split.NavigateRequested += delegate(BinderItem item) { _binder.SelectItem(item.Id); };
             _split.LinkClicked += NavigateToTitle;
             return _splitGrid;
