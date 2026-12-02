@@ -107,7 +107,7 @@ namespace Marabook.App
             if (wanted == _topWanted) return;
             _topWanted = wanted;
             if (_topHide != null) _topHide.Stop();
-            if (!AppSettings.Animations)
+            if (!Marabook.Settings.AppSettings.Animations)
             {
                 // Sans animations (Préférences) : il paraît et s'efface sur place.
                 _topSlide.Y = wanted ? 0 : TopSlideFrom;
