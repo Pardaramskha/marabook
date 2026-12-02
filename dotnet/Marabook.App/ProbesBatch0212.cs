@@ -250,6 +250,14 @@ namespace Marabook.App
                 for (var i = 0; i < 3; i++) await Settle();
                 Check(composed.Offset.Y > 5000 && topFloat.IsVisible, "plus bas que la première page : le bouton paraît");
                 Check("Retour en haut".Equals(ToolTip.GetTip(topFloat) as string) && ToolTip.GetPlacement(topFloat) == PlacementMode.Right, "infobulle « Retour en haut », posée à droite");
+                // Correctif du 02/12 : il MONTE du bord du bas, et son bouton remplit le cadre (survol entier).
+                Check(shell.Editor.TopFloatRestingForProbe, "monté du bord du bas, il est arrivé à sa place");
+                var topSlot = topFloat.Parent as Panel;
+                Check(topSlot != null && topSlot.ClipToBounds && topFloat.RenderTransform is Avalonia.Media.TranslateTransform, "il glisse dans une fenêtre qui le rogne, collée au bas de l'écrit");
+                var topButton = topFloat.Child as Button;
+                Check(topButton != null && Math.Abs(topButton.Bounds.Width - (topFloat.Bounds.Width - 2)) < 0.5 && Math.Abs(topButton.Bounds.Height - (topFloat.Bounds.Height - 2)) < 0.5 && topFloat.Padding == new Thickness(0),
+                    "le bouton remplit son cadre : le survol le couvre en entier (" + (topButton == null ? "-" : Math.Round(topButton.Bounds.Width) + " dans " + Math.Round(topFloat.Bounds.Width)) + ")");
+                Check(topButton != null && topButton.CornerRadius.TopLeft > 0 && Math.Abs(topButton.CornerRadius.TopLeft - (topFloat.CornerRadius.TopLeft - 1)) < 0.5, "…à l'arrondi du cadre, moins son filet");
                 // Un toast (succès, annulation) se pose au même coin le temps de son message : la sonde l'écarte.
                 Console.WriteLine("  (toasts à l'écran avant le clic : " + shell.ToastsForProbe + ")");
                 shell.ClearToastsForProbe();
@@ -259,6 +267,14 @@ namespace Marabook.App
                 Check(editorLeft != null && center.X - editorLeft.Value.X < 80 && center.Y > editorLeft.Value.Y + shell.Editor.Bounds.Height - 80, "…en bas à GAUCHE de l'écrit (" + Math.Round(center.X - (editorLeft == null ? 0 : editorLeft.Value.X)) + " px du bord)");
                 Shot(shell.Editor, "lot0212-retour-en-haut.png");
                 Avalonia.Headless.HeadlessWindowExtensions.MouseMove(top, center, RawInputModifiers.None);
+                await Settle();
+                Check(topButton != null && topButton.IsPointerOver, "survolé, c'est le bouton entier qui s'éclaire");
+                Shot(shell.Editor, "lot0212-retour-en-haut-survol.png");
+                ToolTip.SetIsOpen(topFloat, true);
+                for (var i = 0; i < 2; i++) await Settle();
+                Shot(top as Control, "lot0212-retour-en-haut-infobulle.png");
+                ToolTip.SetIsOpen(topFloat, false);
+                await Settle();
                 Avalonia.Headless.HeadlessWindowExtensions.MouseDown(top, center, MouseButton.Left, RawInputModifiers.None);
                 Avalonia.Headless.HeadlessWindowExtensions.MouseUp(top, center, MouseButton.Left, RawInputModifiers.None);
                 await Task.Delay(160);

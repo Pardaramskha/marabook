@@ -776,17 +776,34 @@ namespace Marabook.App
                 IsVisible = false
             };
             side.Bind(Shape.FillProperty, new TemplateBinding(TemplatedControl.BackgroundProperty), BindingPriority.Template);
+            // La bulle posée À DROITE de sa cible (02/12, Rémi : les boutons flottants de l'écrit) :
+            // la même flèche de côté, en miroir, AVANT la pilule — elle pointe vers la gauche.
+            var sideLeft = new Path
+            {
+                Name = "ArrowSideLeft",
+                Data = Geometry.Parse("M6,0 L0,6 L6,12 Z"),
+                Width = 6,
+                Height = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsVisible = false
+            };
+            sideLeft.Bind(Shape.FillProperty, new TemplateBinding(TemplatedControl.BackgroundProperty), BindingPriority.Template);
             var column = new Grid();
             column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             column.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             column.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            column.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(arrow, 1);
             Grid.SetRow(pill, 1);
+            Grid.SetColumn(pill, 1);
             Grid.SetRow(side, 1);
-            Grid.SetColumn(side, 1);
+            Grid.SetColumn(side, 2);
+            Grid.SetRow(sideLeft, 1);
             column.Children.Add(arrow);
             column.Children.Add(pill);
             column.Children.Add(side);
+            column.Children.Add(sideLeft);
             if (AscensionArt.On)
             {
                 // « ASCENSION », LOT 2 (25/11 au soir) : une PLAQUE bleu nuit à double filet — bordure d'or,
@@ -827,8 +844,17 @@ namespace Marabook.App
                 side.StrokeThickness = 1;
                 side.Margin = new Thickness(-1, 0, 0, 0);
                 side.ZIndex = 1;
+                sideLeft.ClearValue(Shape.FillProperty);
+                sideLeft.Data = Geometry.Parse("M6.5,0 L0.5,6 L6.5,12");
+                sideLeft.Width = 7;
+                sideLeft.Fill = tipInk;
+                sideLeft.Stroke = tipRim;
+                sideLeft.StrokeThickness = 1;
+                sideLeft.Margin = new Thickness(0, 0, -1, 0);
+                sideLeft.ZIndex = 1;
                 var ornaments = new TipOrnaments();
                 Grid.SetRow(ornaments, 1);
+                Grid.SetColumn(ornaments, 1);
                 column.Children.Add(ornaments);
                 column.Margin = new Thickness(TipShadowRoom, 0, TipShadowRoom, TipShadowRoom + 4);
             }
@@ -841,6 +867,7 @@ namespace Marabook.App
             }
             arrow.RegisterInNameScope(scope);
             side.RegisterInNameScope(scope);
+            sideLeft.RegisterInNameScope(scope);
             pill.RegisterInNameScope(scope);
             presenter.RegisterInNameScope(scope);
             // La flèche vise le CENTRE du contrôle survolé (28/09 soir : à
@@ -848,7 +875,7 @@ namespace Marabook.App
             // dépassait le bouton — Avalonia centre la bulle dessous, et la
             // fait glisser au bord de l'écran). Recalculé à chaque passe de
             // mise en page de la bulle ; sans changement, rien n'est reposé.
-            parent.LayoutUpdated += delegate { AimArrow(parent, arrow, side, pill); };
+            parent.LayoutUpdated += delegate { AimArrow(parent, arrow, side, sideLeft, pill); };
             return column;
         }
 
@@ -859,7 +886,7 @@ namespace Marabook.App
         /// qu'elle décrit : la cible est le PlacementTarget du Popup qui
         /// porte la bulle (parent logique de son PopupRoot), l'écart se lit
         /// en pixels d'écran puis revient en unités logiques.</summary>
-        private static void AimArrow(TemplatedControl tip, Path arrow, Path side, Border pill)
+        private static void AimArrow(TemplatedControl tip, Path arrow, Path side, Path sideLeft, Border pill)
         {
             // Le Popup qui porte la bulle : parent logique de sa fenêtre (PopupRoot) — ou de son hôte
             // posé dans la fenêtre elle-même, là où le système n'ouvre pas de fenêtre de bulle (la
@@ -872,10 +899,13 @@ namespace Marabook.App
             if (target == null || !target.IsAttachedToVisualTree() || pill.Bounds.Width <= 0) return;
             // Posée à gauche (ToolTip.Placement = Left sur la cible) : la flèche de côté, centrée
             // en hauteur comme Avalonia centre la bulle sur sa cible ; rien d'autre à viser.
+            // Posée à droite (02/12) : la flèche de côté en miroir, devant la pilule.
             var left = ToolTip.GetPlacement(target) == PlacementMode.Left;
+            var right = ToolTip.GetPlacement(target) == PlacementMode.Right;
             if (side.IsVisible != left) side.IsVisible = left;
-            if (arrow.IsVisible == left) arrow.IsVisible = !left;
-            if (left) return;
+            if (sideLeft.IsVisible != right) sideLeft.IsVisible = right;
+            if (arrow.IsVisible == (left || right)) arrow.IsVisible = !(left || right);
+            if (left || right) return;
             PixelPoint targetCenter, tipOrigin, tipProbe;
             try
             {

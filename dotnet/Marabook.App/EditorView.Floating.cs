@@ -20,6 +20,14 @@ namespace Marabook.App
     public partial class EditorView
     {
         private Border _topFloat, _annotateFloat;
+        private Panel _topSlot;                 // la fenêtre par où « Retour en haut » monte du bord du bas
+        private TranslateTransform _topSlide;
+        private DispatcherTimer _topHide;
+        private bool _topWanted;
+
+        private const int TopSlideMs = 180;
+        private const double TopBottomGap = 26;  // dégagé de l'ascenseur du bas
+        private const double FrameLine = 1;      // le filet du cadre
 
         internal Border TopFloatForProbe { get { return _topFloat; } }
         internal Border AnnotateFloatForProbe { get { return _annotateFloat; } }
@@ -29,24 +37,28 @@ namespace Marabook.App
 
         private static Border FloatingButton(string icon, string tooltip, string tag, double size, Action run)
         {
-            var button = Buttons.Icon(icon, null, size, Buttons.Look.Calm);
+            // LE BOUTON REMPLIT SON CADRE (02/12, Rémi) : plus de marge entre les deux — le survol
+            // couvre tout le bouton, à l'arrondi du cadre (moins son filet), au lieu d'un carré au milieu.
+            var corner = Skin.Corner(8);
+            var button = Buttons.Icon(icon, null, size + 4, Buttons.Look.Calm);
             button.Tag = tag;
+            button.CornerRadius = new CornerRadius(Math.Max(0, corner.TopLeft - FrameLine));
             button.Click += delegate { run(); };
             var frame = new Border
             {
                 Child = button,
                 Tag = tag,
-                Padding = new Thickness(2),
-                CornerRadius = Skin.Corner(8),
+                CornerRadius = corner,
                 BorderBrush = Chrome.Border,
-                BorderThickness = new Thickness(1),
+                BorderThickness = new Thickness(FrameLine),
                 BoxShadow = BoxShadows.Parse("0 2 8 0 #38000000"),
                 ClipToBounds = false
             };
             Skin.Bar(frame); // le fond des barres : opaque sous « modern », le verre ou le métal d'un skin
             ToolTip.SetTip(frame, tooltip);
+            // À droite du bouton, flèche de côté pointée sur lui (Theme.TipFace la retourne pour ce placement).
             ToolTip.SetPlacement(frame, PlacementMode.Right);
-            ToolTip.SetHorizontalOffset(frame, 6);
+            ToolTip.SetHorizontalOffset(frame, 4);
             ToolTip.SetVerticalOffset(frame, 0);
             return frame;
         }
@@ -58,11 +70,28 @@ namespace Marabook.App
             {
                 if (ComposedActive) _composed.ScrollToTop(true);
             });
-            _topFloat.HorizontalAlignment = HorizontalAlignment.Left; // en bas à GAUCHE (02/12, Rémi), plus à droite
+            // En bas à GAUCHE (02/12, Rémi), dégagé de la règle verticale et de l'ascenseur du bas. Il MONTE
+            // du bord du bas (02/12, Rémi : un glissement plutôt qu'une apparition) : une fenêtre qui rogne,
+            // collée au bas de l'écrit, et le bouton qui y glisse — la place autour de lui est celle de son ombre.
+            _topFloat.HorizontalAlignment = HorizontalAlignment.Left;
             _topFloat.VerticalAlignment = VerticalAlignment.Bottom;
-            _topFloat.Margin = new Thickness(RulerView.Thickness + 12, 0, 0, 26); // dégagé de la règle verticale et de l'ascenseur du bas
+            _topFloat.Margin = new Thickness(RulerView.Thickness + 12, 12, 12, TopBottomGap);
             _topFloat.IsVisible = false;
-            centerHost.Children.Add(_topFloat);
+            _topSlide = new TranslateTransform(0, TopSlideFrom);
+            _topSlide.Transitions = new Avalonia.Animation.Transitions
+            {
+                new Avalonia.Animation.DoubleTransition { Property = TranslateTransform.YProperty, Duration = TimeSpan.FromMilliseconds(TopSlideMs), Easing = new Avalonia.Animation.Easings.CubicEaseOut() }
+            };
+            _topFloat.RenderTransform = _topSlide;
+            _topSlot = new Panel
+            {
+                Tag = "float-top-slot",
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                ClipToBounds = true
+            };
+            _topSlot.Children.Add(_topFloat);
+            centerHost.Children.Add(_topSlot);
 
             _annotateFloat = FloatingButton("add-annotation", Ui.WithKeys("Annoter la sélection", "add-annotation"), "float-annotate", Buttons.Compact, delegate
             {
@@ -75,10 +104,42 @@ namespace Marabook.App
         {
             if (_topFloat == null) return;
             var wanted = _item != null && !_calm && ComposedActive && _composed.BelowFirstPage;
-            if (_topFloat.IsVisible != wanted) _topFloat.IsVisible = wanted;
+            if (wanted == _topWanted) return;
+            _topWanted = wanted;
+            if (_topHide != null) _topHide.Stop();
+            if (!AppSettings.Animations)
+            {
+                // Sans animations (Préférences) : il paraît et s'efface sur place.
+                _topSlide.Y = wanted ? 0 : TopSlideFrom;
+                _topFloat.IsVisible = wanted;
+                return;
+            }
+            if (wanted)
+            {
+                _topFloat.IsVisible = true;
+                // Au tour suivant : le bouton, tout juste rendu visible, part bien d'en bas.
+                Ui.Post(DispatcherPriority.Render, new Action(delegate { if (_topWanted) _topSlide.Y = 0; }));
+                return;
+            }
+            // Il redescend sous le bord, puis s'efface pour de bon (plus de survol, plus d'infobulle).
+            _topSlide.Y = TopSlideFrom;
+            if (_topHide == null)
+            {
+                _topHide = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(TopSlideMs + 20) };
+                _topHide.Tick += delegate
+                {
+                    _topHide.Stop();
+                    if (!_topWanted) _topFloat.IsVisible = false;
+                };
+            }
+            _topHide.Start();
         }
 
-        private const double AnnotateSide = Buttons.Compact + 6; // le bouton, la marge et le filet de son cadre
+        /// <summary>D'où part « Retour en haut » : assez bas pour être tout entier sous le bord, ombre comprise.</summary>
+        private const double TopSlideFrom = Buttons.Bar + 4 + 2 * FrameLine + TopBottomGap + 12;
+        internal bool TopFloatRestingForProbe { get { return _topFloat.IsVisible && _topSlide.Y == 0; } }
+
+        private const double AnnotateSide = Buttons.Compact + 4 + 2 * FrameLine; // le bouton, qui remplit son cadre, et le filet
 
         /// <summary>La largeur que la couche des bulles garde À DEMEURE pour le bouton « Annoter » : il est à
         /// cheval sur le bord de la page, et la colonne rogne ce qui la dépasse — sans cette réserve il
