@@ -178,7 +178,7 @@ namespace Marabook.Model
 
         private static void CollectTexts(BinderItem item, List<BinderItem> into)
         {
-            if (item.Kind == ItemKind.Text && !item.IsExtraPage && !item.IsToc) into.Add(item);
+            if (item.IsStory) into.Add(item);
             foreach (var child in item.Children) CollectTexts(child, into);
         }
 

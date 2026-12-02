@@ -339,13 +339,17 @@ namespace Marabook.Exchange
                             _nav.Add(new NavEntry { Href = name, Title = part.Title, Level = part.Level });
                         }
                     }
-                    var narrative = !(_plan.IsBook && (item.IsExtraPage || item.IsToc));
-                    var title = narrative && _options.NumberChapters ? (++number) + ". " + item.Title : item.Title;
+                    // Le chapitrage (02/12) : seul un CHAPITRE est numéroté, le sommaire suit « Afficher
+                    // dans la table des matières », la lettrine est réservée au récit.
+                    var narrative = !_plan.IsBook || item.IsStory;
+                    var numbered = !_plan.IsBook || item.IsChapter;
+                    var listed = !_plan.IsBook || item.InToc;
+                    var title = numbered && _options.NumberChapters ? (++number) + ". " + item.Title : item.Title;
                     _chapterFiles.Add(name);
                     Add("OEBPS/" + name, Chapter(item, i + 1, title, heads, narrative));
                     _spine.Add(new KeyValuePair<string, string>("ch" + (i + 1), name));
                     // La table : le récit seul (liminaires, pages de fin et annexes hors table, comme au papier — 21/09).
-                    if (narrative) _nav.Add(new NavEntry { Href = name, Title = title, Level = i < _plan.ChapterLevels.Count ? _plan.ChapterLevels[i] : 0 });
+                    if (listed) _nav.Add(new NavEntry { Href = name, Title = title, Level = i < _plan.ChapterLevels.Count ? _plan.ChapterLevels[i] : 0 });
                 }
                 var chapters = 0;
                 foreach (var entry in _nav) if (entry.Href.StartsWith("chapter-", StringComparison.Ordinal)) chapters++;
@@ -467,7 +471,7 @@ namespace Marabook.Exchange
             private string BodyStart()
             {
                 for (var i = 0; i < _plan.Chapters.Count; i++)
-                    if (!_plan.Chapters[i].IsExtraPage && !_plan.Chapters[i].IsToc) return _chapterFiles[i];
+                    if (_plan.Chapters[i].IsStory) return _chapterFiles[i];
                 return _chapterFiles.Count > 0 ? _chapterFiles[0] : null;
             }
 
@@ -734,9 +738,9 @@ namespace Marabook.Exchange
                 var document = Links.Strip(item.Document ?? new TextDocument());
                 var sb = new StringBuilder();
                 Head(sb, title);
-                var type = !narrative
-                    ? (ExtraPages.SectionOf(item) == ExtraPages.SectionFront ? "frontmatter" : "backmatter")
-                    : "chapter";
+                // Le type suit la PLACE de l'écrit (02/12) : liminaire, corps du texte, page de fin ou annexe.
+                var place = _plan.IsBook ? ExtraPages.SectionOf(item) : null;
+                var type = place == null ? "chapter" : place == ExtraPages.SectionFront ? "frontmatter" : "backmatter";
                 sb.Append("<section epub:type=\"").Append(type).Append("\" id=\"ch").Append(number).Append("\">\n");
                 foreach (var part in partTitles) sb.Append("<h1 class=\"part\">").Append(Esc(part)).Append("</h1>\n");
                 if (_options.ChapterHeadings) sb.Append("<h1 class=\"chapter\">").Append(Esc(title)).Append("</h1>\n");

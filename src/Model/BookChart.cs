@@ -17,7 +17,7 @@ namespace Marabook.Model
 
         public static bool IsExcluded(BinderItem book, BinderItem text)
         {
-            return book != null && book.Book != null && text != null && book.Book.ChartExcluded.Contains(text.Id);
+            return book != null && book.Book != null && text != null && (text.OffCharts || book.Book.ChartExcluded.Contains(text.Id)); // d'office par son chapitrage (02/12), ou à la main
         }
 
         /// <summary>Écarte un texte du graphique, ou l'y remet. Vrai si le livre a changé.</summary>
@@ -27,11 +27,14 @@ namespace Marabook.Model
             var list = book.Book.ChartExcluded;
             if (excluded)
             {
-                if (list.Contains(text.Id)) return false;
+                if (text.OffCharts || list.Contains(text.Id)) return false;
                 list.Add(text.Id);
                 return true;
             }
-            return list.Remove(text.Id);
+            // Remis dans le graphique : l'écart d'office de son chapitrage tombe avec.
+            var auto = text.OffCharts;
+            text.OffCharts = false;
+            return list.Remove(text.Id) || auto;
         }
 
         /// <summary>Partage les textes du livre, dans leur ordre : ceux que le
@@ -42,7 +45,7 @@ namespace Marabook.Model
             var known = new List<string>();
             foreach (var text in texts)
             {
-                if (IsExcluded(book, text)) { excluded.Add(text); known.Add(text.Id); }
+                if (IsExcluded(book, text)) { excluded.Add(text); if (book != null && book.Book != null && book.Book.ChartExcluded.Contains(text.Id)) known.Add(text.Id); }
                 else shown.Add(text);
             }
             if (book == null || book.Book == null || book.Book.ChartExcluded.Count == known.Count) return false;

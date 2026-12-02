@@ -255,7 +255,7 @@ namespace Marabook.App
             {
                 if (item.RootCategory().CategoryKey == Project.KeyTrash) continue;
                 if (item.Kind == ItemKind.Book || item.Kind == ItemKind.Folder) _linkTargets.Add(item);
-                if (item.Kind == ItemKind.Text && !item.IsExtraPage) _texts.Add(item);
+                if (item.Kind == ItemKind.Text && !item.OffStory) _texts.Add(item);
             }
         }
 

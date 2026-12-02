@@ -60,6 +60,7 @@ namespace Marabook.App
         public event Action<List<BinderItem>> DeleteManyRequested;
         public event Action<BinderItem, bool> CardImageRequested; // image de tuile / couverture : (élément, retirer)
         public event Action<List<BinderItem>> ApplyTemplateRequested;
+        public event Action<List<BinderItem>> ChapteringRequested; // « Chapitrage & Pagination… » (02/12)
         public event Action<BinderItem> NewTemplateRequested;    // book
         public event Action<BinderItem> ExportTemplateRequested; // gabarit
         public event Action<BinderItem> ImportTemplateRequested; // book
@@ -305,6 +306,8 @@ namespace Marabook.App
             { var h = CardImageRequested; if (h != null) h(item, remove); };
             corkboard.ApplyTemplateRequested += delegate(List<BinderItem> items)
             { var h = ApplyTemplateRequested; if (h != null) h(items); };
+            corkboard.ChapteringRequested += delegate(List<BinderItem> items)
+            { var h = ChapteringRequested; if (h != null) h(items); };
             corkboard.NewTemplateRequested += delegate(BinderItem book)
             { var h = NewTemplateRequested; if (h != null) h(book); };
             corkboard.ImportTemplateRequested += delegate(BinderItem book)

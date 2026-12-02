@@ -75,12 +75,19 @@ namespace Marabook.Model
             }
         }
 
-        /// <summary>La section d'une page extra : la sienne, ou liminaire pour
-        /// une page d'avant les sections (v25 et moins). Null hors page extra.</summary>
+        /// <summary>La place d'un écrit dans son livre : liminaire, page de
+        /// fin, annexe — null pour le corps du texte. (Une page extra d'avant
+        /// les sections, v25 et moins, est rangée en liminaire à l'ouverture.)</summary>
         public static string SectionOf(BinderItem item)
         {
-            if (item == null || !item.IsExtraPage) return null;
-            return item.ExtraSection ?? SectionFront;
+            if (item == null) return null;
+            return item.ExtraSection ?? (item.IsToc ? SectionFront : null);
+        }
+
+        /// <summary>Le libellé complet d'une place, corps compris — la fenêtre « Chapitrage &amp; Pagination ».</summary>
+        public static string PlaceLabel(string section)
+        {
+            return section == null ? "Corps du texte" : SectionLabel(section);
         }
 
         /// <summary>Le libellé d'une section : « Liminaire », « Page de fin », « Annexe ».</summary>
@@ -105,7 +112,7 @@ namespace Marabook.Model
 
         public static bool IsDynamic(BinderItem item)
         {
-            return item != null && item.IsExtraPage && (item.IsToc || IsDynamicKind(item.ExtraKind));
+            return item != null && item.Kind == ItemKind.Text && (item.IsToc || IsDynamicKind(item.ExtraKind));
         }
 
         /// <summary>Où insérer une page neuve dans les enfants du livre selon
@@ -143,10 +150,9 @@ namespace Marabook.Model
             var item = new BinderItem
             {
                 Kind = ItemKind.Text,
-                IsExtraPage = true,
-                ExtraSection = SectionOfKind(kind),
                 ExtraKind = kind ?? KindBlank
             };
+            Chaptering.DefaultsFor(kind).ApplyTo(item); // les réglages de l'ancienne page extra, à sa place (02/12)
             switch (kind)
             {
                 case KindTitle:
@@ -278,10 +284,12 @@ namespace Marabook.Model
                 var paragraph = new TextParagraph { StyleId = StyleId, AlignOverride = "left" };
                 paragraph.Runs.Add(new TextRun { Text = entry.Title, Bold = true });
                 var width = entry.Title.Length + entry.Folio.ToString().Length;
-                paragraph.Runs.Add(new TextRun
-                {
-                    Text = new string('.', Math.Max(3, 64 - width)) + " " + entry.Folio
-                });
+                // Folio 0 : un écrit hors pagination (02/12) — sa ligne, sans points de conduite ni numéro.
+                if (entry.Folio > 0)
+                    paragraph.Runs.Add(new TextRun
+                    {
+                        Text = new string('.', Math.Max(3, 64 - width)) + " " + entry.Folio
+                    });
                 document.Paragraphs.Add(paragraph);
                 document.Paragraphs.Add(P());
             }

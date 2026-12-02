@@ -142,7 +142,7 @@ namespace Marabook.Model
             foreach (var item in Descendants(book))
             {
                 if (item.Kind != ItemKind.Text) continue;
-                if (item.IsExtraPage || item.IsToc) { extras++; continue; }
+                if (!item.IsStory) { extras++; continue; }
                 texts++;
                 if (item.Status != "done") notDone++;
             }
@@ -517,7 +517,7 @@ namespace Marabook.Model
                 if (item.Kind == ItemKind.PageTemplate) { templates++; continue; }
                 if (item.Kind != ItemKind.Text) continue;
                 if (item.IsToc) { toc = true; continue; }
-                if (item.IsExtraPage) { extras++; continue; }
+                if (!item.IsStory) { extras++; continue; }
                 texts++;
                 if (item.Status != "done") return false;
             }
@@ -553,7 +553,7 @@ namespace Marabook.Model
         {
             var count = 0;
             foreach (var item in Descendants(book))
-                if (item.Kind == ItemKind.Text && !item.IsExtraPage && !item.IsToc) count++;
+                if (item.IsChapter) count++;
             return count;
         }
 
@@ -614,7 +614,7 @@ namespace Marabook.Model
                         if (Filled(item.Book.AuthorOverride)) authors.Add(Correction.FrenchTokenizer.Fold(item.Book.AuthorOverride.Trim()));
                         break;
                     case ItemKind.Text:
-                        if (item.Status == "done" && !item.IsExtraPage && !item.IsToc) f.DoneTexts++;
+                        if (item.Status == "done" && item.IsStory) f.DoneTexts++;
                         if (item.Document != null)
                         {
                             f.MaxAnnotations = Math.Max(f.MaxAnnotations, item.Document.Annotations.Count);
@@ -622,7 +622,7 @@ namespace Marabook.Model
                         }
                         if (docPages != null) f.MaxDocPages = Math.Max(f.MaxDocPages, docPages(item));
                         f.MaxSnapshots = Math.Max(f.MaxSnapshots, SnapshotStore.Of(project, item.Id).Count);
-                        if (blankSince != null && !item.IsExtraPage && !item.IsToc)
+                        if (blankSince != null && item.IsStory)
                         {
                             var blank = item.Document == null || item.Document.ToPlainText().Trim().Length == 0;
                             if (!blank) blankSince.Remove(item.Id);
@@ -831,7 +831,7 @@ namespace Marabook.Model
             var signs = 0;
             foreach (var item in Descendants(book))
             {
-                if (item.Kind != ItemKind.Text || item.IsExtraPage || item.IsToc) continue;
+                if (!item.IsStory) continue;
                 texts++;
                 if (item.Status != "done") return false;
                 if (item.Document != null) signs += item.Document.ToPlainText().Length;
@@ -856,7 +856,7 @@ namespace Marabook.Model
             var chapters = 0;
             foreach (var item in Descendants(book))
             {
-                if (item.Kind != ItemKind.Text || item.IsExtraPage || item.IsToc) continue;
+                if (!item.IsStory) continue;
                 if (item.Status != "beta") return false;
                 chapters++;
             }

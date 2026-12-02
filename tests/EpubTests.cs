@@ -60,10 +60,10 @@ namespace Marabook.Tests
             book.ImageId = project.AddImage(Pixel, ".png");
 
             var titlePage = Text("Page de titre", "Le marabout & la rivière");
-            titlePage.IsExtraPage = true; titlePage.ExtraSection = ExtraPages.SectionFront; titlePage.ExtraKind = ExtraPages.KindTitle;
+            Chaptering.Legacy(null).ApplyTo(titlePage); titlePage.ExtraSection = ExtraPages.SectionFront; titlePage.ExtraKind = ExtraPages.KindTitle;
             book.Children.Add(titlePage);
             toc = Text("Table des matières", "");
-            toc.IsExtraPage = true; toc.IsToc = true; toc.ExtraSection = ExtraPages.SectionFront; toc.ExtraKind = ExtraPages.KindToc;
+            Chaptering.Legacy(null).ApplyTo(toc); toc.IsToc = true; toc.ExtraSection = ExtraPages.SectionFront; toc.ExtraKind = ExtraPages.KindToc;
             book.Children.Add(toc);
 
             chapter1 = Text("Chapitre 1", "Fish & Chips <3 \"guillemets\".");
@@ -95,10 +95,10 @@ namespace Marabook.Tests
             part.Children.Add(chapter3);
             book.Children.Add(part);
             var thanks = Text("Remerciements", "Merci.");
-            thanks.IsExtraPage = true; thanks.ExtraSection = ExtraPages.SectionBack; thanks.ExtraKind = ExtraPages.KindThanks;
+            Chaptering.Legacy(null).ApplyTo(thanks); thanks.ExtraSection = ExtraPages.SectionBack; thanks.ExtraKind = ExtraPages.KindThanks;
             book.Children.Add(thanks);
             var index = Text("Index", "INDEX");
-            index.IsExtraPage = true; index.ExtraSection = ExtraPages.SectionAnnex; index.ExtraKind = ExtraPages.KindIndex;
+            Chaptering.Legacy(null).ApplyTo(index); index.ExtraSection = ExtraPages.SectionAnnex; index.ExtraKind = ExtraPages.KindIndex;
             book.Children.Add(index);
             writings.Children.Add(book);
             project.RelinkParents();

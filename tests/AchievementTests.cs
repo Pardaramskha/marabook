@@ -246,7 +246,7 @@ namespace Marabook.Tests
             part.Children.Add(Text("I", "done", new string('a', 80000)));
             book.Children.Add(part);
             book.Children.Add(Text("II", "done", new string('b', 80000)));
-            var extra = Text("Titre", "draft", "x"); extra.IsExtraPage = true;
+            var extra = Text("Titre", "draft", "x"); Chaptering.Legacy(null).ApplyTo(extra);
             book.Children.Add(extra);
             writings.Children.Add(book);
             var beta = new BinderItem { Kind = ItemKind.Book, Title = "Bêta", Book = new BookInfo { ChapterGoal = 2, BleedMm = 5 } };
@@ -325,7 +325,7 @@ namespace Marabook.Tests
             var book = new BinderItem { Kind = ItemKind.Book, Title = "Roman", Book = new BookInfo() };
             book.Children.Add(Text("I", "done", "un"));
             t.Check(!Achievements.IsBookComplete(project, book), "sans liminaire, TdM, gabarit ni métadonnées : incomplet");
-            var extra = Text("Préface", "draft", "p"); extra.IsExtraPage = true;
+            var extra = Text("Préface", "draft", "p"); Chaptering.Legacy(null).ApplyTo(extra);
             var toc = Text("Sommaire", "draft", ""); toc.IsToc = true;
             book.Children.Add(extra);
             book.Children.Add(toc);
@@ -390,7 +390,7 @@ namespace Marabook.Tests
             var good = new Achievements.WorldCheck { Everything = true, Pages = 151, ChecklistProblems = 0, SpellingLeft = 0, LexiconEntries = 30 };
             book.ImageId = project.AddImage(new byte[] { 1, 2, 3 }, ".png");
             var story = new List<BinderItem>();
-            foreach (var item in book.Children) if (item.Kind == ItemKind.Text && !item.IsExtraPage && !item.IsToc) story.Add(item);
+            foreach (var item in book.Children) if (item.Kind == ItemKind.Text && item.IsStory) story.Add(item);
             var names = new System.Text.StringBuilder();
             for (var i = 1; i <= 15; i++) names.Append("Personnage ").Append(i).Append(" entre. ");
             if (story.Count > 0) story[0].Document = TextDocument.FromPlainText(story[0].Document.ToPlainText() + " " + names);

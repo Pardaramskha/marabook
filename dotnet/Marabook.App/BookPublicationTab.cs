@@ -106,11 +106,14 @@ namespace Marabook.App
             var notDone = new List<string>();
             var story = new List<BinderItem>();
             BookProgress.StoryTexts(_item, story);
-            foreach (var text in story) if (text.Status != "done") notDone.Add(text.Title);
-            Row(story.Count > 0 && notDone.Count == 0,
-                story.Count == 0 ? "Aucun chapitre dans le livre"
-                    : notDone.Count == 0 ? "Les " + story.Count + " chapitres sont notés « Terminé »"
-                    : progress.Done + " / " + story.Count + " chapitres notés « Terminé »",
+            // Les CHAPITRES (chapitrage du 02/12) : le récit moins ce qui n'en est pas un (intertextes…).
+            var chapters = new List<BinderItem>();
+            BookProgress.Chapters(_item, chapters);
+            foreach (var text in chapters) if (text.Status != "done") notDone.Add(text.Title);
+            Row(chapters.Count > 0 && notDone.Count == 0,
+                chapters.Count == 0 ? "Aucun chapitre dans le livre"
+                    : notDone.Count == 0 ? "Les " + chapters.Count + " chapitres sont notés « Terminé »"
+                    : progress.Done + " / " + chapters.Count + " chapitres notés « Terminé »",
                 notDone.Count == 0 ? null : "À finir : " + Join(notDone, 5));
             if (progress.HasGoal)
                 Row(progress.Present >= progress.Goal,
@@ -121,8 +124,9 @@ namespace Marabook.App
             var hasTitle = false; var hasToc = false;
             foreach (var item in Descendants(_item))
             {
-                if (item.Kind != ItemKind.Text || !item.IsExtraPage) continue;
-                var section = ExtraPages.SectionOf(item);
+                if (item.Kind != ItemKind.Text) continue;
+                var section = ExtraPages.SectionOf(item); // sa place : null = corps du texte
+                if (section == null) continue;
                 if (section == ExtraPages.SectionBack) back++;
                 else if (section == ExtraPages.SectionAnnex) annex++;
                 else front++;
@@ -147,10 +151,10 @@ namespace Marabook.App
             var all = new List<BinderItem>();
             foreach (var item in Descendants(_item)) if (item.Kind == ItemKind.Text) all.Add(item);
             SizeHeader();
-            SizeRow("Récit (chapitres)", story);
+            SizeRow(story.Count == chapters.Count ? "Récit (chapitres)" : "Récit (chapitres et intertextes)", story);
             var extras = new List<BinderItem>();
-            foreach (var item in all) if (item.IsExtraPage || item.IsToc) extras.Add(item);
-            SizeRow("Liminaires, pages de fin, annexes", extras);
+            foreach (var item in all) if (!item.IsStory) extras.Add(item);
+            SizeRow("Hors récit (liminaires, pages de fin, annexes…)", extras);
             SizeRow("Livre entier", all);
         }
 

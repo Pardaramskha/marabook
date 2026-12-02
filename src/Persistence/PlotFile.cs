@@ -124,6 +124,11 @@ namespace Marabook.Persistence
         //      ("extraKind" : ExtraPages.Kind*, absent = libre ; les pages
         //      dynamiques — table des matières, index, notes de fin, glossaire
         //      — s'y reconnaissent).
+        //      (02/12/2026, sans changer de version : LE CHAPITRAGE — "extra" n'est plus écrit ;
+        //      à sa place l'objet "chaptering" { offPagination, noFolio, notChapter, offToc,
+        //      offStory, offCharts }, où ne figurent que les réglages posés. "extraSection"
+        //      devient la PLACE de n'importe quel écrit d'un livre, absent = corps du texte.
+        //      Un "extra" : true relu est converti — Model/Chaptering.Legacy.)
         // v27: MODULES (DLC, 22/09) — les fiches de module d'une fiche
         //      ("modules" : {idModule: {idChamp: valeur}}, une entrée présente
         //      même vide = fiche de module créée ; omis sans module).
@@ -1065,7 +1070,17 @@ namespace Marabook.Persistence
             if (item.Header != null) node["header"] = GabaritFile.BuildHeaderFooter(item.Header);
             if (item.Footer != null) node["footer"] = GabaritFile.BuildHeaderFooter(item.Footer);
             if (item.PageTemplateId != null) node["pageTemplate"] = item.PageTemplateId;
-            if (item.IsExtraPage) node["extra"] = true;
+            // LE CHAPITRAGE (02/12) : "chaptering" remplace "extra" — un objet où ne figurent que
+            // les réglages posés ; omis sur un chapitre ordinaire. Une table des matières l'écrit
+            // toujours (même vide) : sans lui, c'est une page d'AVANT le chapitrage, à convertir.
+            var chaptering = new Dictionary<string, object>();
+            if (item.OffPagination) chaptering["offPagination"] = true;
+            if (item.NoFolio) chaptering["noFolio"] = true;
+            if (item.NotChapter) chaptering["notChapter"] = true;
+            if (item.OffToc) chaptering["offToc"] = true;
+            if (item.OffStory) chaptering["offStory"] = true;
+            if (item.OffCharts) chaptering["offCharts"] = true;
+            if (chaptering.Count > 0 || item.IsToc) node["chaptering"] = chaptering;
             if (item.IsToc) node["toc"] = true;
             if (item.ExtraSection != null) node["extraSection"] = item.ExtraSection; // v26
             if (item.ExtraKind != null) node["extraKind"] = item.ExtraKind;          // v26
@@ -2082,11 +2097,30 @@ namespace Marabook.Persistence
             item.Header = GabaritFile.ReadHeaderFooter(Json.Field(obj, "header"));
             item.Footer = GabaritFile.ReadHeaderFooter(Json.Field(obj, "footer"));
             item.PageTemplateId = Json.AsString(Json.Field(obj, "pageTemplate"));
-            item.IsExtraPage = Json.AsBool(Json.Field(obj, "extra"), false);
             item.IsToc = Json.AsBool(Json.Field(obj, "toc"), false);
             item.ExtraSection = Json.AsString(Json.Field(obj, "extraSection")); // v26
-            item.ExtraKind = Json.AsString(Json.Field(obj, "extraKind"));       // v26 — absents sur une
-                                                                                  // vieille page extra : liminaire (ExtraPages.SectionOf)
+            item.ExtraKind = Json.AsString(Json.Field(obj, "extraKind"));       // v26
+            // LE CHAPITRAGE (02/12) : l'objet "chaptering", ou — fichier d'avant — le drapeau
+            // "extra" (et une table des matières sans objet), CONVERTI en réglages qui font
+            // exactement ce que faisait la page extra : comptée dans la pagination, sans folio,
+            // hors chapitres, hors table des matières, hors récit ; liminaire si elle n'avait
+            // pas de section. Le gabarit qu'elle portait sans effet (une page extra l'ignorait)
+            // lui est retiré : il s'appliquerait désormais, et elle changerait d'allure.
+            var chaptering = Json.AsObject(Json.Field(obj, "chaptering"));
+            if (chaptering != null)
+            {
+                item.OffPagination = Json.AsBool(Json.Field(chaptering, "offPagination"), false);
+                item.NoFolio = Json.AsBool(Json.Field(chaptering, "noFolio"), false);
+                item.NotChapter = Json.AsBool(Json.Field(chaptering, "notChapter"), false);
+                item.OffToc = Json.AsBool(Json.Field(chaptering, "offToc"), false);
+                item.OffStory = Json.AsBool(Json.Field(chaptering, "offStory"), false);
+                item.OffCharts = Json.AsBool(Json.Field(chaptering, "offCharts"), false);
+            }
+            else if (Json.AsBool(Json.Field(obj, "extra"), false) || item.IsToc)
+            {
+                Chaptering.Legacy(item.ExtraSection).ApplyTo(item);
+                item.PageTemplateId = null;
+            }
             item.IsOutOfBook = Json.AsBool(Json.Field(obj, "outOfBook"), false); // v34
             if (item.Kind == ItemKind.PageTemplate)
             {

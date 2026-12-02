@@ -85,7 +85,7 @@ namespace Marabook.Tests
             w.Book.Book.Template = new PageSetup { PageWidthMm = 148, PageHeightMm = 210, MarginTopMm = 15, MarginBottomMm = 15, MarginLeftMm = 18, MarginRightMm = 12 };
             Add(writings, w.Book);
             w.Toc = Text("Table des matières", "");
-            w.Toc.IsExtraPage = true; w.Toc.IsToc = true; w.Toc.ExtraSection = ExtraPages.SectionFront; w.Toc.ExtraKind = ExtraPages.KindToc;
+            Chaptering.Legacy(null).ApplyTo(w.Toc); w.Toc.IsToc = true; w.Toc.ExtraSection = ExtraPages.SectionFront; w.Toc.ExtraKind = ExtraPages.KindToc;
             Add(w.Book, w.Toc);
             w.Chapter1 = Text("Chapitre 1", "Premier chapitre, en A5.");
             w.Chapter1.Page = w.Book.Book.Template.Clone();

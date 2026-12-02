@@ -54,7 +54,7 @@ namespace Marabook.App
         private void UpdateScenePanel()
         {
             var item = InspectedItem;
-            var isText = item != null && item.Kind == ItemKind.Text && !item.IsExtraPage;
+            var isText = item != null && item.Kind == ItemKind.Text && !item.OffStory;
             _scenePanel.IsVisible = isText;
             if (!isText) return;
             _scenePanel.Load(_project, item, item == _current ? CaretParagraph() : 0);

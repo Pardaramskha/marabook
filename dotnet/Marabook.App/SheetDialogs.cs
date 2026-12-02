@@ -601,7 +601,7 @@ namespace Marabook.App
             {
                 var kind = child.Kind;
                 if (kind != ItemKind.Book && kind != ItemKind.Folder && kind != ItemKind.Text) continue;
-                if (child.IsExtraPage || child.IsToc) continue;
+                if (child.Kind == ItemKind.Text && !child.IsStory) continue;
                 var itemRef = child;
                 var chosen = _current.TrackingScope.Contains(child.Id);
                 var box = new CheckBox

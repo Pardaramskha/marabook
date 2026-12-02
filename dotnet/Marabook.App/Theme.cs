@@ -368,6 +368,15 @@ namespace Marabook.App
                 new Setter(Border.BorderBrushProperty, Chrome.Accent)));
             styles.Add(Style(x => x.OfType<CheckBox>().Class(":checked").Template().OfType<Path>().Name("Check"),
                 new Setter(Visual.IsVisibleProperty, true)));
+            // L'état « mixte » d'une case à trois états (02/12 : « Chapitrage & Pagination » sur plusieurs
+            // écrits) : un tiret d'accent dans le carré — sans lui, « mixte » se lisait « décoché ».
+            styles.Add(Style(x => x.OfType<CheckBox>().Template().OfType<Border>().Name("Dash"),
+                new Setter(Visual.IsVisibleProperty, false),
+                new Setter(Border.BackgroundProperty, Chrome.Accent)));
+            styles.Add(Style(x => x.OfType<CheckBox>().Class(":indeterminate").Template().OfType<Border>().Name("Dash"),
+                new Setter(Visual.IsVisibleProperty, true)));
+            styles.Add(Style(x => x.OfType<CheckBox>().Class(":indeterminate").Template().OfType<Border>().Name("Box"),
+                new Setter(Border.BorderBrushProperty, Chrome.Accent)));
             styles.Add(Style(x => x.OfType<CheckBox>().Class(":disabled"),
                 new Setter(Visual.OpacityProperty, 0.45)));
 
@@ -655,9 +664,15 @@ namespace Marabook.App
                 Height = 16,
                 CornerRadius = Skin.Corner(4),
                 BorderThickness = new Thickness(1),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = check
+                VerticalAlignment = VerticalAlignment.Center
             };
+            // Le tiret de l'état « mixte » (02/12), par-dessus la coche : l'un ou l'autre, jamais les deux.
+            var dash = new Border { Name = "Dash", Width = 8, Height = 2, CornerRadius = new CornerRadius(1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var marks = new Panel();
+            marks.Children.Add(check);
+            marks.Children.Add(dash);
+            box.Child = marks;
+            dash.RegisterInNameScope(scope);
             var presenter = new ContentPresenter
             {
                 Name = "Label",

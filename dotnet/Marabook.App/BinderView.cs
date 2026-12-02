@@ -1796,6 +1796,8 @@ namespace Marabook.App
         public Func<BinderItem, bool> CanExport;
         /// <summary>« Appliquer le gabarit du livre » (22/11, dans le menu commun) : la mise en page de l'écrit suit son livre.</summary>
         public event Action<BinderItem> ApplyBookLayoutRequested;
+        /// <summary>« Chapitrage &amp; Pagination… » (02/12) sur un écrit d'un livre.</summary>
+        public event Action<List<BinderItem>> ChapteringRequested;
 
         /// <summary>Vrai quand un écrit de livre ne suit pas la mise en page de son livre.</summary>
         private bool StraysFromBook(BinderItem item)
@@ -1892,7 +1894,7 @@ namespace Marabook.App
             // Le projet actif (1.0.5-a) : un écrit, un dossier ou un livre
             // d'Écrits — le spectre par défaut des relevés ; un seul à la fois.
             if ((item.Kind == ItemKind.Text || item.Kind == ItemKind.Folder || item.Kind == ItemKind.Book)
-                && !item.IsExtraPage && rootKey == Project.KeyWritings)
+                && !item.OffStory && !item.IsToc && rootKey == Project.KeyWritings)
             {
                 var active = _project.ActiveScope() == item;
                 plan.Toggle(MenuPlan.State, "Projet actif", active, delegate { SetActiveScope(active ? null : item); });
@@ -1929,6 +1931,19 @@ namespace Marabook.App
                     if (handler != null) handler(item);
                 };
                 plan.Add(MenuPlan.Gestures, unify);
+            }
+            // « Chapitrage & Pagination… » (02/12, Rémi) : sur un écrit d'un livre — ce qu'il fait dans la
+            // pagination, le chapitrage et les décomptes. Remplace « Marquer comme page extra ».
+            if (item.Kind == ItemKind.Text && item.EnclosingBook() != null && !item.IsInsideOutOfBook()
+                && Profiles.Enabled(Profiles.BookExtraPages))
+            {
+                var chaptering = new MenuItem { Header = "Chapitrage & Pagination…", Tag = "chaptering" };
+                chaptering.Click += delegate
+                {
+                    var handler = ChapteringRequested;
+                    if (handler != null) handler(new List<BinderItem> { item });
+                };
+                plan.Add(MenuPlan.Gestures, chaptering);
             }
             if (StraysFromBook(item))
                 plan.Add(MenuPlan.Gestures, "Appliquer le gabarit du livre", delegate { var handler = ApplyBookLayoutRequested; if (handler != null) handler(item); });

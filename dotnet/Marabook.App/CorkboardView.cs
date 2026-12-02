@@ -102,6 +102,7 @@ namespace Marabook.App
         public event Action<BinderItem> RenameRequested;      // menu ⋮ (b43)
         public event Action<BinderItem, bool> CardImageRequested; // image de tuile (12/09) : (élément, retirer)
         public event Action<List<BinderItem>> ApplyTemplateRequested; // gabarit sur la sélection
+        public event Action<List<BinderItem>> ChapteringRequested;    // « Chapitrage & Pagination… » (02/12)
         public event Action<BinderItem> NewTemplateRequested;    // livre
         public event Action<BinderItem> ImportTemplateRequested; // livre
         public event Action<BinderItem> ExportTemplateRequested; // gabarit
@@ -564,10 +565,10 @@ namespace Marabook.App
             { "Peu importe", "Avec", "Sans" }, 96);
             row.Children.Add(_filterAnnotations);
 
-            var extrasLabel = FilterLabel("Extras :");
+            var extrasLabel = FilterLabel("Récit :");
             row.Children.Add(extrasLabel);
             _filterExtras = FilterCombo(new[]
-            { "Peu importe", "Extras", "Hors extras" }, 96);
+            { "Peu importe", "Hors récit", "Récit" }, 96);
             row.Children.Add(_filterExtras);
             _extraFilter.Add(extrasLabel);
             _extraFilter.Add(_filterExtras);
@@ -645,7 +646,7 @@ namespace Marabook.App
             }
             if (_filterExtras.SelectedIndex > 0)
             {
-                var extra = text.IsExtraPage || text.IsToc;
+                var extra = !text.IsStory; // hors récit (chapitrage du 02/12) : l'ancienne « page extra »
                 if (extra != (_filterExtras.SelectedIndex == 1)) return false;
             }
             return true;
@@ -940,25 +941,22 @@ namespace Marabook.App
                 if (itemRef.Kind == ItemKind.Text && _folder != null
                     && _folder.EnclosingBook() != null && Profiles.Enabled(Profiles.BookExtraPages))
                 {
-                    // Page extra : hors du récit — sans folio, exclue de la
-                    // table des matières. La coche marque l'état actif.
-                    var extra = new MenuItem
+                    // « Chapitrage & Pagination… » (02/12, Rémi) remplace « Marquer comme page extra » :
+                    // la fenêtre dit, réglage par réglage, ce que l'écrit fait dans le livre. Sur une
+                    // carte de la sélection : toute la sélection. Depuis la Pile, l'entrée vient d'elle.
+                    if (provided == null)
                     {
-                        Header = "Marquer comme page extra",
-                        Icon = itemRef.IsExtraPage
-                            ? Icons.Check(12, Chrome.Ink) : null
-                    };
-                    extra.Click += delegate
-                    {
-                        itemRef.IsExtraPage = !itemRef.IsExtraPage;
-                        // Marquée à la main : une liminaire libre ; démarquée :
-                        // une page du récit, sans section ni sorte.
-                        itemRef.ExtraSection = itemRef.IsExtraPage ? ExtraPages.SectionFront : null;
-                        if (!itemRef.IsExtraPage) itemRef.ExtraKind = null;
-                        var changed = Changed;
-                        if (changed != null) changed();
-                    };
-                    menu.Items.Add(extra);
+                        var chaptering = new MenuItem { Header = "Chapitrage & Pagination…", Tag = "chaptering" };
+                        chaptering.Click += delegate
+                        {
+                            var handler = ChapteringRequested;
+                            if (handler == null) return;
+                            var targets = _selected.Contains(itemRef.Id) && _selected.Count > 1
+                                ? SelectedItems().FindAll(delegate(BinderItem each) { return each.Kind == ItemKind.Text; }) : new List<BinderItem> { itemRef };
+                            handler(targets);
+                        };
+                        menu.Items.Add(chaptering);
+                    }
                 }
                 if (provided != null)
                 {
@@ -1574,7 +1572,7 @@ namespace Marabook.App
                 Width = 22,
                 Padding = new Thickness(0, 3, 0, 3),
                 Margin = new Thickness(2, 0, 0, 0),
-                [ToolTip.TipProperty] = "Pages extra : liminaires, table des matières…"
+                [ToolTip.TipProperty] = "Liminaires, pages de fin, annexes…"
             };
             arrow.Click += delegate { OpenExtraMenu(arrow, null); };
             _documentActions.Children.Add(arrow);
@@ -1942,11 +1940,14 @@ namespace Marabook.App
                     Margin = new Thickness(0, 0, 10, 0),
                     Tag = "over-limit" // sonde
                 });
-            // Une page extra dit sa section (b49) : Liminaire, Page de fin, Annexe.
-            if (item.Kind == ItemKind.Text && (item.IsExtraPage || item.IsToc))
+            // Un écrit dit sa place (b49) — Liminaire, Page de fin, Annexe — ou, dans le corps
+            // du texte, qu'il n'est pas un chapitre (chapitrage du 02/12) ; un chapitre ne dit rien.
+            var placeBadge = item.EnclosingBook() != null ? Chaptering.Badge(item) : null;
+            if (placeBadge != null)
                 footer.Children.Add(new TextBlock
                 {
-                    Text = ExtraPages.SectionLabel(ExtraPages.SectionOf(item) ?? ExtraPages.SectionFront),
+                    Tag = "chaptering-badge",
+                    Text = placeBadge,
                     Foreground = Chrome.FaintText,
                     FontSize = 10,
                     FontStyle = FontStyle.Italic,

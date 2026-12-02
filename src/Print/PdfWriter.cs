@@ -701,7 +701,7 @@ namespace Marabook.Print
                 else if (setup.FooterPageNumbers && !footerHidden
                     && (decor == null || !decor.SuppressFolio))
                 {
-                    var label = _composition.FolioOf(index).ToString();
+                    var label = _composition.PrintedFolioOf(index).ToString();
                     var face = _fonts.Resolve(setup.FooterFont ?? "Times New Roman", TextWeights.Normal, false);
                     var size = Math.Max(6, setup.FooterSizePt * 4.0 / 3.0);
                     var folio = _fonts.Measure(face, label, size);
@@ -728,8 +728,8 @@ namespace Marabook.Print
             string title, string book, double left, bool isHeader, double gapMm)
         {
             var setup = _composition.Setup;
-            var folio = _composition.FolioOf(index);
-            var pages = _composition.Pages.Count + _composition.FolioOffset;
+            var folio = _composition.PrintedFolioOf(index); // le numéro imprimé : 0 hors pagination (chapitrage du 02/12)
+            var pages = _composition.PrintedPages;
             var runs = new List<DecorRun>();
             var align = decor.Align;
             if (decor.Rich != null)

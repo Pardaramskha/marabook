@@ -110,7 +110,7 @@ namespace Marabook.App
 
                 var labels = MenuLabels(shell.Binder.BuildContextMenu(chapter));
                 labels.Remove("Unifier");
-                Check(Joined(labels) == lead("Nouvel écrit | Nouvelle partie | — | Exporter… | — | Projet actif | Épingler à l'accueil | Épingler au rail | Vue scindée | — | Appliquer le gabarit du livre | — | Renommer… | Tuile… | Icône… | — | Dupliquer | Envoyer à la corbeille"),
+                Check(Joined(labels) == lead("Nouvel écrit | Nouvelle partie | — | Exporter… | — | Projet actif | Épingler à l'accueil | Épingler au rail | Vue scindée | — | Chapitrage & Pagination… | Appliquer le gabarit du livre | — | Renommer… | Tuile… | Icône… | — | Dupliquer | Envoyer à la corbeille"),
                     "un écrit de livre : les groupes dans l'ordre demandé, « Nouvelle partie » dans un livre, « Appliquer le gabarit du livre » parce qu'il s'en écarte (" + Joined(labels) + ")");
                 labels = MenuLabels(shell.Binder.BuildContextMenu(loose));
                 labels.Remove("Unifier");

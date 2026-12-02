@@ -252,7 +252,7 @@ namespace Marabook.Tests
             two.Status = "done";
             var three = Text("Chapitre 3", "Un.");
             var extra = Text("Page de titre", "Titre");
-            extra.IsExtraPage = true;
+            Chaptering.Legacy(null).ApplyTo(extra);
             var empty = new BinderItem { Kind = ItemKind.Folder, Title = "Partie vide" };
             Add(part, one);
             Add(part, two);
@@ -340,7 +340,7 @@ namespace Marabook.Tests
                 Scenes.Of(chapter)[0].Meta.Note = "enjeu";
                 Add(part, chapter);
                 var title = Text("Page de titre", "TITRE DU LIVRE");
-                title.IsExtraPage = true;
+                Chaptering.Legacy(null).ApplyTo(title);
                 Add(book, title);
                 var sheet = new BinderItem { Kind = ItemKind.Sheet, Title = "Keira", TemplateId = project.CharacterTemplate().Id, Document = new TextDocument() };
                 Add(project.Category(Project.KeySheets), sheet);

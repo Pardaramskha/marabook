@@ -788,6 +788,7 @@ namespace Marabook.App
             _binder.BookPageTotal = BookPageTotal;
             _binder.ChapterOddEnd = ChapterOddEnd; // l'enchaînement des pages (18/10)
             _binder.UnifyRequested += UnifyChapter;
+            _binder.ChapteringRequested += OpenChaptering;
             Grid.SetColumn(_binder, 0);
             grid.Children.Add(_binder);
             // La Pile repliée (29/09) : une bande étroite avec le caret de
@@ -959,6 +960,7 @@ namespace Marabook.App
                 _binder.Delete(item); RefreshOpenCorkboards(); UpdateInspector(); UpdateStats();
             };
             _corkboard.ApplyTemplateRequested += ApplyPageTemplateTo;
+            _corkboard.ChapteringRequested += OpenChaptering;
             _corkboard.NewDocumentRequested += NewBookDocument; // « + Nouveau plan » de la racine Plans (b35)
             center.Children.Add(_corkboard);
 
@@ -1094,6 +1096,7 @@ namespace Marabook.App
             _bookView.DeleteRequested += delegate(BinderItem item)
             { _binder.Delete(item); RefreshOpenCorkboards(); UpdateInspector(); UpdateStats(); };
             _bookView.ApplyTemplateRequested += ApplyPageTemplateTo;
+            _bookView.ChapteringRequested += OpenChaptering;
             _bookView.NewTemplateRequested += NewPageTemplate;
             _bookView.ExportTemplateRequested += ExportPageTemplate;
             _bookView.ImportTemplateRequested += ImportPageTemplate;
@@ -4789,16 +4792,9 @@ namespace Marabook.App
         {
             var book = item.EnclosingBook();
             if (book == null || book.Book == null || book == item) return 0;
-            var texts = new List<BinderItem>();
-            CollectBookTexts(book, texts);
-            var offset = 0;
-            foreach (var text in texts)
-            {
-                if (text == item) return offset;
-                offset += PageCountOf(text);
-                if (offset % 2 == 1) offset++; // le prochain document ouvre un recto
-            }
-            return 0; // item not found (moved?): behave like a standalone doc
+            // Le compte vit dans le modèle (BookFlow.FolioOffset, 02/12) : un écrit hors pagination
+            // (chapitrage) ne le fait pas avancer. Écrit introuvable (déplacé ?) : 0, comme un document seul.
+            return BookFlow.FolioOffset(book, item, PageCountOf);
         }
 
         private static void CollectBookTexts(BinderItem root, List<BinderItem> texts)
@@ -5101,7 +5097,7 @@ namespace Marabook.App
             // Une page extra se place d'elle-même selon sa section (b49) :
             // liminaire en tête, page de fin après le corps, annexe en queue —
             // l'auteur la déplace ensuite à sa guise.
-            var index = item.IsExtraPage ? ExtraPages.InsertIndex(book, ExtraPages.SectionOf(item)) : -1;
+            var index = ExtraPages.SectionOf(item) != null ? ExtraPages.InsertIndex(book, ExtraPages.SectionOf(item)) : -1;
             _history.Run(new AddItemAction(book, item, index));
             if (ExtraPages.IsDynamic(item)) RegenerateDynamic(item);
             MarkDirty();
@@ -5122,9 +5118,15 @@ namespace Marabook.App
             BookProgress.StoryTexts(book, story); // le récit seul : ni liminaire, ni page de fin, ni annexe
             if (page.IsToc || page.ExtraKind == ExtraPages.KindToc)
             {
+                // La table suit « Afficher dans la table des matières » (chapitrage du 02/12) : tout écrit
+                // du livre qui le veut, récit ou non, dans l'ordre des pages ; hors pagination = sans numéro.
+                story.Clear();
+                var flow = new List<BinderItem>();
+                BookFlow.Texts(book, flow);
+                foreach (var text in flow) if (text.InToc) story.Add(text);
                 var entries = new List<ExtraPages.TocEntry>();
                 foreach (var text in story)
-                    entries.Add(new ExtraPages.TocEntry { Title = text.Title, Folio = ComputeFolioOffset(text) + 1 });
+                    entries.Add(new ExtraPages.TocEntry { Title = text.Title, Folio = text.OffPagination ? 0 : ComputeFolioOffset(text) + 1 });
                 ExtraPages.FillToc(page.Document, entries, lines);
             }
             else if (page.ExtraKind == ExtraPages.KindIndex)
@@ -7259,7 +7261,7 @@ namespace Marabook.App
         /// <summary>« Personnages présents » (b47) : sur un écrit seulement.</summary>
         private void UpdatePresenceSection()
         {
-            var isText = _current != null && _current.Kind == ItemKind.Text && !_current.IsExtraPage;
+            var isText = _current != null && _current.Kind == ItemKind.Text && !_current.OffStory;
             _presenceSection.IsVisible = isText ? true : false;
             _presencePanel.Children.Clear();
             if (!isText) return;
@@ -7542,7 +7544,7 @@ namespace Marabook.App
             CollectBookTexts(book, all);
             var texts = new List<BinderItem>();
             foreach (var text in all)
-                if (!text.IsExtraPage && !text.IsToc) texts.Add(text);
+                if (text.IsStory) texts.Add(text);
             var words = 0;
             var signs = 0;
             foreach (var text in all) // extras et TdM compris

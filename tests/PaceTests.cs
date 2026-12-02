@@ -18,7 +18,7 @@ namespace Marabook.Tests
             var book = new BinderItem { Kind = ItemKind.Book, Title = "Tome", Book = new BookInfo() };
             var one = new BinderItem { Kind = ItemKind.Text, Title = "1" };
             var two = new BinderItem { Kind = ItemKind.Text, Title = "2" };
-            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Titre", IsExtraPage = true };
+            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Titre", NoFolio = true, NotChapter = true, OffToc = true, OffStory = true, ExtraSection = ExtraPages.SectionFront };
             var part = new BinderItem { Kind = ItemKind.Folder, Title = "Partie" };
             part.Children.Add(two);
             book.Children.Add(extra);

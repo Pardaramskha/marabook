@@ -36,7 +36,7 @@ namespace Marabook.Tests
             var part = new BinderItem { Kind = ItemKind.Folder, Title = "Partie" };
             var c1 = new BinderItem { Kind = ItemKind.Text, Title = "Chapitre 1" };
             var c2 = new BinderItem { Kind = ItemKind.Text, Title = "Chapitre 2" };
-            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Faux-titre", IsExtraPage = true };
+            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Faux-titre", NoFolio = true, NotChapter = true, OffToc = true, OffStory = true, ExtraSection = ExtraPages.SectionFront };
             var loose = new BinderItem { Kind = ItemKind.Text, Title = "Note libre" };
             c1.Document.Paragraphs.Clear(); c1.Document.Paragraphs.Add(Paragraph("Ils virent Nardra. Nardra sourit, puis Nardra partit vers Riune avec Zelandra. Zelandra et Zelandra encore."));
             c2.Document.Paragraphs.Clear(); c2.Document.Paragraphs.Add(Paragraph("Riune dormait. Zorglub aussi."));

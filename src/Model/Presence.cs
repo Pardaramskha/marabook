@@ -207,7 +207,7 @@ namespace Marabook.Model
         {
             foreach (var child in item.Children)
             {
-                if (child.Kind == ItemKind.Text && !child.IsExtraPage && !child.IsToc) list.Add(child);
+                if (child.IsStory) list.Add(child);
                 Collect(child, list);
             }
         }

@@ -193,13 +193,7 @@ namespace Marabook.App
                 }
                 if (bookTexts && Profiles.Enabled(Profiles.BookExtraPages))
                 {
-                    var allExtra = All(targets, delegate(BinderItem i) { return i.IsExtraPage; });
-                    entries.Add(new BatchEntry
-                    {
-                        Group = 4,
-                        Label = allExtra ? "Retirer des pages extra" : "Marquer comme pages extra",
-                        Run = delegate { BatchExtraPages(targets, !allExtra); }
-                    });
+                    entries.Add(new BatchEntry { Group = 4, Label = "Chapitrage & Pagination…", Run = delegate { OpenChaptering(targets); } }); // remplace « Marquer comme pages extra » (02/12)
                 }
                 if (All(targets, delegate(BinderItem i) { return i.Kind == ItemKind.Sheet; }) && _project != null)
                 {
@@ -338,29 +332,52 @@ namespace Marabook.App
             if (actions.Count > 0) RunBatch(new CompositeAction(actions));
         }
 
-        /// <summary>Pages extra en lot : marquées = liminaires libres ;
-        /// démarquées = pages du récit, sans section ni sorte.</summary>
-        private void BatchExtraPages(List<BinderItem> items, bool mark)
+        /// <summary>« CHAPITRAGE &amp; PAGINATION… » (02/12/2026, Rémi) : la fenêtre des réglages d'un écrit de
+        /// livre — ou de plusieurs — puis leur pose, en UNE action annulable. Tout ce qui en dépend suit :
+        /// les folios (le cache des pages), la Pile (icône « hors chapitre »), l'écrit ouvert (son folio
+        /// paraît ou s'efface), le tableau du livre et ses statistiques.</summary>
+        private async void OpenChaptering(List<BinderItem> items)
         {
+            if (items == null || _project == null) return;
+            var targets = items.FindAll(delegate(BinderItem each) { return each != null && each.Kind == ItemKind.Text && each.EnclosingBook() != null; });
+            if (targets.Count == 0) return;
+            var wanted = await ChapteringDialog.Ask(this, targets);
+            if (wanted == null) return;
             var actions = new List<IUndoableAction>();
-            foreach (var item in items)
+            var shell = this;
+            // La fenêtre rend les écrits MODIFIÉS — ceux visés, ou d'autres du livre gagnés par sa liste.
+            foreach (var pair in wanted)
             {
-                if (item.IsExtraPage == mark) continue;
-                var target = item;
-                bool wasExtra = target.IsExtraPage;
-                string wasSection = target.ExtraSection, wasKind = target.ExtraKind;
+                var target = pair.Key;
+                var before = Chaptering.Of(target);
+                var after = pair.Value;
+                if (after.Equals(before)) continue;
                 actions.Add(new DelegateAction(
-                    delegate
-                    {
-                        target.IsExtraPage = mark;
-                        target.ExtraSection = mark ? ExtraPages.SectionFront : null;
-                        if (!mark) target.ExtraKind = null;
-                    },
-                    delegate { target.IsExtraPage = wasExtra; target.ExtraSection = wasSection; target.ExtraKind = wasKind; }));
+                    delegate { after.ApplyTo(target); shell.ChapteringChanged(target); },
+                    delegate { before.ApplyTo(target); shell.ChapteringChanged(target); }));
             }
             if (actions.Count == 0) return;
             RunBatch(new CompositeAction(actions));
             _binder.Rebuild();
+            RefreshOpenCorkboards();
+            if (_current != null && _current.Kind == ItemKind.Book) _bookView.Load(_current, _history, _project);
+        }
+
+        internal void OpenChapteringForProbe(List<BinderItem> items) { OpenChaptering(items); }
+
+        /// <summary>Le chapitrage d'un écrit vient de changer (pose, annulation, rétablissement).</summary>
+        private void ChapteringChanged(BinderItem target)
+        {
+            _pageCountCache.Clear();
+            MarkDirty();
+            if (_current == target && _editor.ShowsItem(target))
+            {
+                _editor.FolioOffset = ComputeFolioOffset(target);
+                _editor.ApplyPageSetup(target.Page ?? _project.Page);
+                _editor.LoadItem(target);
+            }
+            else if (_current != null && _current.Kind == ItemKind.Text && _current.EnclosingBook() == target.EnclosingBook())
+                _editor.FolioOffset = ComputeFolioOffset(_current); // un écrit d'avant sort de la pagination : le folio de celui qu'on lit suit
         }
 
         /// <summary>Chaque copie juste après son original : l'index se

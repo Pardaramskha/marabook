@@ -81,7 +81,7 @@ namespace Marabook.App
             if (item.Kind == ItemKind.Sheet) return "fiche-individual";
             if (item.Kind == ItemKind.Media)
                 return MediaView.IsImage(item.MediaExtension) ? "image-square-bold" : null;
-            if (item.IsExtraPage || item.IsToc) return "extra-document";
+            if (item.Kind == ItemKind.Text && !item.IsChapter && item.EnclosingBook() != null) return "extra-document"; // hors chapitre (chapitrage du 02/12) : intertexte, page de partie, liminaire…
             return "document";
         }
 

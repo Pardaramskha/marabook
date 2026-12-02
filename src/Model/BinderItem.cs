@@ -158,14 +158,29 @@ namespace Marabook.Model
         public HeaderFooter Header, Footer;
         public string PageTemplateId;
 
-        // Pages extra (liminaires, TdM, page éditeur…) : hors du flux du
-        // récit — sans folio par défaut, exclues de la table des matières.
-        public bool IsExtraPage;
+        // LE CHAPITRAGE (02/12/2026, Rémi) — remplace la « page extra » : six
+        // réglages à part, tous faux sur un chapitre ordinaire (Model/Chaptering.cs,
+        // fenêtre « Chapitrage & Pagination »). Ils n'ont de sens que dans un livre.
+        public bool OffPagination; // ses pages ne font pas avancer la pagination générale (et n'ont pas de numéro)
+        public bool NoFolio;       // ses pages comptent, le numéro n'y est pas imprimé
+        public bool NotChapter;    // hors du total de chapitres et de l'objectif
+        public bool OffToc;        // absent de la table des matières
+        public bool OffStory;      // hors récit : mots non comptés, ignoré du plan, des scènes, des présences
+        public bool OffCharts;     // écarté d'office des graphiques de mots
         public bool IsToc; // table des matières, régénérée dynamiquement
-        // La SECTION d'une page extra (b49, .plot v26) : liminaire (« front »,
+
+        /// <summary>Un texte du RÉCIT : ses mots comptent, les outils d'écriture le suivent.</summary>
+        public bool IsStory { get { return Kind == ItemKind.Text && !OffStory && !IsToc; } }
+        /// <summary>Un CHAPITRE : un texte du récit qui compte dans le total de chapitres.</summary>
+        public bool IsChapter { get { return IsStory && !NotChapter; } }
+        /// <summary>Listé dans la table des matières (qui ne se liste pas elle-même).</summary>
+        public bool InToc { get { return Kind == ItemKind.Text && !OffToc && !IsToc; } }
+        /// <summary>Le numéro de page s'imprime sur ses pages.</summary>
+        public bool ShowsFolio { get { return !NoFolio && !OffPagination; } }
+        // La PLACE dans le livre (b49, .plot v26) : liminaire (« front »,
         // avant le corps), page de fin (« back », après le corps) ou annexe
-        // (« annex », tout à la fin) — ExtraPages.Section*. Null sur une page
-        // du récit ; une vieille page extra sans section est une liminaire.
+        // (« annex », tout à la fin) — ExtraPages.Section*. Null = le corps
+        // du texte ; une vieille page extra sans section est une liminaire.
         // La SORTE (ExtraPages.Kind*) dit ce qu'elle est : les pages
         // dynamiques (index, notes de fin, glossaire) s'y reconnaissent.
         public string ExtraSection;
@@ -249,7 +264,12 @@ namespace Marabook.Model
                 Header = Header == null ? null : Header.Clone(),
                 Footer = Footer == null ? null : Footer.Clone(),
                 PageTemplateId = PageTemplateId,
-                IsExtraPage = IsExtraPage,
+                OffPagination = OffPagination,
+                NoFolio = NoFolio,
+                NotChapter = NotChapter,
+                OffToc = OffToc,
+                OffStory = OffStory,
+                OffCharts = OffCharts,
                 IsToc = IsToc,
                 ExtraSection = ExtraSection,
                 ExtraKind = ExtraKind,

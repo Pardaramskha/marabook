@@ -199,7 +199,7 @@ namespace Marabook.App
                 var root = item.RootCategory();
                 if (root != null && root.CategoryKey == Project.KeyTrash) continue;
                 if (item.Kind == ItemKind.Book) books++;
-                else if (item.Kind == ItemKind.Text && !item.IsExtraPage && root != null && root.CategoryKey == Project.KeyWritings) texts++;
+                else if (item.Kind == ItemKind.Text && !item.OffStory && root != null && root.CategoryKey == Project.KeyWritings) texts++;
                 else if (item.Kind == ItemKind.Sheet) sheets++;
             }
             return (books == 1 ? "1 livre" : books + " livres") + ", " + (texts == 1 ? "1 écrit" : texts + " écrits") + ", " + (sheets == 1 ? "1 fiche" : sheets + " fiches");

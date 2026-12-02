@@ -130,6 +130,7 @@ namespace Marabook.Tests
                 DocxCommentsTests.Run,   // C30 — commentaires Word ↔ annotations (b49)
                 NameExtractorTests.Run,  // C31 — extraction de personnages (b49)
                 ExtraPagesTests.Run,     // C32 — liminaires, pages de fin, annexes (b49 suite)
+                ChapteringTests.Run,     // C96 — 2.0.0 : le chapitrage, qui remplace la page extra (02/12)
                 ModulesTests.Run,        // C33 — modules (DLC, 22/09)
                 StyleScopeTests.Run,     // C34 — styles à portée, séparateur, styles globaux (22/09)
                 EpubTests.Run,           // C35 — EPUB (22/09)

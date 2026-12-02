@@ -77,7 +77,7 @@ namespace Marabook.Tests
                 novel.Children.Add(part);
             }
             var dedication = Text("Dédicace", null, "À ceux qui testent.");
-            dedication.IsExtraPage = true;
+            Chaptering.Legacy(null).ApplyTo(dedication);
             dedication.ExtraSection = "front";
             novel.Children.Add(dedication);
             writings.Children.Add(novel);
@@ -107,12 +107,12 @@ namespace Marabook.Tests
             complete.Book.BackCover = "Quatrième de couverture remplie.";
             complete.Children.Add(new BinderItem { Kind = ItemKind.PageTemplate, Title = "Gabarit du complet" });
             var titlePage = Text("Page de titre", null, "Livre complet");
-            titlePage.IsExtraPage = true;
+            Chaptering.Legacy(null).ApplyTo(titlePage);
             titlePage.ExtraSection = "front";
             complete.Children.Add(titlePage);
             var toc = Text("Table des matières", null, "");
             toc.IsToc = true;
-            toc.IsExtraPage = true;
+            Chaptering.Legacy(null).ApplyTo(toc);
             toc.ExtraSection = "front";
             complete.Children.Add(toc);
             complete.Children.Add(Text("Unique chapitre", "done", "Tout est terminé ici."));

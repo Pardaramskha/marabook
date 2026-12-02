@@ -62,7 +62,7 @@ namespace Marabook.Model
         public string Expand(int folio, int pages, string title, string book)
         {
             return (Text ?? "")
-                .Replace("{page}", folio.ToString())
+                .Replace("{page}", folio > 0 ? folio.ToString() : "") // 0 : une page hors pagination (chapitrage du 02/12) n'a pas de numéro
                 .Replace("{pages}", pages.ToString())
                 .Replace("{titre}", title ?? "")
                 .Replace("{livre}", book ?? "");
@@ -78,6 +78,10 @@ namespace Marabook.Model
         public string Title = "";
         public string BookTitle = ""; // jeton {livre} — titre du livre ancêtre
 
+        // Hors pagination (chapitrage du 02/12) : les pages de ce document ne
+        // font pas avancer la numérotation — Composition.PrintedFolioOf.
+        public bool OffPagination;
+
         // Réglages du gabarit : espace en-tête/pied ↔ bloc de texte (mm,
         // 0 = centré dans la marge, comportement historique) et masquage sur
         // la PREMIÈRE page du document (chapitres sans titre rébarbatif).
@@ -92,14 +96,14 @@ namespace Marabook.Model
         /// (recto/verso asymmetry), else its own header/footer on both sides.</summary>
         public static PageDecor For(BinderItem item, Project project)
         {
-            var decor = new PageDecor { Title = item.Title, SuppressFolio = item.IsExtraPage };
+            var decor = new PageDecor { Title = item.Title, SuppressFolio = !item.ShowsFolio, OffPagination = item.OffPagination };
             for (var ancestor = item.Parent; ancestor != null; ancestor = ancestor.Parent)
                 if (ancestor.Kind == ItemKind.Book) { decor.BookTitle = BookInfo.TitleOf(ancestor); break; } // le titre posé dans Édition prime (01/10)
             BinderItem gabarit = null;
-            // Pages extra : pas de folio ni de titre courant par défaut — le
-            // gabarit (porteur des {page}) est ignoré ; seul un en-tête/pied
-            // défini explicitement sur le document lui-même est honoré.
-            if (item.PageTemplateId != null && project != null && !item.IsExtraPage)
+            // Un gabarit s'applique à TOUT écrit (02/12, le chapitrage) — l'ancienne
+            // page extra l'ignorait ; à l'ouverture d'un vieux projet, celui qu'elle
+            // portait sans effet lui est retiré (PlotFile), pour qu'elle ne change pas d'allure.
+            if (item.PageTemplateId != null && project != null)
             {
                 gabarit = project.FindById(item.PageTemplateId);
                 if (gabarit != null && gabarit.Kind != ItemKind.PageTemplate) gabarit = null;

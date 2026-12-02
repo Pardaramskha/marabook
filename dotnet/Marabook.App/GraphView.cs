@@ -445,7 +445,7 @@ namespace Marabook.App
                 if (item.IsCategory) continue;
                 var root = item.RootCategory();
                 if (root != null && root.CategoryKey == Project.KeyTrash) continue;
-                if (item.Kind == ItemKind.Text && !item.IsExtraPage && !item.IsToc && root != null && root.CategoryKey == Project.KeyWritings) text = true;
+                if (item.IsStory && root != null && root.CategoryKey == Project.KeyWritings) text = true;
                 else if (item.Kind == ItemKind.Sheet)
                 {
                     var category = project.TopSheetCategoryOf(item);

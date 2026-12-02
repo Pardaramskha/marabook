@@ -269,6 +269,58 @@ namespace Marabook.Print
             return pageIndex + 1 + FolioOffset;
         }
 
+        /// <summary>LE NUMÉRO IMPRIMÉ d'une page (chapitrage du 02/12) — à part
+        /// de FolioOf, qui reste le rang PHYSIQUE (recto / verso, marges en
+        /// miroir). Les pages d'un écrit « hors pagination » ne font pas
+        /// avancer la numérotation : elles rendent 0 (pas de numéro), et
+        /// celles d'après reprennent où le compte s'était arrêté. Une page
+        /// blanche (verso d'ouverture) suit le sort de la page d'avant.</summary>
+        public int PrintedFolioOf(int pageIndex)
+        {
+            if (!MixedPagination()) return DefaultDecor != null && DefaultDecor.OffPagination ? 0 : FolioOf(pageIndex);
+            var skipped = 0;
+            var off = false;
+            for (var i = 0; i <= pageIndex && i < Pages.Count; i++)
+            {
+                if (Pages[i].Lines.Count > 0) { var decor = DecorOf(i); off = decor != null && decor.OffPagination; }
+                if (off) skipped++;
+            }
+            return off ? 0 : FolioOf(pageIndex) - skipped;
+        }
+
+        /// <summary>Le total que lit le jeton {pages} : les pages comptées.</summary>
+        public int PrintedPages
+        {
+            get
+            {
+                var total = Pages.Count + FolioOffset;
+                if (!MixedPagination()) return total;
+                var off = false;
+                for (var i = 0; i < Pages.Count; i++)
+                {
+                    if (Pages[i].Lines.Count > 0) { var decor = DecorOf(i); off = decor != null && decor.OffPagination; }
+                    if (off) total--;
+                }
+                return total;
+            }
+        }
+
+        private TextDocument _mixedFor;
+        private bool _mixed;
+
+        /// <summary>Un livre compilé dont un écrit au moins est hors pagination
+        /// (les décors voyagent sur les paragraphes) — cherché une fois par source.</summary>
+        private bool MixedPagination()
+        {
+            if (Source == null) return false;
+            if (ReferenceEquals(_mixedFor, Source)) return _mixed;
+            _mixedFor = Source;
+            _mixed = false;
+            foreach (var paragraph in Source.Paragraphs)
+                if (paragraph.Decor != null && paragraph.Decor.OffPagination) { _mixed = true; break; }
+            return _mixed;
+        }
+
         /// <summary>Mirrored margins, spread-style (InDesign) : le petit fond
         /// (MarginLeft) borde la reliure — à gauche sur les rectos (folios
         /// impairs), à droite sur les versos.</summary>

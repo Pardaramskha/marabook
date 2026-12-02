@@ -204,7 +204,7 @@ namespace Marabook.Persistence
             foreach (var child in item.Children)
             {
                 if (child.Kind == ItemKind.Book) books++;
-                if (child.Kind == ItemKind.Text && !child.IsExtraPage) texts++;
+                if (child.Kind == ItemKind.Text && !child.OffStory) texts++;
                 Count(child, ref books, ref texts);
             }
         }

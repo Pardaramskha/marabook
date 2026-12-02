@@ -74,7 +74,7 @@ namespace Marabook.Model
         /// <summary>Un écrit du manuscrit : pas une page d'éditeur (liminaire, annexe), pas un gabarit.</summary>
         public static bool Counts(BinderItem item)
         {
-            return item != null && item.Kind == ItemKind.Text && !item.IsExtraPage;
+            return item != null && item.Kind == ItemKind.Text && !item.OffStory;
         }
 
         public static bool HasTexts(BinderItem folder)

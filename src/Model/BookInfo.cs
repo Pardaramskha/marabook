@@ -202,8 +202,20 @@ namespace Marabook.Model
             foreach (var child in item.Children)
             {
                 if (child.IsOutOfBook) continue; // Hors-livre (29/09) : hors du récit
-                if (child.Kind == ItemKind.Text && !child.IsExtraPage && !child.IsToc) texts.Add(child);
+                if (child.IsStory) texts.Add(child);
                 StoryTexts(child, texts);
+            }
+        }
+
+        /// <summary>Les CHAPITRES d'un livre : les textes du récit qui
+        /// comptent dans le total (chapitrage du 02/12), dans l'ordre.</summary>
+        public static void Chapters(BinderItem item, System.Collections.Generic.List<BinderItem> texts)
+        {
+            foreach (var child in item.Children)
+            {
+                if (child.IsOutOfBook) continue;
+                if (child.IsChapter) texts.Add(child);
+                Chapters(child, texts);
             }
         }
 
@@ -212,7 +224,7 @@ namespace Marabook.Model
             foreach (var child in item.Children)
             {
                 if (child.IsOutOfBook) continue; // Hors-livre (29/09) : hors objectif
-                if (child.Kind == ItemKind.Text && !child.IsExtraPage && !child.IsToc)
+                if (child.IsChapter)
                 {
                     progress.Present++;
                     if (child.Status == "done") progress.Done++;

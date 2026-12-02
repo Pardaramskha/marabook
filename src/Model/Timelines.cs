@@ -922,7 +922,7 @@ namespace Marabook.Model
             {
                 if (item.Kind != wanted || item.IsCategory) continue;
                 if (item.RootCategory().CategoryKey == Project.KeyTrash) continue;
-                if (wanted == ItemKind.Text && (item.IsExtraPage || item.IsToc)) continue;
+                if (wanted == ItemKind.Text && !item.IsStory) continue;
                 items.Add(item);
             }
             items.Sort(delegate(BinderItem a, BinderItem b) { return string.Compare(a.Title, b.Title, StringComparison.CurrentCultureIgnoreCase); });
