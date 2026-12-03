@@ -395,6 +395,7 @@ namespace Marabook.App
             var file = new MenuItem { Header = "_Fichier" };
             file.Items.Add(Entry("new", "Nouveau projet", DoNew));
             file.Items.Add(Entry("open", "Ouvrir…", DoOpen));
+            file.Items.Add(Entry(null, "Ouvrir une relecture (.beta)…", OpenReviewFile)); // le mode relecture (02/12)
             _recentMenu = new MenuItem { Header = "Projets récents" };
             file.Items.Add(_recentMenu);
             file.Items.Add(new Separator());
@@ -414,6 +415,7 @@ namespace Marabook.App
             importMenu.Items.Add(Entry("import-scrivener", "Un projet Scrivener…", ImportScrivener));
             importMenu.Items.Add(new Separator());
             importMenu.Items.Add(Entry(null, "Les commentaires d'un document relu (.docx)…", ImportReviewedComments, TextActive)); // b49
+            importMenu.Items.Add(Entry(null, "Des relectures rendues (.beta)…", async delegate { await ImportReviews(); }, delegate { return _project != null; })); // 02/12
             file.Items.Add(importMenu);
             var exportMenu = new MenuItem { Header = "Exporter" };
             // La refonte de l'export (18/11, Rémi) : le gestionnaire en tête, puis
@@ -428,6 +430,8 @@ namespace Marabook.App
             exportMenu.Items.Add(Entry("export-epub", "Export rapide EPUB", QuickExportEpub, TextOrBookActive)); // 22/09
             exportMenu.Items.Add(new Separator());
             exportMenu.Items.Add(Entry(null, "Encyclopédie des fiches…", ExportEncyclopediaAll, delegate { return _project != null; })); // l'Encyclopédie HTML (31/10)
+            exportMenu.Items.Add(new Separator());
+            exportMenu.Items.Add(Entry(null, "Envoyer en relecture (.beta)…", SendCurrentToReview, delegate { return _project != null; })); // 02/12
             file.Items.Add(exportMenu);
             file.Items.Add(new Separator());
             file.Items.Add(Entry(null, "Quitter", Close));
@@ -789,6 +793,7 @@ namespace Marabook.App
             _binder.ChapterOddEnd = ChapterOddEnd; // l'enchaînement des pages (18/10)
             _binder.UnifyRequested += UnifyChapter;
             _binder.ChapteringRequested += OpenChaptering;
+            _binder.ReviewRequested += async delegate(List<BinderItem> seeds) { await SendToReview(seeds); }; // « Envoyer en relecture… » (02/12)
             Grid.SetColumn(_binder, 0);
             grid.Children.Add(_binder);
             // La Pile repliée (29/09) : une bande étroite avec le caret de
@@ -1126,6 +1131,7 @@ namespace Marabook.App
             center.Children.Add(_mediaView);
             center.Children.Add(BuildGraphView()); // le graphe relationnel (1.1.0)
             center.Children.Add(BuildAtelierView()); // l'Atelier, section Outils (2.0.0, 21/11)
+            center.Children.Add(BuildReviewsView()); // les Relectures, section Outils (2.0.0, 02/12)
 
             // Le Journal perso : sa vue n'est plus dans la grille du centre (25/11) — la fenêtre du
             // journal (JournalDialog) l'héberge le temps qu'elle est ouverte.
@@ -2461,6 +2467,13 @@ namespace Marabook.App
             // ouvrir » tout argument de la ligne de commande qui désigne un
             // fichier existant — « --settings réglages.json » d'une sonde ou
             // d'une capture ouvrait le JSON comme projet et proposait son .bak.
+            // Un fichier de relecture (02/12) : le mode relecture, dans sa fenêtre, à côté du projet ouvert.
+            if (string.Equals(System.IO.Path.GetExtension(path), BetaFile.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                if (IsLoaded) OpenReviewPath(path);
+                else Loaded += delegate { OpenReviewPath(path); };
+                return;
+            }
             if (!string.Equals(System.IO.Path.GetExtension(path), PlotFile.Extension, StringComparison.OrdinalIgnoreCase)) return;
             if (!IsLoaded) { PendingOpen = path; return; }
             if (!await ConfirmDiscard()) return;
@@ -3034,8 +3047,10 @@ namespace Marabook.App
         /// l'accueil quand il est là), puis OpenFile, qui relâche l'accueil.</summary>
         public async void OpenProjectWithDialog(Window owner)
         {
-            var path = AskProjectFile(owner);
-            if (path != null) OpenFile(await path);
+            // Le RÉSULTAT, pas la tâche (02/12, Rémi : Fichier › Ouvrir puis Échap émettait un rapport) : la tâche
+            // n'est jamais nulle, et un dialogue annulé envoyait un chemin nul à l'ouverture.
+            var path = await AskProjectFile(owner);
+            if (path != null) OpenFile(path);
         }
 
         /// <summary>Le dialogue de fichier seul (14/09) : le chemin choisi, ou
@@ -3581,6 +3596,8 @@ namespace Marabook.App
                 return _graphView != null && _graphView.IsVisible && _graphView.ProfilerShown == IsProfilerItem(item);
             if (IsAtelierItem(item))
                 return _atelierView != null && _atelierView.IsVisible;
+            if (IsReviewsItem(item))
+                return _reviewsView != null && _reviewsView.IsVisible;
             if (item.Kind == ItemKind.Text)
                 return _editor.IsVisible && _editor.ShowsItem(item);
             if (item.Kind == ItemKind.Sheet)
@@ -3671,6 +3688,11 @@ namespace Marabook.App
             if (IsAtelierItem(item)) // l'Atelier, la première page de la section Outils (21/11)
             {
                 ShowAtelierCore();
+                return;
+            }
+            if (IsReviewsItem(item)) // les Relectures (02/12)
+            {
+                ShowReviewsCore();
                 return;
             }
             if (item != null && item.Kind == ItemKind.PageTemplate)
@@ -3863,6 +3885,7 @@ namespace Marabook.App
             _templateView.Clear();
             _mediaView.IsVisible = false;
             if (_graphView != null) _graphView.IsVisible = false; // le graphe relationnel (1.1.0)
+            if (_reviewsView != null) _reviewsView.IsVisible = false; // les Relectures (02/12)
             if (_atelierView != null && _atelierView.IsVisible) { _atelierView.IsVisible = false; AtelierHidden(); } // l'Atelier (2.0.0) ; quitté, son outil rend son PDF (22/11)
             _placeholder.IsVisible = false;
         }
@@ -6439,6 +6462,8 @@ namespace Marabook.App
 
         /// <summary>Re-applies the mutable chrome brushes and the themed styles
         /// after any appearance change (dark theme, accent, white paper).</summary>
+        internal void ApplyAppearanceFromOutside() { ApplyAppearance(); } // la fenêtre de relecture change le thème (02/12)
+
         private void ApplyAppearance()
         {
             Chrome.Toggle(AppSettings.DarkTheme);
@@ -6646,6 +6671,7 @@ namespace Marabook.App
                 _inspKind.Text = IsProfilerItem(item) ? "Tableau des présences"
                                : IsGraphItem(item) ? "Graphe relationnel"
                                : IsAtelierItem(item) ? "Outils"
+                               : IsReviewsItem(item) ? "Bêta-lectures et comités de lecture"
                                : item.IsCategory ? "Catégorie"
                                : item.Kind == ItemKind.Folder ? "Dossier"
                                : item.Kind == ItemKind.Sheet

@@ -55,6 +55,9 @@ namespace Marabook.Persistence
             sb.Append("snapshots/<id de l'écrit>/<id>.json\r\n");
             sb.Append("    Les versions gardées d'un écrit : une ligne de renseignements (date, libellé),\r\n");
             sb.Append("    puis le texte de cette version, dans la même forme que « texts/ ».\r\n\r\n");
+            sb.Append("reviews/reviews.json\r\n");
+            sb.Append("    Les relectures : les modèles de fiche, les envois en relecture, et les retours\r\n");
+            sb.Append("    des relecteurs (leurs remarques, leur fiche remplie).\r\n\r\n");
             sb.Append("RETROUVER UN TEXTE À LA MAIN\r\n");
             sb.Append("----------------------------\r\n\r\n");
             sb.Append("1. Ouvrez manifest.json dans un éditeur de texte et cherchez le titre du chapitre.\r\n");

@@ -140,7 +140,7 @@ namespace Marabook.Tests
                 t.Check(back != null && back.ProofHere.Count == 1 && back.ProofHere[0].Same(saved.ProofHere[0]) && back.ProofHere[0].Excerpt == "marabout" && back.ProofHere[0].Message == "inconnu",
                     "les « ignorés ici » font l’aller-retour par le .plot");
                 t.Check(back != null && back.ProofHere[0].SessionKey == null, "…sans la clé de session");
-                t.Equal(46, loaded.LoadedFormatVersion, "…sans changement de version (champ optionnel)");
+                t.Equal(47, loaded.LoadedFormatVersion, "…au format du jour (v47, les relectures)");
             }
             finally { Directory.Delete(dir, true); }
 
@@ -168,7 +168,7 @@ namespace Marabook.Tests
                 var path = Path.Combine(dir, "ignores.plot");
                 PlotFile.Save(project, path);
                 var loaded = PlotFile.Load(path);
-                t.Equal(46, loaded.LoadedFormatVersion, "écrit en v46 (v44 ignorés par écrit, v45 encyclopédie, v46 frises)");
+                t.Equal(47, loaded.LoadedFormatVersion, "écrit en v47 (v44 ignorés par écrit, v45 encyclopédie, v46 frises, v47 relectures)");
                 var back = loaded.FindById(item.Id);
                 t.Check(back != null && back.ProofIgnored.Count == 2 && back.ProofIgnored[0] == "marabout" && back.ProofIgnored[1] == "règle:virg_fin_dialogue",
                     "la liste de l'écrit fait l'aller-retour, dans l'ordre");

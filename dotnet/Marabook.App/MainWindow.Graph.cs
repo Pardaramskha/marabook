@@ -57,6 +57,7 @@ namespace Marabook.App
             if (id == GraphItemId) return Profiles.Enabled(Profiles.Graph) ? _graphItem : null;
             if (id == ProfilerItemId) return Profiles.Enabled(Profiles.Graph) ? _profilerItem : null;
             if (id == AtelierItemId) return _atelierItem; // l'Atelier (21/11)
+            if (id == ReviewsItemId) return _reviewsItem; // les Relectures (02/12)
             return _project == null ? null : _project.FindById(id);
         }
 

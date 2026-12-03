@@ -15,6 +15,10 @@ namespace Marabook.Model
         public const string Replace = "auto:replace";
         public const string Restore = "auto:restore";
         public const string Daily = "auto:daily";
+        /// <summary>Le texte tel qu'il est parti en relecture (2.0.0) : jamais
+        /// automatique, et jamais évincé tant que son envoi existe — les
+        /// retours des relecteurs s'y accrochent.</summary>
+        public const string Review = "review:send";
 
         public static bool IsAutomatic(string origin)
         {
@@ -30,6 +34,7 @@ namespace Marabook.Model
                 case Replace: return "Avant remplacement";
                 case Restore: return "Avant restauration";
                 case Daily: return "Première modification du jour";
+                case Review: return "Envoyé en relecture";
                 default: return IsAutomatic(origin) ? "Automatique" : "Manuel";
             }
         }
@@ -156,6 +161,9 @@ namespace Marabook.Model
                 hash = Mix(hash, annotation.Id);
                 hash = Mix(hash, annotation.Text);
                 hash = Mix(hash, annotation.Resolved ? "r" : "o");
+                // v47 : la nature et l'auteur, seulement s'ils sont dits — l'empreinte d'un document d'avant ne bouge pas.
+                if (!string.IsNullOrEmpty(annotation.Kind)) hash = Mix(hash, "k" + annotation.Kind);
+                if (!string.IsNullOrEmpty(annotation.Author)) hash = Mix(hash, "a" + annotation.Author);
             }
             hash = Mix(hash, document.LineSpacing.ToString(System.Globalization.CultureInfo.InvariantCulture)); // v28 (revue 22/09)
             return unchecked((long)hash);
@@ -326,7 +334,11 @@ namespace Marabook.Model
                 Snapshot victim = null;
                 for (var i = 0; i < mine.Count - 1 && victim == null; i++)
                     if (mine[i].IsAutomatic) victim = mine[i];
-                if (victim == null) victim = mine[0];
+                // Une version d'envoi en relecture n'est jamais évincée (2.0.0) :
+                // les retours s'y accrochent. Rien d'autre à évincer : on s'arrête là.
+                for (var i = 0; i < mine.Count - 1 && victim == null; i++)
+                    if (mine[i].Origin != SnapshotOrigin.Review) victim = mine[i];
+                if (victim == null) return removed;
                 project.Snapshots.Remove(victim);
                 removed++;
             }

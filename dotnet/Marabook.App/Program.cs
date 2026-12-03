@@ -136,6 +136,7 @@ namespace Marabook.App
     public sealed class Launch
     {
         public string PlotPath;     // un projet à ouvrir
+        public string BetaPath;     // une relecture à ouvrir (2.0.0) : Marabook n'ouvre alors QUE le mode relecture
         public string CapturePath;  // rendre la fenêtre en PNG puis quitter
         public bool Demo;           // un projet d'exemple en mémoire (sondes, captures)
         public bool Probe;          // la sonde en place, puis quitter
@@ -205,6 +206,7 @@ namespace Marabook.App
                 if (arg == "--maj-test") { launch.UpdateProbe = true; continue; } // diagnostic de la mise à jour (01/10)
                 if (arg == "--scale" && i + 1 < args.Length) { double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out launch.Scale); continue; }
                 if (arg.StartsWith("--", StringComparison.Ordinal)) continue;
+                if (File.Exists(arg) && string.Equals(Path.GetExtension(arg), ".beta", StringComparison.OrdinalIgnoreCase)) { launch.BetaPath = Path.GetFullPath(arg); continue; }
                 if (File.Exists(arg)) launch.PlotPath = Path.GetFullPath(arg);
             }
             if (launch.SettingsPath == null && launch.Isolated)

@@ -394,6 +394,17 @@ namespace Marabook.App
             };
             _openButton = open;
             titleRow.Children.Add(open);
+            // Le relecteur n'a pas de projet (2.0.0, 02/12) : son fichier .beta s'ouvre d'ici aussi, dans sa fenêtre.
+            var review = Buttons.Text("Ouvrir une relecture…", "Un fichier .beta reçu d'un auteur : le relire et l'annoter", Buttons.Compact, Buttons.Look.Outline);
+            review.Tag = "welcome-review"; // sonde
+            review.Margin = new Thickness(6, 0, 0, 0);
+            review.Click += async delegate
+            {
+                if (_opening) return;
+                var chosen = await Ui.PickOpenFile(this, "Ouvrir une relecture", Persistence.BetaFile.OpenFilter);
+                if (chosen != null) _shell.OpenReviewPath(chosen);
+            };
+            titleRow.Children.Add(review);
             // Le tutoriel (1.1.0, 29/10, Rémi) : au-dessus des projets, un
             // projet d'exemple temporaire et la visite guidée.
             var tutorialRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 14) };

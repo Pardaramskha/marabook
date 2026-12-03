@@ -251,7 +251,18 @@ namespace Marabook.Persistence
         //      placeMap, placeShape, timeline, when, characters [ids], note,
         //      anchor = les premiers mots de la scène} ; chaque clé omise si
         //      vide, la liste omise si rien n'est renseigné.
-        private const int FormatVersion = 46;
+        // v47: 2.0.0 (02/12) — RELECTURES : sur une annotation, "author" (le
+        //      relecteur, omis = l'auteur du projet), "kind" (sa nature :
+        //      typo, language, repetition, inconsistency, length, question,
+        //      love, other ; omise = un commentaire ordinaire) et "source"
+        //      (l'envoi dont elle revient) ; l'entrée "reviews/reviews.json"
+        //      { sheets = les modèles de fiche de relecture, sendings = les
+        //      envois (écrits, version de chacun, fiche figée), returns = les
+        //      retours rapatriés (relecteur, fiche remplie, remarques à leur
+        //      place dans le texte envoyé) }, absente tant que rien n'existe ;
+        //      l'origine d'instantané "review:send" (le texte tel qu'il est
+        //      parti, jamais évincé). Un vieux Marabook ouvre en lecture seule.
+        private const int FormatVersion = 47;
 
         private static List<object> SceneNodes(List<SceneMeta> scenes)
         {
@@ -426,6 +437,8 @@ namespace Marabook.Persistence
             plan.Entries.Add(Text(PlotReadme.EntryName, PlotReadme.Text(FormatVersion))); // 21/11 : comment relire le projet sans Marabook
             plan.Entries.Add(Text("styles.json", Json.Write(BuildStyles(project.Styles))));
             plan.Entries.Add(Text("sheets/templates.json", Json.Write(BuildTemplates(project))));
+            if (ReviewJson.HasReviews(project)) // v47 — les relectures
+                plan.Entries.Add(Text(ReviewsEntry, Json.Write(ReviewJson.BuildProject(project))));
             foreach (var kv in project.Images)
             {
                 if (kv.Value.Bytes == null || textsOnly || !usedImages.Contains(kv.Key)) continue;
@@ -490,6 +503,20 @@ namespace Marabook.Persistence
                 });
             }
             return plan;
+        }
+
+        private const string ReviewsEntry = "reviews/reviews.json";
+
+        /// <summary>La mise en page sous sa forme .plot (le .beta l'emporte).</summary>
+        public static string SerializePageSetup(PageSetup page)
+        {
+            return Json.Write(BuildPageSetup(page ?? new PageSetup()));
+        }
+
+        public static PageSetup DeserializePageSetup(string json)
+        {
+            var node = Json.AsObject(Json.Parse(json ?? "{}"));
+            return node == null ? new PageSetup() : ReadPageSetup(node);
         }
 
         private static SavePlan.Entry Text(string name, string content)
@@ -1496,6 +1523,9 @@ namespace Marabook.Persistence
                     a["text"] = annotation.Text;
                     if (annotation.Created.Length > 0) a["created"] = annotation.Created;
                     if (annotation.Resolved) a["resolved"] = true;
+                    if (!string.IsNullOrEmpty(annotation.Author)) a["author"] = annotation.Author; // v47
+                    if (!string.IsNullOrEmpty(annotation.Kind)) a["kind"] = annotation.Kind;
+                    if (!string.IsNullOrEmpty(annotation.Source)) a["source"] = annotation.Source;
                     annotations.Add(a);
                 }
                 root["annotations"] = annotations;
@@ -1835,6 +1865,13 @@ namespace Marabook.Persistence
                 // au chargement — jamais à la sauvegarde (doctrine b38).
                 Recents.Purge(project);
                 ReadSnapshots(archive, project, warnings, index); // v17 ; rien dans un .plot d'avant
+                // v47 — les relectures ; un projet d'avant reçoit les deux fiches d'office.
+                var reviewsEntry = archive.GetEntry(ReviewsEntry);
+                if (reviewsEntry != null)
+                    try { ReviewJson.ReadProject(project, Json.Parse(ReadEntry(reviewsEntry, index))); }
+                    catch (Exception error) { Warn(warnings, "Les relectures du projet sont illisibles : " + error.Message); }
+                if (project.LoadedFormatVersion < 47 && project.ReviewSheets.Count == 0)
+                    project.ReviewSheets.AddRange(ReviewSheet.Defaults());
                 index.SaveId = project.SaveId;
                 project.DiskIndex = index;
                 // Batch 31 : un projet d'avant les catégories de fiches est
@@ -2528,6 +2565,9 @@ namespace Marabook.Persistence
                     annotation.Text = Json.AsString(Json.Field(a, "text")) ?? "";
                     annotation.Created = Json.AsString(Json.Field(a, "created")) ?? "";
                     annotation.Resolved = Json.AsBool(Json.Field(a, "resolved"), false);
+                    annotation.Author = Json.AsString(Json.Field(a, "author")) ?? ""; // v47
+                    annotation.Kind = Json.AsString(Json.Field(a, "kind")) ?? "";
+                    annotation.Source = Json.AsString(Json.Field(a, "source")) ?? "";
                     document.Annotations.Add(annotation);
                 }
             return document;

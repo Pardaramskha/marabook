@@ -93,6 +93,56 @@ namespace Marabook.App
             if (desktop != null)
             {
                 desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                // UN FICHIER DE RELECTURE (2.0.0, 02/12) : double-cliqué, un .beta n'ouvre QUE le mode
+                // relecture — ni projet, ni Pile, ni accueil. Illisible, on le dit et l'on quitte.
+                if (Launch.BetaPath != null && !Launch.Probe && !Launch.Demo)
+                {
+                    try
+                    {
+                        var review = ReviewWindow.OpenReader(Launch.BetaPath);
+                        review.ShowInTaskbar = true;
+                        desktop.MainWindow = review;
+                        // « --capture image.png relecture.beta » : la fenêtre rendue en PNG, puis quitter — de quoi
+                        // vérifier ce chemin de lancement sans écran.
+                        if (Launch.CapturePath != null)
+                            review.Opened += delegate
+                            {
+                                var timer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+                                timer.Tick += delegate
+                                {
+                                    timer.Stop();
+                                    try
+                                    {
+                                        var size = new PixelSize((int)Math.Ceiling(review.Bounds.Width), (int)Math.Ceiling(review.Bounds.Height));
+                                        using (var shot = new Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96)))
+                                        {
+                                            shot.Render(review);
+                                            shot.Save(Launch.CapturePath);
+                                        }
+                                        Console.WriteLine("RELECTURE OK — " + review.Title);
+                                    }
+                                    catch (Exception error) { Console.Error.WriteLine("capture : " + error.Message); }
+                                    review.Close();
+                                };
+                                timer.Start();
+                            };
+                        base.OnFrameworkInitializationCompleted();
+                        return;
+                    }
+                    catch (Exception failure)
+                    {
+                        var sorry = new Window { Width = 520, Height = 180, Title = "Marabook", WindowStartupLocation = WindowStartupLocation.CenterScreen, CanResize = false };
+                        sorry.Content = new Avalonia.Controls.TextBlock
+                        {
+                            Text = "Cette relecture ne s'ouvre pas :\n\n" + failure.Message + "\n\n" + Launch.BetaPath,
+                            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                            Margin = new Avalonia.Thickness(20)
+                        };
+                        desktop.MainWindow = sorry;
+                        base.OnFrameworkInitializationCompleted();
+                        return;
+                    }
+                }
                 var window = new MainWindow(Launch);
                 desktop.MainWindow = window;
                 // Fin de processus garantie (1.0.3-patch-b) : sur macOS, ⌘Q

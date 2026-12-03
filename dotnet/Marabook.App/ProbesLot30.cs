@@ -110,11 +110,11 @@ namespace Marabook.App
 
                 var labels = MenuLabels(shell.Binder.BuildContextMenu(chapter));
                 labels.Remove("Unifier");
-                Check(Joined(labels) == lead("Nouvel écrit | Nouvelle partie | — | Exporter… | — | Projet actif | Épingler à l'accueil | Épingler au rail | Vue scindée | — | Chapitrage & Pagination… | Appliquer le gabarit du livre | — | Renommer… | Tuile… | Icône… | — | Dupliquer | Envoyer à la corbeille"),
+                Check(Joined(labels) == lead("Nouvel écrit | Nouvelle partie | — | Exporter… | Envoyer en relecture… | — | Projet actif | Épingler à l'accueil | Épingler au rail | Vue scindée | — | Chapitrage & Pagination… | Appliquer le gabarit du livre | — | Renommer… | Tuile… | Icône… | — | Dupliquer | Envoyer à la corbeille"),
                     "un écrit de livre : les groupes dans l'ordre demandé, « Nouvelle partie » dans un livre, « Appliquer le gabarit du livre » parce qu'il s'en écarte (" + Joined(labels) + ")");
                 labels = MenuLabels(shell.Binder.BuildContextMenu(loose));
                 labels.Remove("Unifier");
-                Check(Joined(labels) == lead("Nouvel écrit | Nouveau dossier | Nouveau livre | — | Exporter… | — | Projet actif | Épingler à l'accueil | Épingler au rail | Vue scindée | — | Renommer… | Tuile… | Icône… | — | Dupliquer | Envoyer à la corbeille"),
+                Check(Joined(labels) == lead("Nouvel écrit | Nouveau dossier | Nouveau livre | — | Exporter… | Envoyer en relecture… | — | Projet actif | Épingler à l'accueil | Épingler au rail | Vue scindée | — | Renommer… | Tuile… | Icône… | — | Dupliquer | Envoyer à la corbeille"),
                     "un écrit hors livre : « Nouveau dossier » et « Nouveau livre », ni partie ni gabarit à appliquer (" + Joined(labels) + ")");
                 labels = MenuLabels(shell.Binder.BuildContextMenu(book));
                 Check(labels.Contains("Options du livre…") && labels.IndexOf("Options du livre…") == labels.IndexOf("Renommer…") + 1 && labels.IndexOf("Tuile…") == labels.IndexOf("Options du livre…") + 1 && labels.Contains("Nouvelle partie") && !labels.Contains("Dupliquer") && labels[labels.Count - 1] == "Envoyer à la corbeille",
@@ -140,7 +140,7 @@ namespace Marabook.App
 
                 // La sélection multiple suit le même ordre : exporter, les gestes, l'identité, la fin.
                 var batch = string.Join(" | ", shell.BatchLabelsForProbe(new List<BinderItem> { loose, chapter }).ToArray());
-                Check(batch == "Exporter… | Couleur des tuiles | Couleur des icônes | Icône… | Dupliquer | Envoyer à la corbeille", "le clic droit d'une sélection multiple suit le même ordre (" + batch + ")");
+                Check(batch == "Exporter… | Envoyer en relecture… | Couleur des tuiles | Couleur des icônes | Icône… | Dupliquer | Envoyer à la corbeille", "le clic droit d'une sélection multiple suit le même ordre (" + batch + ")");
 
                 // Une bascule active : le libellé ne change pas, une coche le dit.
                 shell.Binder.TogglePin(sheet);

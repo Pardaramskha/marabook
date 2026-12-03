@@ -89,6 +89,9 @@ namespace Marabook.Setup
         public const string NomSetup = "Marabook-Setup-Windows.exe";
         public const string ProgId = "Marabook.Project";
         public const string Extension = ".plot";
+        // Les fichiers de relecture (2.0.0) : associés et dissociés avec les .plot.
+        public const string ProgIdRelecture = "Marabook.Review";
+        public const string ExtensionRelecture = ".beta";
 
         public static string DossierParDefaut
         {
@@ -213,43 +216,55 @@ namespace Marabook.Setup
         // et que tools\associate-plot.bat.
         private static void AssocierExtension(string exe, string dossier)
         {
+            AssocierType(exe, dossier, Extension, ProgId, "Projet Marabook");
+            AssocierType(exe, dossier, ExtensionRelecture, ProgIdRelecture, "Relecture Marabook");
+            RafraichirIcones();
+        }
+
+        private static void AssocierType(string exe, string dossier, string extension, string progId, string libelle)
+        {
             var icone = Path.Combine(dossier, Path.Combine("assets", "plot.ico"));
             using (var classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes"))
             {
-                using (var cle = classes.CreateSubKey(Extension)) cle.SetValue(null, ProgId);
-                using (var cle = classes.CreateSubKey(ProgId)) cle.SetValue(null, "Projet Marabook");
-                using (var cle = classes.CreateSubKey(ProgId + @"\DefaultIcon"))
+                using (var cle = classes.CreateSubKey(extension)) cle.SetValue(null, progId);
+                using (var cle = classes.CreateSubKey(progId)) cle.SetValue(null, libelle);
+                using (var cle = classes.CreateSubKey(progId + @"\DefaultIcon"))
                     cle.SetValue(null, File.Exists(icone) ? icone + ",0" : exe + ",0");
-                using (var cle = classes.CreateSubKey(ProgId + @"\shell\open\command"))
+                using (var cle = classes.CreateSubKey(progId + @"\shell\open\command"))
                     cle.SetValue(null, "\"" + exe + "\" \"%1\"");
             }
-            RafraichirIcones();
         }
 
         // On ne retire l'association que si elle pointe encore sur cet exe.
         private static void DissocierExtension(string exe)
+        {
+            DissocierType(exe, Extension, ProgId);
+            DissocierType(exe, ExtensionRelecture, ProgIdRelecture);
+            RafraichirIcones();
+        }
+
+        private static void DissocierType(string exe, string extension, string progId)
         {
             try
             {
                 using (var classes = Registry.CurrentUser.OpenSubKey(@"Software\Classes", true))
                 {
                     if (classes == null) return;
-                    using (var commande = classes.OpenSubKey(ProgId + @"\shell\open\command"))
+                    using (var commande = classes.OpenSubKey(progId + @"\shell\open\command"))
                     {
                         var valeur = commande == null ? null : commande.GetValue(null) as string;
                         if (valeur == null || valeur.IndexOf(exe, StringComparison.OrdinalIgnoreCase) < 0) return;
                     }
-                    classes.DeleteSubKeyTree(ProgId, false);
-                    using (var cle = classes.OpenSubKey(Extension))
+                    classes.DeleteSubKeyTree(progId, false);
+                    using (var cle = classes.OpenSubKey(extension))
                     {
-                        if (cle != null && string.Equals(cle.GetValue(null) as string, ProgId))
+                        if (cle != null && string.Equals(cle.GetValue(null) as string, progId))
                         {
                             cle.Close();
-                            classes.DeleteSubKeyTree(Extension, false);
+                            classes.DeleteSubKeyTree(extension, false);
                         }
                     }
                 }
-                RafraichirIcones();
             }
             catch { }
         }

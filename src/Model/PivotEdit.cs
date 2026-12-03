@@ -518,7 +518,11 @@ namespace Marabook.Model
 
         public static Annotation CloneAnnotation(Annotation annotation)
         {
-            return new Annotation { Id = annotation.Id, Text = annotation.Text, Created = annotation.Created, Resolved = annotation.Resolved };
+            return new Annotation
+            {
+                Id = annotation.Id, Text = annotation.Text, Created = annotation.Created, Resolved = annotation.Resolved,
+                Author = annotation.Author, Kind = annotation.Kind, Source = annotation.Source
+            };
         }
 
         public static TextParagraph CloneParagraph(TextParagraph paragraph)
@@ -690,7 +694,7 @@ namespace Marabook.Model
             {
                 var x = a.Annotations[i];
                 var y = b.Annotations[i];
-                if (x.Id != y.Id || x.Text != y.Text || x.Resolved != y.Resolved) return false;
+                if (x.Id != y.Id || x.Text != y.Text || x.Resolved != y.Resolved || x.Kind != y.Kind || x.Author != y.Author) return false;
             }
             return AnnotatedLengths(a) == AnnotatedLengths(b);
         }

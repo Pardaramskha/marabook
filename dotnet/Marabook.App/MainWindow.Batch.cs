@@ -184,6 +184,9 @@ namespace Marabook.App
                 foreach (var target in targets) foreach (var id in ScopeOf(target)) if (!scope.Contains(id)) scope.Add(id);
                 if (scope.Count > 0)
                     entries.Add(new BatchEntry { Group = 2, Label = "Exporter…", Run = delegate { OpenExportManager(scope, null); } }); // le gestionnaire d'export, la sélection cochée
+                // « Envoyer en relecture… » (02/12) : plusieurs écrits choisis dans la Pile ou sur le Tableau partent ensemble.
+                if (All(targets, delegate(BinderItem i) { return i.Kind == ItemKind.Text && i.RootCategory() != null && i.RootCategory().CategoryKey == Project.KeyWritings; }))
+                    entries.Add(new BatchEntry { Group = 2, Label = "Envoyer en relecture…", Run = async delegate { await SendToReview(new List<BinderItem>(targets)); } });
                 var bookTexts = All(targets, delegate(BinderItem i) { return i.Kind == ItemKind.Text && i.EnclosingBook() != null; });
                 // Le profil (1.1.0) peut cacher les gabarits et les pages extra.
                 if (bookTexts && Profiles.Enabled(Profiles.BookFormat))

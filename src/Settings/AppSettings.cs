@@ -233,6 +233,11 @@ namespace Marabook.Settings
         public static bool WhitePaperInDark; // keep white pages under the dark theme
         public static bool StatsExpanded;    // « Statistiques » accordion of the inspector
         public static bool ShowAnnotations = true; // teintes + bulles de révision
+        /// <summary>Le nom sous lequel on rend ses relectures (2.0.0) : demandé à la première
+        /// relecture ouverte, proposé aux suivantes.</summary>
+        public static string ReviewerName = "";
+        /// <summary>Les largeurs des volets de la fenêtre de relecture (écrits à gauche, remarques à droite).</summary>
+        public static double ReviewLeftWidth = 240, ReviewRightWidth = 340;
         public static bool ShowLooseLines;         // lignes lâches signalées à l'écran (09/10) — CACHÉES par défaut, opt-in (13/10) : clé « looseLinesVisible », l'ancienne « showLooseLines » (vraie d'office) est ignorée
         public static bool ShowWidowMarks = true;  // les marqueurs de veuves et d'orphelines (Mise en page › Veuves/Orphelines, 29/10) — visibles par défaut ; l'affichage seul, jamais la composition
         public static bool ImageGrid;               // grille de placement des images (0.50.0)
@@ -765,6 +770,9 @@ namespace Marabook.Settings
                 WhitePaperInDark = Json.AsBool(Json.Field(root, "whitePaperInDark"), false);
                 StatsExpanded = Json.AsBool(Json.Field(root, "statsExpanded"), false);
                 ShowAnnotations = Json.AsBool(Json.Field(root, "showAnnotations"), true);
+                ReviewerName = Json.AsString(Json.Field(root, "reviewerName")) ?? "";
+                ReviewLeftWidth = Json.AsDouble(Json.Field(root, "reviewLeftWidth"), 240);
+                ReviewRightWidth = Json.AsDouble(Json.Field(root, "reviewRightWidth"), 340);
                 ShowLooseLines = Json.AsBool(Json.Field(root, "looseLinesVisible"), false);
                 ShowWidowMarks = Json.AsBool(Json.Field(root, "widowMarksVisible"), true);
                 Animations = Json.AsBool(Json.Field(root, "animations"), true);
@@ -1004,6 +1012,9 @@ namespace Marabook.Settings
                 root["whitePaperInDark"] = WhitePaperInDark;
                 root["statsExpanded"] = StatsExpanded;
                 root["showAnnotations"] = ShowAnnotations;
+                if (!string.IsNullOrEmpty(ReviewerName)) root["reviewerName"] = ReviewerName;
+                root["reviewLeftWidth"] = ReviewLeftWidth;
+                root["reviewRightWidth"] = ReviewRightWidth;
                 root["looseLinesVisible"] = ShowLooseLines;
                 root["widowMarksVisible"] = ShowWidowMarks;
                 root["animations"] = Animations;

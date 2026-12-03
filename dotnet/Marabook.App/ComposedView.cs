@@ -406,6 +406,39 @@ namespace Marabook.App
         // et son porteur n'appartient à aucun projet (CompareWindow).
         public bool ReadOnly;
 
+        /// <summary>LE MODE RELECTURE (2.0.0) : en lecture seule, ce que l'hôte ajoute au menu
+        /// contextuel (« Annoter… » et ses natures) — la surface n'offre d'elle-même que la copie.</summary>
+        public Action<ContextMenu> ReadOnlyMenu;
+
+        /// <summary>Le paragraphe du caret — le marque-page du mode relecture.</summary>
+        public int CaretParagraphIndex { get { return _caretParagraph; } }
+
+        /// <summary>Ordonnée, dans la colonne, de la première ligne composée d'un paragraphe — ou -1.</summary>
+        public double ParagraphAnchorY(int paragraphIndex)
+        {
+            var composition = _engine == null ? null : _engine.Current;
+            if (_item == null || composition == null || paragraphIndex < 0) return -1;
+            for (var pageIndex = 0; pageIndex < composition.Pages.Count; pageIndex++)
+                foreach (var placed in composition.Pages[pageIndex].Lines)
+                    if (placed.ParagraphIndex == paragraphIndex) return PageTop(pageIndex) + placed.Y;
+            return -1;
+        }
+
+        /// <summary>Le premier paragraphe dont une ligne est à l'écran (là où l'on lit, sans caret) — ou -1.</summary>
+        public int FirstVisibleParagraph()
+        {
+            var composition = _engine == null ? null : _engine.Current;
+            if (_item == null || composition == null) return -1;
+            var top = Offset.Y / Math.Max(0.1, _zoom);
+            for (var pageIndex = 0; pageIndex < composition.Pages.Count; pageIndex++)
+            {
+                var pageTop = PageTop(pageIndex);
+                foreach (var placed in composition.Pages[pageIndex].Lines)
+                    if (pageTop + placed.Y + 4 >= top) return placed.ParagraphIndex;
+            }
+            return -1;
+        }
+
         private static bool IsNavigationKey(KeyEventArgs e)
         {
             switch (e.Key)
@@ -1444,6 +1477,7 @@ namespace Marabook.App
             menu.Items.Add(paste);
             if (ReadOnly)
             {
+                if (ReadOnlyMenu != null) ReadOnlyMenu(menu);
                 e.Handled = true;
                 Ui.ShowMenu(menu, this);
                 return;

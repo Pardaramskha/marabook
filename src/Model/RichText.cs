@@ -326,6 +326,12 @@ namespace Marabook.Model
         public string Text = "";
         public string Created = ""; // "yyyy-MM-dd HH:mm"
         public bool Resolved;
+        // LES RELECTURES (2.0.0, .plot v47) : qui l'a écrite (le nom du
+        // relecteur ; "" = l'auteur du projet), sa nature (ReviewKinds, "" =
+        // un commentaire ordinaire) et l'envoi dont elle revient ("" = née ici).
+        public string Author = "";
+        public string Kind = "";
+        public string Source = "";
     }
 
     public class TextDocument

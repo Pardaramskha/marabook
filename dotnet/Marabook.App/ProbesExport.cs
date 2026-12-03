@@ -72,7 +72,7 @@ namespace Marabook.App
                 var layout = new List<string>();
                 foreach (var entry in export.Items) layout.Add(entry is Separator ? "—" : ((entry as MenuItem) == null ? "?" : (string)((MenuItem)entry).Header));
                 var joined = string.Join(" | ", layout.ToArray());
-                Check(joined == "Gestionnaire d'export… | — | Export rapide DOCX | L'écrit sélectionné… | — | Export rapide PDF | Export rapide EPUB | — | Encyclopédie des fiches…",
+                Check(joined == "Gestionnaire d'export… | — | Export rapide DOCX | L'écrit sélectionné… | — | Export rapide PDF | Export rapide EPUB | — | Encyclopédie des fiches… | — | Envoyer en relecture (.beta)…",
                     "le sous-menu : le gestionnaire en tête, puis les catégories séparées d'un filet (" + joined + ")");
                 Check(!joined.Contains("Compiler"), "« Compiler les écrits » a disparu");
             }

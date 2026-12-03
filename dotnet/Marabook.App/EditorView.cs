@@ -843,8 +843,73 @@ namespace Marabook.App
                 Settings.AppSettings.Save();
                 ApplyAnnotationVisibility();
             };
-            panel.Children.Add(_annVisibleBtn);
+            // LES RELECTEURS (2.0.0, 02/12) : quand l'écrit porte des remarques rapatriées, ne montrer que
+            // les bulles d'un relecteur — ou que les siennes. La liste n'apparaît que s'il y en a.
+            _annAuthorCombo = new ComboBox
+            {
+                Tag = "annotation-author-filter",
+                MinWidth = 150,
+                MaxWidth = 190,
+                FontSize = 11,
+                IsVisible = false,
+                [ToolTip.TipProperty] = "Les bulles de tous, les vôtres seules, ou celles d'un relecteur"
+            };
+            _annAuthorCombo.SelectionChanged += delegate
+            {
+                if (_syncingAnnAuthors) return;
+                var index = _annAuthorCombo.SelectedIndex;
+                _annotationAuthor = index <= 0 ? null : index == 1 ? "" : (index - 2 < _annAuthors.Count ? _annAuthors[index - 2] : null);
+                RebuildAnnotationsPanel();
+            };
+            panel.Children.Add(Stacked(_annVisibleBtn, _annAuthorCombo));
             return panel;
+        }
+
+        private ComboBox _annAuthorCombo;
+        private bool _syncingAnnAuthors;
+        private readonly List<string> _annAuthors = new List<string>();
+        private string _annotationAuthor; // null = toutes ; "" = les miennes ; sinon celles de ce relecteur
+
+        internal ComboBox AnnotationAuthorFilterForProbe { get { return _annAuthorCombo; } }
+
+        /// <summary>Les relecteurs qui ont des remarques dans l'écrit ouvert ; la liste du ruban suit.</summary>
+        private void SyncAnnotationAuthors()
+        {
+            if (_annAuthorCombo == null) return;
+            var authors = new List<string>();
+            if (_item != null)
+                foreach (var annotation in _item.Document.Annotations)
+                    if (!string.IsNullOrEmpty(annotation.Author) && !authors.Contains(annotation.Author)) authors.Add(annotation.Author);
+            authors.Sort(StringComparer.CurrentCultureIgnoreCase);
+            var same = authors.Count == _annAuthors.Count;
+            for (var i = 0; same && i < authors.Count; i++) same = authors[i] == _annAuthors[i];
+            if (_annotationAuthor != null && _annotationAuthor.Length > 0 && !authors.Contains(_annotationAuthor)) { _annotationAuthor = null; same = false; }
+            _annAuthorCombo.IsVisible = authors.Count > 0;
+            if (same && _annAuthorCombo.ItemCount == authors.Count + 2) return;
+            _syncingAnnAuthors = true;
+            _annAuthors.Clear();
+            _annAuthors.AddRange(authors);
+            _annAuthorCombo.Items.Clear();
+            _annAuthorCombo.Items.Add("Toutes les annotations");
+            _annAuthorCombo.Items.Add("Les miennes");
+            foreach (var author in authors) _annAuthorCombo.Items.Add(author);
+            _annAuthorCombo.SelectedIndex = _annotationAuthor == null ? 0 : _annotationAuthor.Length == 0 ? 1 : authors.IndexOf(_annotationAuthor) + 2;
+            _syncingAnnAuthors = false;
+        }
+
+        private bool AnnotationShown(Annotation annotation)
+        {
+            if (_annotationAuthor == null) return true;
+            return (annotation.Author ?? "") == _annotationAuthor;
+        }
+
+        /// <summary>La couleur d'un relecteur dans la marge : toujours la même pour le même nom.</summary>
+        internal static Color ReaderColor(string name)
+        {
+            var palette = new[] { "#3F7FBF", "#B5553C", "#3E9B6E", "#8A5BB5", "#B98A1E", "#2F9AA0", "#C2567E", "#6C7A2E" };
+            var hash = 17;
+            foreach (var c in (name ?? "").ToLowerInvariant()) hash = unchecked(hash * 31 + c);
+            return Color.Parse(palette[(hash & 0x7FFFFFFF) % palette.Length]);
         }
 
         // ============================================================= correction (onglet)
@@ -1920,6 +1985,7 @@ namespace Marabook.App
         /// disparu au B.4 : l'édition vit dans les bulles).</summary>
         public void RebuildAnnotationsPanel()
         {
+            SyncAnnotationAuthors();
             // Les annotations s'éditent dans leurs bulles, à droite des pages.
             // Cette méthode — appelée par tous les chemins historiques —
             // reprogramme les bulles après le layout (la géométrie des pages
@@ -1989,6 +2055,7 @@ namespace Marabook.App
             {
                 var annotation = _item.Document.FindAnnotation(id);
                 if (annotation == null) continue;
+                if (!AnnotationShown(annotation)) continue; // le filtre par relecteur (02/12)
                 double y; // en colonne
                 if (!anchors.TryGetValue(id, out y) || y < 0) continue;
                 y = Math.Max(y, lastBottom + 6);
@@ -2042,6 +2109,22 @@ namespace Marabook.App
         {
             var active = annotation.Id == _activeBubbleId;
             var panel = new StackPanel();
+            // Une remarque de relecture (2.0.0, 02/12) : qui l'a écrite — chaque relecteur sa couleur —
+            // et sa nature ; le liseré de la bulle prend la couleur du relecteur.
+            var fromReader = !string.IsNullOrEmpty(annotation.Author);
+            if (fromReader || ReviewKinds.Known(annotation.Kind))
+            {
+                var who = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 2), Tag = "annotation-origin" };
+                if (fromReader)
+                {
+                    var readerBrush = new SolidColorBrush(ReaderColor(annotation.Author));
+                    gold = readerBrush;
+                    who.Children.Add(new TextBlock { Text = annotation.Author, Foreground = readerBrush, FontSize = 10, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 110 });
+                }
+                if (ReviewKinds.Known(annotation.Kind))
+                    who.Children.Add(new TextBlock { Text = (fromReader ? "  ·  " : "") + ReviewKinds.Label(annotation.Kind), Foreground = Chrome.SoftText, FontSize = 10 });
+                panel.Children.Add(who);
+            }
             var excerptText = AnnotatedTextLive(annotation.Id).Trim();
             if (excerptText.Length > 36) excerptText = excerptText.Substring(0, 36) + "…";
             var excerpt = new TextBlock

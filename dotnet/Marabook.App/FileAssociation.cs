@@ -21,6 +21,11 @@ namespace Marabook.App
         public const string ProgId = "Marabook.Project";
         public const string Description = "Projet Marabook";
         public const string MimeType = "application/x-marabook-project";
+        // Les fichiers de relecture (2.0.0, 02/12) : un double-clic ouvre le mode relecture.
+        public const string BetaExtension = ".beta";
+        public const string BetaProgId = "Marabook.Review";
+        public const string BetaDescription = "Relecture Marabook";
+        public const string BetaMimeType = "application/x-marabook-review";
 
         /// <summary>Inscrit Marabook si rien (ou plus rien) n'ouvre les .plot.
         /// Rend vrai si l'inscription vient d'être faite.</summary>
@@ -42,21 +47,22 @@ namespace Marabook.App
         {
             var exe = Path.Combine(AppContext.BaseDirectory, "Marabook.exe");
             if (!File.Exists(exe)) return false; // les exécutables de tests
-            if (!NeedsRegistration(exe)) return false;
-            Register(exe);
-            return true;
+            var done = false;
+            if (NeedsRegistration(exe, Extension)) { Register(exe); done = true; }
+            if (NeedsRegistration(exe, BetaExtension)) { RegisterType(exe, BetaExtension, BetaProgId, BetaDescription); done = true; }
+            return done;
         }
 
         /// <summary>Vrai s'il n'y a pas d'association, ou si l'exécutable
         /// qu'elle désigne n'existe plus.</summary>
         [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-        private static bool NeedsRegistration(string exe)
+        private static bool NeedsRegistration(string exe, string extension)
         {
             using (var classes = Registry.CurrentUser.OpenSubKey(@"Software\Classes"))
             {
                 if (classes == null) return true;
                 string progId;
-                using (var ext = classes.OpenSubKey(Extension))
+                using (var ext = classes.OpenSubKey(extension))
                     progId = ext == null ? null : ext.GetValue(null) as string;
                 if (string.IsNullOrEmpty(progId)) return true;
                 using (var command = classes.OpenSubKey(progId + @"\shell\open\command"))
@@ -89,15 +95,21 @@ namespace Marabook.App
         [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         public static void Register(string exe)
         {
+            RegisterType(exe, Extension, ProgId, Description);
+        }
+
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        private static void RegisterType(string exe, string extension, string progId, string description)
+        {
             var folder = Path.GetDirectoryName(exe) ?? "";
             var icon = Path.Combine(folder, Path.Combine("assets", "plot.ico"));
             using (var classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes"))
             {
-                using (var key = classes.CreateSubKey(Extension)) key.SetValue(null, ProgId);
-                using (var key = classes.CreateSubKey(ProgId)) key.SetValue(null, Description);
-                using (var key = classes.CreateSubKey(ProgId + @"\DefaultIcon"))
+                using (var key = classes.CreateSubKey(extension)) key.SetValue(null, progId);
+                using (var key = classes.CreateSubKey(progId)) key.SetValue(null, description);
+                using (var key = classes.CreateSubKey(progId + @"\DefaultIcon"))
                     key.SetValue(null, File.Exists(icon) ? icon + ",0" : exe + ",0");
-                using (var key = classes.CreateSubKey(ProgId + @"\shell\open\command"))
+                using (var key = classes.CreateSubKey(progId + @"\shell\open\command"))
                     key.SetValue(null, "\"" + exe + "\" \"%1\"");
             }
             RefreshShell();
@@ -132,7 +144,8 @@ namespace Marabook.App
                     var end = current.IndexOf('\n', line);
                     var command = (end < 0 ? current.Substring(line + 5) : current.Substring(line + 5, end - line - 5)).Trim();
                     var target = CommandTarget(command);
-                    if (target != null && (target == exe || File.Exists(target))) return false;
+                    // …et il connaît déjà les fichiers de relecture (2.0.0) : sinon on le réécrit.
+                    if (target != null && (target == exe || File.Exists(target)) && current.Contains(BetaMimeType)) return false;
                 }
             }
             Directory.CreateDirectory(Path.GetDirectoryName(desktop));
@@ -146,7 +159,7 @@ namespace Marabook.App
                 (File.Exists(icon) ? "Icon=" + icon + "\n" : "") +
                 "Terminal=false\n" +
                 "Categories=Office;WordProcessor;\n" +
-                "MimeType=" + MimeType + ";\n");
+                "MimeType=" + MimeType + ";" + BetaMimeType + ";\n");
             var mime = Path.Combine(share, "mime", "packages", "marabook.xml");
             Directory.CreateDirectory(Path.GetDirectoryName(mime));
             File.WriteAllText(mime,
@@ -156,10 +169,15 @@ namespace Marabook.App
                 "    <comment>" + Description + "</comment>\n" +
                 "    <glob pattern=\"*" + Extension + "\"/>\n" +
                 "  </mime-type>\n" +
+                "  <mime-type type=\"" + BetaMimeType + "\">\n" +
+                "    <comment>" + BetaDescription + "</comment>\n" +
+                "    <glob pattern=\"*" + BetaExtension + "\"/>\n" +
+                "  </mime-type>\n" +
                 "</mime-info>\n");
             Run("update-mime-database", Path.Combine(share, "mime"));
             Run("update-desktop-database", Path.Combine(share, "applications"));
             Run("xdg-mime", "default marabook.desktop " + MimeType);
+            Run("xdg-mime", "default marabook.desktop " + BetaMimeType);
             return true;
         }
 

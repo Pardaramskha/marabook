@@ -186,6 +186,19 @@ namespace Marabook.Model
         // l'ordre chronologique ; chacun est sa propre entrée du .plot.
         public List<Snapshot> Snapshots = new List<Snapshot>();
 
+        // LES RELECTURES (2.0.0, .plot v47) : les modèles de fiche de relecture
+        // du projet (Outils › Fiches de relecture), les envois en relecture
+        // (un par .beta exporté) et les retours rapatriés.
+        public List<ReviewSheet> ReviewSheets = new List<ReviewSheet>();
+        public List<ReviewSending> ReviewSendings = new List<ReviewSending>();
+        public List<ReviewReturn> ReviewReturns = new List<ReviewReturn>();
+
+        public ReviewSheet FindReviewSheet(string id)
+        {
+            foreach (var sheet in ReviewSheets) if (sheet.Id == id) return sheet;
+            return null;
+        }
+
         /// <summary>Toutes les natures proposées au sélecteur : les livrées,
         /// puis les personnalisées du projet.</summary>
         public IEnumerable<string> AllRelationKinds()
@@ -521,6 +534,7 @@ namespace Marabook.Model
         {
             var project = new Project();
             SheetDefaults.Seed(project.Templates, project.SheetCategories);
+            project.ReviewSheets.AddRange(ReviewSheet.Defaults()); // 2.0.0 : les deux fiches de relecture d'office
             project.Roots.Add(MakeCategory("Accueil", KeyHome)); // b41 : en premier
             project.Roots.Add(MakeCategory("Écrits", KeyWritings));
             project.Roots.Add(MakeCategory("Recherche", KeyResearch));

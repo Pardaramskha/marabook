@@ -111,7 +111,10 @@ namespace Marabook.Model
                 Id = annotation.Id,
                 Text = annotation.Text,
                 Created = annotation.Created,
-                Resolved = annotation.Resolved
+                Resolved = annotation.Resolved,
+                Author = annotation.Author,
+                Kind = annotation.Kind,
+                Source = annotation.Source
             };
         }
 

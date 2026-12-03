@@ -268,9 +268,46 @@ if ($ridMac) {
         <string>io.pardaramskha.marabook.plot</string>
       </array>
     </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Relecture Marabook</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>beta</string>
+      </array>
+      <key>CFBundleTypeIconFile</key>
+      <string>plot.icns</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.pardaramskha.marabook.beta</string>
+      </array>
+    </dict>
   </array>
   <key>UTExportedTypeDeclarations</key>
   <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.pardaramskha.marabook.beta</string>
+      <key>UTTypeDescription</key>
+      <string>Relecture Marabook</string>
+      <key>UTTypeIconFile</key>
+      <string>plot.icns</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>beta</string>
+        </array>
+      </dict>
+    </dict>
     <dict>
       <key>UTTypeIdentifier</key>
       <string>com.pardaramskha.marabook.plot</string>
