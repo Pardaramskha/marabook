@@ -445,6 +445,90 @@ namespace Marabook.App
             return window;
         }
 
+        // ============================================================ la relecture SEULE (macOS, 03/12)
+
+        // Sous Windows et Linux, un .beta double-cliqué arrive sur la ligne de commande : App n'ouvre
+        // alors QUE le mode relecture. Sous macOS, le Finder lance Marabook SANS argument, puis lui
+        // remet le fichier par un événement — la coquille et son accueil sont déjà là. Tant qu'aucun
+        // projet n'est ouvert (l'accueil, ou la coquille pas encore chargée), le résultat doit être le
+        // même : la coquille se cache, l'accueil se retire, la relecture reste seule, et la fermer
+        // quitte Marabook. Un projet ouvert : la relecture s'ouvre à côté de lui, comme avant.
+        private bool _reviewOnly;          // la coquille est cachée derrière une relecture seule
+        private string _pendingReviewAlone; // un .beta reçu avant le chargement de la coquille
+        internal bool ReviewOnlyForProbe { get { return _reviewOnly; } }
+        /// <summary>Sonde : ce qui remplace « quitter » quand la dernière relecture seule se ferme.</summary>
+        internal Action ReviewOnlyQuitForProbe;
+
+        /// <summary>Un .beta que le SYSTÈME demande d'ouvrir : seul si aucun projet n'est ouvert, à côté sinon.</summary>
+        internal void OpenReviewFromSystem(string path)
+        {
+            if (_reviewOnly) { OpenReviewAlone(path); return; }
+            var launchedWithProject = _launch != null && _launch.PlotPath != null;
+            if (!IsLoaded)
+            {
+                if (_path == null && PendingOpen == null && !launchedWithProject) _pendingReviewAlone = path; // Loaded s'en charge, sans accueil
+                else Loaded += delegate { OpenReviewPath(path); };
+                return;
+            }
+            if (_path == null && _welcome != null) OpenReviewAlone(path);
+            else OpenReviewPath(path);
+        }
+
+        /// <summary>Le .beta reçu avant le chargement (Loaded) : vrai s'il y en avait un — l'accueil ne se montre pas.</summary>
+        private bool OpenPendingReviewAlone()
+        {
+            if (_pendingReviewAlone == null) return false;
+            var path = _pendingReviewAlone;
+            _pendingReviewAlone = null;
+            if (_path != null) { OpenReviewPath(path); return false; }
+            if (OpenReviewAlone(path) == null) return false; // illisible : l'accueil, et le message par-dessus
+            return true;
+        }
+
+        /// <summary>Le mode relecture SEUL : la coquille cachée, l'accueil retiré. Illisible : on le dit, rien ne change.</summary>
+        internal ReviewWindow OpenReviewAlone(string path)
+        {
+            foreach (var open in _reviewWindows)
+                if (!open.AuthorMode && string.Equals(open.PathForShell, path, StringComparison.OrdinalIgnoreCase)) { open.Activate(); return open; }
+            ReviewWindow window;
+            try { window = ReviewWindow.OpenReader(path); }
+            catch (Exception error)
+            {
+                var message = "Cette relecture ne s'ouvre pas :\n" + error.Message;
+                if (IsVisible) Ui.Post(Avalonia.Threading.DispatcherPriority.Background, new Action(delegate { MessageDialog.Show(this, message, AppName, MessageButtons.OK, MessageIcon.Error); }));
+                return null;
+            }
+            _reviewOnly = true;
+            if (ReviewOnlyQuitForProbe == null) Hide(); // la sonde garde sa coquille : la cacher puis la remontrer sans écran dérègle les sondes suivantes
+            if (_welcome != null) _welcome.Release();
+            TrackReviewWindow(window);
+            window.ShowInTaskbar = true;
+            window.Closed += delegate
+            {
+                if (!_reviewOnly) return;
+                foreach (var other in _reviewWindows) if (!other.AuthorMode) return; // une autre relecture seule reste ouverte
+                var quit = ReviewOnlyQuitForProbe;
+                if (quit != null) { quit(); return; }
+                // La coquille est CACHÉE : sous macOS, la fermer ne suffit pas à finir le processus (il
+                // restait dans le Dock, sans fenêtre). On la ferme — réglages écrits — puis on quitte l'application.
+                QuitNow();
+                Ui.Post(Avalonia.Threading.DispatcherPriority.Background, new Action(App.Exit));
+            };
+            window.Show();
+            window.Activate();
+            return window;
+        }
+
+        /// <summary>Un projet arrive pendant une relecture seule (un .plot double-cliqué) : la coquille revient.</summary>
+        private void LeaveReviewOnly()
+        {
+            if (!_reviewOnly) return;
+            _reviewOnly = false;
+            if (!IsVisible) Show();
+            Activate(); // la relecture avait pris le devant
+        }
+        internal void LeaveReviewOnlyForProbe() { LeaveReviewOnly(); }
+
         // ============================================================ les fiches : .loupe, PDF
 
         private async void ExportReviewSheet(ReviewSheet sheet)

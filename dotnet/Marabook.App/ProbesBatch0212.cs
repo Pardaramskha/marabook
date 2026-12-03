@@ -21,6 +21,11 @@ namespace Marabook.App
     /// MARABOOK_PROBE_ONLY=lot0212 la joue seule.</summary>
     public static partial class Probes
     {
+        /// <summary>Le « Ctrl » des réglages tel que le clavier de ce système l'envoie (03/12) : ⌘ sur
+        /// macOS, où un raccourci « Ctrl+Alt+M » se frappe ⌥⌘M — une frappe brute en Contrôle n'y
+        /// déclenche rien, et l'infobulle écrit le geste à la manière du système (Ui.Keys).</summary>
+        private static readonly RawInputModifiers ProbeCommand = AppPlatform.IsMac ? RawInputModifiers.Meta : RawInputModifiers.Control;
+
         private static void ProbeKeyPress(TopLevel top, Key key, RawInputModifiers modifiers)
         {
             Avalonia.Headless.HeadlessWindowExtensions.KeyPress(top, key, modifiers);
@@ -128,13 +133,13 @@ namespace Marabook.App
                 composed.SelectRange(8, 0, 10);
                 for (var i = 0; i < 3; i++) await Settle();
                 before = longText.Document.Annotations.Count;
-                ProbeKeyPress(top, Key.M, RawInputModifiers.Control | RawInputModifiers.Alt);
+                ProbeKeyPress(top, Key.M, ProbeCommand | RawInputModifiers.Alt);
                 for (var i = 0; i < 4; i++) await Settle();
                 Check(longText.Document.Annotations.Count == before + 1, "un raccourci posé dans les Préférences (Ctrl+Alt+M) annote la sélection, frappe réelle");
                 composed.FocusSurface();
                 composed.SelectRange(8, 0, 10);
                 await Settle();
-                Check(((ToolTip.GetTip(floating) as string) ?? "").Contains("Ctrl+Alt+M"), "l'infobulle du bouton flottant porte alors le raccourci (" + (ToolTip.GetTip(floating) as string) + ")");
+                Check(((ToolTip.GetTip(floating) as string) ?? "").Contains(Ui.Keys("Ctrl+Alt+M")), "l'infobulle du bouton flottant porte alors le raccourci (" + (ToolTip.GetTip(floating) as string) + ")");
 
                 // ================================================== changer un raccourci prend vraiment
                 // — Annuler : l'éditeur gardait Ctrl+Z en dur.
@@ -145,7 +150,7 @@ namespace Marabook.App
                 composed.TypeText("ZZ");
                 await Settle();
                 Check(PivotEdit.FlatText(longText.Document.Paragraphs[12]).StartsWith("ZZ"), "une frappe dans l'écrit");
-                ProbeKeyPress(top, Key.Z, RawInputModifiers.Control);
+                ProbeKeyPress(top, Key.Z, ProbeCommand);
                 for (var i = 0; i < 3; i++) await Settle();
                 Check(PivotEdit.FlatText(longText.Document.Paragraphs[12]) == original, "Ctrl+Z, raccourci d'origine, l'annule");
                 AppSettings.Shortcuts["undo"] = "Ctrl+Alt+U";
@@ -154,10 +159,10 @@ namespace Marabook.App
                 composed.PlaceCaret(12, 0, false);
                 composed.TypeText("YY");
                 await Settle();
-                ProbeKeyPress(top, Key.Z, RawInputModifiers.Control);
+                ProbeKeyPress(top, Key.Z, ProbeCommand);
                 for (var i = 0; i < 3; i++) await Settle();
                 Check(PivotEdit.FlatText(longText.Document.Paragraphs[12]).StartsWith("YY"), "« Annuler » passé sur Ctrl+Alt+U : Ctrl+Z n'annule plus dans l'éditeur");
-                ProbeKeyPress(top, Key.U, RawInputModifiers.Control | RawInputModifiers.Alt);
+                ProbeKeyPress(top, Key.U, ProbeCommand | RawInputModifiers.Alt);
                 for (var i = 0; i < 3; i++) await Settle();
                 Check(PivotEdit.FlatText(longText.Document.Paragraphs[12]) == original, "…et Ctrl+Alt+U annule");
                 AppSettings.Shortcuts.Remove("undo");
@@ -168,13 +173,13 @@ namespace Marabook.App
                 composed.FocusSurface();
                 await Settle();
                 var binderWas = AppSettings.BinderVisible;
-                ProbeKeyPress(top, Key.D1, RawInputModifiers.Control);
+                ProbeKeyPress(top, Key.D1, ProbeCommand);
                 for (var i = 0; i < 2; i++) await Settle();
                 Check(AppSettings.BinderVisible == binderWas, "« Afficher la Pile » passé sur Ctrl+Alt+B : l'ancien Ctrl+1 ne fait plus rien");
-                ProbeKeyPress(top, Key.B, RawInputModifiers.Control | RawInputModifiers.Alt);
+                ProbeKeyPress(top, Key.B, ProbeCommand | RawInputModifiers.Alt);
                 for (var i = 0; i < 2; i++) await Settle();
                 Check(AppSettings.BinderVisible != binderWas, "…le nouveau bascule la Pile");
-                ProbeKeyPress(top, Key.B, RawInputModifiers.Control | RawInputModifiers.Alt);
+                ProbeKeyPress(top, Key.B, ProbeCommand | RawInputModifiers.Alt);
                 for (var i = 0; i < 2; i++) await Settle();
                 AppSettings.Shortcuts.Remove("toggle-binder");
 
@@ -187,7 +192,7 @@ namespace Marabook.App
                 if (tree != null) tree.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete, Source = tree });
                 for (var i = 0; i < 3; i++) await Settle();
                 Check(doomed.Parent == folder, "« Supprimer » passé sur Ctrl+Alt+D : Suppr ne jette plus l'écrit choisi dans la Pile");
-                if (tree != null) tree.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.D, KeyModifiers = Avalonia.Input.KeyModifiers.Control | Avalonia.Input.KeyModifiers.Alt, Source = tree });
+                if (tree != null) tree.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.D, KeyModifiers = Ui.Command | Avalonia.Input.KeyModifiers.Alt, Source = tree });
                 for (var i = 0; i < 4; i++) await Settle();
                 Check(doomed.Parent != folder && doomed.RootCategory().CategoryKey == Project.KeyTrash, "…et Ctrl+Alt+D l'envoie à la corbeille");
                 if (doomed.Parent != null && doomed.Parent != folder) { doomed.Parent.Children.Remove(doomed); doomed.Parent = null; }

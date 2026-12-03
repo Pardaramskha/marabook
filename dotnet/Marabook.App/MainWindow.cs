@@ -270,7 +270,8 @@ namespace Marabook.App
                     if (_path != null && _welcome == null) HideVeil(); // le voile posé d'avance (1.1.0) n'a plus lieu d'être
                 }
                 // Lancée sans .plot (ni argument, ni fichier ouvert) : l'accueil, et rien d'autre.
-                if (_path == null && !(_launch.Demo || _launch.Probe)) ShowWelcome();
+                // …sauf si le système a remis un .beta d'entrée (macOS, 03/12) : la relecture seule.
+                if (_path == null && !(_launch.Demo || _launch.Probe) && !OpenPendingReviewAlone()) ShowWelcome();
                 if (AppSettings.LoadNotice.Length > 0)
                 {
                     var notice = AppSettings.LoadNotice;
@@ -2470,12 +2471,12 @@ namespace Marabook.App
             // Un fichier de relecture (02/12) : le mode relecture, dans sa fenêtre, à côté du projet ouvert.
             if (string.Equals(System.IO.Path.GetExtension(path), BetaFile.Extension, StringComparison.OrdinalIgnoreCase))
             {
-                if (IsLoaded) OpenReviewPath(path);
-                else Loaded += delegate { OpenReviewPath(path); };
+                OpenReviewFromSystem(path); // seule si aucun projet n'est ouvert (macOS, 03/12), à côté sinon
                 return;
             }
             if (!string.Equals(System.IO.Path.GetExtension(path), PlotFile.Extension, StringComparison.OrdinalIgnoreCase)) return;
             if (!IsLoaded) { PendingOpen = path; return; }
+            LeaveReviewOnly(); // la coquille cachée derrière une relecture seule revient pour le projet
             if (!await ConfirmDiscard()) return;
             OpenFile(path);
         }

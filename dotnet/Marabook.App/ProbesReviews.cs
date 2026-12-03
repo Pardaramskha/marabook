@@ -410,6 +410,33 @@ namespace Marabook.App
                 MainWindow.ReviewSavePathForProbe = null;
                 MainWindow.ReviewFolderForProbe = null;
                 MainWindow.ReviewOpenPathsForProbe = null;
+                // LA RELECTURE SEULE (macOS, 03/12) : un .beta remis par le système sans projet ouvert.
+                try
+                {
+                    var alonePath = Path.Combine(dir, "seule.beta");
+                    if (File.Exists(Path.Combine(dir, "rendu.beta")))
+                    {
+                        File.Copy(Path.Combine(dir, "rendu.beta"), alonePath, true);
+                        var quits = 0;
+                        shell.ReviewOnlyQuitForProbe = delegate { quits++; };
+                        var alone = shell.OpenReviewAlone(alonePath);
+                        for (var i = 0; i < 4; i++) await Settle();
+                        Check(alone != null && alone.IsVisible && shell.ReviewOnlyForProbe, "un .beta remis par le système sans projet ouvert : la relecture seule (coquille cachée hors sonde)");
+                        Check(ReferenceEquals(shell.OpenReviewAlone(alonePath), alone), "…le même fichier redemandé ramène sa fenêtre, sans doublon");
+                        if (alone != null) alone.Close();
+                        for (var i = 0; i < 3; i++) await Settle();
+                        Check(quits == 1, "…et la fermer quitte Marabook (" + quits + ")");
+                        shell.LeaveReviewOnlyForProbe();
+                        for (var i = 0; i < 4; i++) await Settle();
+                        Check(shell.IsVisible && !shell.ReviewOnlyForProbe, "un projet qui arrive entre-temps rend la main à la coquille");
+                    }
+                }
+                finally
+                {
+                    shell.ReviewOnlyQuitForProbe = null;
+                    shell.LeaveReviewOnlyForProbe();
+                }
+
                 MainWindow.ReviewChoiceForProbe = null;
                 SendReviewDialog.AnswerForProbe = null;
                 ReviewWindow.ChoiceForProbe = null;
