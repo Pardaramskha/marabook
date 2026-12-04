@@ -62,6 +62,29 @@ namespace Marabook.App
                 await Settle();
                 Check(!shell.OwnedWindows.OfType<LaunchSplash>().Any(), "refermée, il n'en reste rien");
                 splash = null;
+
+                // Sous un skin (04/12, Rémi sous « Gardien du Feu » : des coins noirs) : un skin pose son fond sur
+                // toute fenêtre qui s'ouvre — pas sur celle-ci, qui doit rester transparente.
+                var skinBefore = Marabook.Settings.AppSettings.Skin;
+                try
+                {
+                    Marabook.Settings.AppSettings.Skin = Skins.MuseumFire;
+                    shell.ApplyAppearanceForProbe();
+                    await Settle();
+                    splash = LaunchSplash.Preview(shell);
+                    for (var i = 0; i < 3; i++) await Settle();
+                    var under = splash.Background as Avalonia.Media.ISolidColorBrush;
+                    Check(!Skin.Plain && under != null && under.Color.A == 0, "sous « Gardien du Feu » aussi, la fenêtre reste transparente (le skin n'y pose pas son fond)");
+                    Shot(splash, "lanceur-feu.png");
+                    splash.Close();
+                    splash = null;
+                }
+                finally
+                {
+                    Marabook.Settings.AppSettings.Skin = skinBefore;
+                    shell.ApplyAppearanceForProbe();
+                    await Settle();
+                }
             }
             catch (Exception error)
             {

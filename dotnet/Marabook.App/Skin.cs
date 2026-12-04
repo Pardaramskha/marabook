@@ -648,7 +648,7 @@ namespace Marabook.App
         /// La fenêtre principale tient le sien d'une ressource ; l'accueil a son papier.</summary>
         private static void DressWindow(Window window)
         {
-            if (window is MainWindow || window is WelcomeWindow) return;
+            if (window is MainWindow || window is WelcomeWindow || window is LaunchSplash) return; // la fenêtre de lancement reste transparente, sous tous les skins (04/12)
             var stored = window.GetValue(OriginalWindowBackgroundProperty);
             var backdrop = Plain ? null : Backdrop();
             if (backdrop == null)
