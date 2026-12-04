@@ -193,6 +193,13 @@ namespace Marabook.Model
         public List<ReviewSending> ReviewSendings = new List<ReviewSending>();
         public List<ReviewReturn> ReviewReturns = new List<ReviewReturn>();
 
+        // L'INCORPORATION DES POLICES (2.0.0, .plot v48, 04/12) : la bascule de
+        // Préférences › Projet, les faces incorporées et leurs fichiers (nom
+        // d'entrée → octets). Voir ProjectFonts.
+        public bool EmbedFonts;
+        public List<ProjectFontFace> FontFaces = new List<ProjectFontFace>();
+        public Dictionary<string, byte[]> FontFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+
         public ReviewSheet FindReviewSheet(string id)
         {
             foreach (var sheet in ReviewSheets) if (sheet.Id == id) return sheet;

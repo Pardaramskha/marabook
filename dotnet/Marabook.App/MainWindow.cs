@@ -2359,6 +2359,9 @@ namespace Marabook.App
             // ouverture (revue 22/09). Tirer ne salit pas : relire n'est pas
             // modifier, et tirer à nouveau est sans effet.
             GlobalStyles.Sync(project);
+            // Les polices incorporées du projet (04/12) : le moteur les sert dès la première composition,
+            // avant celles du poste. Un projet qui n'en emporte pas remet le moteur sur le poste seul.
+            ProjectFontStore.Use(project);
             _project = project;
             _path = path;
             RelationKinds.Active = project.RelationSchema; // les natures de relation du projet (1.1.0)
@@ -3168,6 +3171,11 @@ namespace Marabook.App
                 {
                     CommitActive();
                     if (_editor.IsVisible) _editor.RememberView(); // l'écrit ouvert s'enregistre avec sa place (02/12)
+                    // Les polices incorporées suivent ce que le projet emploie (04/12) : une famille
+                    // nouvelle est lue sur ce poste, une famille qui ne sert plus quitte le fichier.
+                    if (_project.EmbedFonts)
+                        try { if (ProjectFontStore.Sync(_project).Changed) RefreshFontAlert(); }
+                        catch (Exception) { } // l'enregistrement passe avant : au pire, les polices d'avant restent
                     // La sérialisation lit le modèle : sur le fil de l'interface.
                     plan = PlotFile.Prepare(_project);
                 });
@@ -7558,7 +7566,13 @@ namespace Marabook.App
         {
             if (_project == null || _fontAlert == null) { if (_fontAlert != null) _fontAlert.IsVisible = false; return; }
             List<string> missing;
-            try { missing = FontAudit.Missing(_project, FontCatalog.Names()); }
+            // Une police incorporée au projet ne manque pas, même absente du poste (04/12).
+            try
+            {
+                var present = FontCatalog.Names();
+                if (_project.EmbedFonts) foreach (var face in _project.FontFaces) present.Add(face.Family);
+                missing = FontAudit.Missing(_project, present);
+            }
             catch (Exception) { missing = new List<string>(); }
             _missingFonts = missing;
             if (missing.Count == 0) { _fontAlert.IsVisible = false; return; }
@@ -7592,6 +7606,24 @@ namespace Marabook.App
             var applied = await FontSubstitutionDialog.Show(this, new List<string>(_missingFonts), _project);
             if (!applied) return;
             ApplyFontSubstitutions();
+        }
+
+        /// <summary>La bascule « Incorporer les polices du projet » (Préférences › Projet, 04/12) : posée,
+        /// les polices employées sont lues sur ce poste et rangées dans le projet ; coupée, elles en
+        /// sortent. Le projet est marqué modifié, tout se recompose avec les faces qui servent désormais.</summary>
+        public ProjectFontStore.SyncReport SetEmbedFonts(bool on)
+        {
+            if (_project == null) return new ProjectFontStore.SyncReport();
+            ProjectFontStore.SyncReport report = null;
+            _busy.Run(delegate
+            {
+                _project.EmbedFonts = on;
+                report = ProjectFontStore.Sync(_project);
+            });
+            MarkDirty();
+            ApplyFontSubstitutions();
+            RefreshFontAlert();
+            return report ?? new ProjectFontStore.SyncReport();
         }
 
         /// <summary>Après un changement des remplacements (dialogue ou sonde).</summary>

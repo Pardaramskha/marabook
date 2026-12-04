@@ -60,6 +60,8 @@ namespace Marabook.App
         {
             public IGlyphTypeface Glyphs;
             public Typeface Typeface;
+            /// <summary>Le fichier d'une police INCORPORÉE au projet (04/12) — null pour une police du poste.</summary>
+            public byte[] Bytes;
         }
 
         private static readonly Dictionary<string, FaceInfo> _faces = new Dictionary<string, FaceInfo>();
@@ -91,8 +93,13 @@ namespace Marabook.App
             // cède la place à sa remplaçante avant toute résolution — le
             // document garde son nom, l'écran, le PDF et l'impression
             // reçoivent la police installée.
-            family = AppSettings.SubstituteFont(family);
-            var key = family + "|" + weight + "|" + italic;
+            //
+            // UNE POLICE INCORPORÉE AU PROJET PASSE AVANT TOUT (04/12) : si le projet ouvert emporte
+            // cette famille, c'est SON fichier qui sert — pas la police du poste du même nom (une
+            // autre version, d'autres chasses, une autre mise en page), ni une remplaçante.
+            var served = ProjectFontStore.Serve(family, weight, italic);
+            if (served == null) family = AppSettings.SubstituteFont(family);
+            var key = (served == null ? "" : "projet:" + served.Face.File + "|") + family + "|" + weight + "|" + italic;
             FaceInfo face;
             lock (_faces)
             {
@@ -102,6 +109,12 @@ namespace Marabook.App
                 italic ? FontStyle.Italic : FontStyle.Normal, (FontWeight)Math.Max(1, Math.Min(999, weight)));
             IGlyphTypeface glyphs = null;
             var emulateBold = false;
+            if (served != null)
+            {
+                glyphs = served.Glyphs;
+                emulateBold = served.EmulateBold;
+            }
+            else
             try
             {
                 // POLICE VARIABLE = JAMAIS DE GRAS DEMANDÉ À SKIA (29/09). Sur
@@ -135,7 +148,7 @@ namespace Marabook.App
                 ActualItalic = italic,
                 HasGlyphs = glyphs != null,
                 Baseline = 0.8,
-                Native = new Handle { Glyphs = glyphs, Typeface = typeface }
+                Native = new Handle { Glyphs = glyphs, Typeface = typeface, Bytes = served == null ? null : served.Bytes }
             };
             if (glyphs != null)
             {
@@ -155,7 +168,8 @@ namespace Marabook.App
                 face.SimulatedBold = emulateBold || (glyphs.FontSimulations & FontSimulations.Bold) != 0;
                 face.SimulatedItalic = (glyphs.FontSimulations & FontSimulations.Oblique) != 0;
                 if (emulateBold) face.ActualWeight = weight; // la graisse voulue, épaissie par nous
-                face.File = glyphs.FamilyName + "|" + (int)glyphs.Weight + "|" + glyphs.Style + "|" + glyphs.Stretch;
+                face.File = served != null ? "projet:" + served.Face.File
+                    : glyphs.FamilyName + "|" + (int)glyphs.Weight + "|" + glyphs.Style + "|" + glyphs.Stretch;
                 face.Key = face.File + "|" + (int)glyphs.FontSimulations + (emulateBold ? "|gras" : "");
             }
             else face.Key = key;
@@ -287,6 +301,13 @@ namespace Marabook.App
             fallbackName = null;
             var glyphs = GlyphsOf(face);
             if (glyphs == null) return null;
+            // Une police incorporée au projet : son fichier est déjà là (04/12).
+            var handle = HandleOf(face);
+            if (handle != null && handle.Bytes != null)
+            {
+                try { fallbackName = glyphs.FamilyName; } catch { }
+                return handle.Bytes;
+            }
             try
             {
                 fallbackName = glyphs.FamilyName;
@@ -305,7 +326,7 @@ namespace Marabook.App
             catch { return null; }
         }
 
-        private static Stream FontStreamOf(IGlyphTypeface glyphs)
+        internal static Stream FontStreamOf(IGlyphTypeface glyphs)
         {
             try
             {

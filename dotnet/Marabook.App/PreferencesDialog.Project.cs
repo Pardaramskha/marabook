@@ -32,6 +32,53 @@ namespace Marabook.App
             }
         }
 
+        /// <summary>L'INCORPORATION DES POLICES (04/12/2026, Rémi) : la bascule (coupée d'office) et, à côté,
+        /// le bouton « Aa » qui ouvre la liste des polices du projet et de leur poids. La bascule agit
+        /// tout de suite : les polices employées sont lues sur ce poste et rangées dans le projet, qui
+        /// compose dès lors avec elles — ici et sur tout autre poste.</summary>
+        private void BuildEmbedFontsRow(StackPanel panel, MainWindow shell)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            var embed = new CheckBox
+            {
+                Content = "Incorporer les polices du projet",
+                IsChecked = _project != null && _project.EmbedFonts,
+                IsEnabled = _project != null && shell != null,
+                VerticalAlignment = VerticalAlignment.Center,
+                Tag = "project-embed-fonts"
+            };
+            ToolTip.SetTip(embed, "Le fichier du projet emporte les polices qu'il emploie : il se compose à l'identique sur un autre poste,\nmême si la police y manque ou s'y trouve dans une autre version. Rien n'est installé sur le poste.");
+            row.Children.Add(embed);
+            var list = Buttons.Text("Aa", "Polices du projet : la liste de celles qu'il emploie, et ce qu'elles pèsent", Buttons.Bar, Buttons.Look.Outline);
+            list.Tag = "project-fonts-list";
+            list.Margin = new Thickness(12, 0, 0, 0);
+            list.IsEnabled = _project != null;
+            list.Click += delegate { ProjectFontsDialog.Show(this, _project); };
+            row.Children.Add(list);
+            panel.Children.Add(row);
+            var status = Note("", 4, 10);
+            status.Tag = "project-embed-fonts-status";
+            Action<ProjectFontStore.SyncReport> say = delegate(ProjectFontStore.SyncReport report)
+            {
+                if (_project == null || !_project.EmbedFonts) { status.Text = "Coupée : le projet se compose avec les polices de chaque poste."; return; }
+                var families = new List<string>();
+                foreach (var face in _project.FontFaces)
+                    if (!families.Exists(delegate(string known) { return string.Equals(known, face.Family, StringComparison.OrdinalIgnoreCase); })) families.Add(face.Family);
+                var text = families.Count == 0 ? "Aucune police incorporée pour l'instant."
+                    : TimeSystem.Count(families.Count, "police incorporée", "polices incorporées") + " (" + Maps.SizeLabel(ProjectFonts.TotalBytes(_project)) + ") : elles partent avec le projet au prochain enregistrement.";
+                if (report != null && report.Absent.Count > 0)
+                    text += " " + (report.Absent.Count > 1 ? "Absentes de ce poste, donc non incorporées : " : "Absente de ce poste, donc non incorporée : ") + string.Join(", ", report.Absent.ToArray()) + ".";
+                status.Text = text;
+            };
+            say(null);
+            embed.IsCheckedChanged += delegate
+            {
+                if (shell == null || _project == null) return;
+                say(shell.SetEmbedFonts(embed.IsChecked == true));
+            };
+            panel.Children.Add(status);
+        }
+
         private Control BuildProjectTab(Window owner)
         {
             var shell = owner as MainWindow;
@@ -74,6 +121,7 @@ namespace Marabook.App
             analyzer.Click += delegate { PlotAnalyzerDialog.Show(this, path, _project, shell != null && shell.DirtyForProbe); };
             actions.Children.Add(analyzer);
             panel.Children.Add(actions);
+            BuildEmbedFontsRow(panel, shell);
 
             BuildBackupsSection(panel); // dans cet onglet depuis le 22/11 (elles étaient dans « Général »)
 

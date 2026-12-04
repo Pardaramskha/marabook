@@ -176,8 +176,9 @@ namespace Marabook.Tests
                 var arguments = type.GetGenericArguments();
                 if (definition == typeof(List<>))
                     return IsModelType(arguments[0]);
+                // Un dictionnaire de blobs (Project.FontFiles, v48) : semé à la main comme un byte[].
                 if (definition == typeof(Dictionary<,>))
-                    return IsModelType(arguments[1]);
+                    return IsModelType(arguments[1]) || arguments[1] == typeof(byte[]);
             }
             return false;
         }

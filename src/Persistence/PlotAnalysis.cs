@@ -155,6 +155,7 @@ namespace Marabook.Persistence
                     }
                     else if (name.StartsWith("maps/", StringComparison.Ordinal)) report.Find(MindMaps).Add("Cartes mentales", size);
                     else if (name.StartsWith("snapshots/", StringComparison.Ordinal)) report.Find(Snapshots).Add("Instantanés", size);
+                    else if (name.StartsWith(PlotFile.FontsFolder, StringComparison.Ordinal)) report.Find(Settings).Add("Polices incorporées", size);
                     else if (name == "styles.json") report.Find(Settings).Add("Styles", size);
                     else if (name == "sheets/templates.json") report.Find(Settings).Add("Modèles de fiche", size);
                     else report.Find(Settings).Add("Autres entrées", size);

@@ -262,7 +262,16 @@ namespace Marabook.Persistence
         //      place dans le texte envoyé) }, absente tant que rien n'existe ;
         //      l'origine d'instantané "review:send" (le texte tel qu'il est
         //      parti, jamais évincé). Un vieux Marabook ouvre en lecture seule.
-        private const int FormatVersion = 47;
+        // v48: 2.0.0 (04/12) — L'INCORPORATION DES POLICES : au manifeste,
+        //      "embedFonts" (vrai : le projet emporte ses polices ; omis =
+        //      faux) et "fonts" = la liste des faces incorporées { family,
+        //      weight (omis = 400), italic, variable, file } ; les entrées
+        //      "fonts/<file>" = les fichiers de police tels quels (TrueType
+        //      ou OpenType ; leur nom est le début de leur empreinte). À
+        //      l'ouverture, Marabook compose avec ces fichiers avant toute
+        //      police du poste. Un vieux Marabook ouvre en lecture seule
+        //      (réécrit, le projet perdrait ses polices).
+        private const int FormatVersion = 48;
 
         private static List<object> SceneNodes(List<SceneMeta> scenes)
         {
@@ -439,6 +448,15 @@ namespace Marabook.Persistence
             plan.Entries.Add(Text("sheets/templates.json", Json.Write(BuildTemplates(project))));
             if (ReviewJson.HasReviews(project)) // v47 — les relectures
                 plan.Entries.Add(Text(ReviewsEntry, Json.Write(ReviewJson.BuildProject(project))));
+            // v48 — les polices incorporées : jamais dans le secours (comme les images).
+            if (project.EmbedFonts && !textsOnly)
+                foreach (var kv in project.FontFiles)
+                {
+                    var referenced = false;
+                    foreach (var face in project.FontFaces) if (face.File == kv.Key) { referenced = true; break; }
+                    if (!referenced || kv.Value == null || !IsFontEntryName(kv.Key)) continue;
+                    plan.Entries.Add(new SavePlan.Entry { Name = FontsFolder + kv.Key, Bytes = kv.Value, Level = CompressionLevel.Optimal });
+                }
             foreach (var kv in project.Images)
             {
                 if (kv.Value.Bytes == null || textsOnly || !usedImages.Contains(kv.Key)) continue;
@@ -506,6 +524,16 @@ namespace Marabook.Persistence
         }
 
         private const string ReviewsEntry = "reviews/reviews.json";
+        public const string FontsFolder = "fonts/"; // v48
+
+        /// <summary>Un nom d'entrée de police sûr : un simple nom de fichier, sans chemin.</summary>
+        private static bool IsFontEntryName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 80) return false;
+            foreach (var c in name)
+                if (!(char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_')) return false;
+            return name[0] != '.';
+        }
 
         /// <summary>La mise en page sous sa forme .plot (le .beta l'emporte).</summary>
         public static string SerializePageSetup(PageSetup page)
@@ -910,6 +938,23 @@ namespace Marabook.Persistence
                 manifest["hyphenExceptions"] = new List<object>(project.HyphenExceptions.ToArray());
             if (project.ProofIgnored.Count > 0)
                 manifest["proofIgnored"] = new List<object>(project.ProofIgnored.ToArray());
+            if (project.EmbedFonts) // v48
+            {
+                manifest["embedFonts"] = true;
+                var fonts = new List<object>();
+                foreach (var face in project.FontFaces)
+                {
+                    if (!project.FontFiles.ContainsKey(face.File) || !IsFontEntryName(face.File)) continue;
+                    var node = new Dictionary<string, object>();
+                    node["family"] = face.Family;
+                    if (face.Weight != 400) node["weight"] = face.Weight;
+                    if (face.Italic) node["italic"] = true;
+                    if (face.Variable) node["variable"] = true;
+                    node["file"] = face.File;
+                    fonts.Add(node);
+                }
+                if (fonts.Count > 0) manifest["fonts"] = fonts;
+            }
             if (project.Lexicon.Count > 0)
                 manifest["lexicon"] = LexiconEntry.ToJsonList(project.Lexicon);
             if (project.TimeSystems.Count > 0) manifest["timeSystems"] = TimelineJson.BuildSystems(project.TimeSystems); // v46
@@ -1597,6 +1642,33 @@ namespace Marabook.Persistence
                 if (proofIgnored != null)
                     foreach (var entry in proofIgnored)
                         if (entry is string) project.ProofIgnored.Add((string)entry);
+                // v48 — les polices incorporées : une face dont le fichier manque ou ne se lit pas est oubliée.
+                project.EmbedFonts = Json.Field(manifest, "embedFonts") is bool && (bool)Json.Field(manifest, "embedFonts");
+                var fontList = Json.AsList(Json.Field(manifest, "fonts"));
+                if (project.EmbedFonts && fontList != null)
+                    foreach (var entry in fontList)
+                    {
+                        var node = Json.AsObject(entry);
+                        if (node == null) continue;
+                        var family = Json.Field(node, "family") as string;
+                        var file = Json.Field(node, "file") as string;
+                        if (string.IsNullOrEmpty(family) || !IsFontEntryName(file)) continue;
+                        if (!project.FontFiles.ContainsKey(file))
+                        {
+                            var fontEntry = archive.GetEntry(FontsFolder + file);
+                            if (fontEntry == null) { Warn(warnings, "La police incorporée « " + family + " » n'a plus son fichier dans le projet : celle du poste servira."); continue; }
+                            try { project.FontFiles[file] = ReadBytes(fontEntry, index); }
+                            catch (Exception error) { Warn(warnings, "La police incorporée « " + family + " » est illisible (" + error.Message + ") : celle du poste servira."); continue; }
+                        }
+                        project.FontFaces.Add(new ProjectFontFace
+                        {
+                            Family = family.Trim(),
+                            Weight = (int)Json.AsDouble(Json.Field(node, "weight"), 400),
+                            Italic = Json.Field(node, "italic") is bool && (bool)Json.Field(node, "italic"),
+                            Variable = Json.Field(node, "variable") is bool && (bool)Json.Field(node, "variable"),
+                            File = file
+                        });
+                    }
                 project.Lexicon = LexiconEntry.FromJsonList(Json.AsList(Json.Field(manifest, "lexicon")));
                 project.TimeSystems = TimelineJson.ReadSystems(Json.Field(manifest, "timeSystems")); // v46
                 project.Worlds = TimelineJson.ReadWorlds(Json.Field(manifest, "worlds"));

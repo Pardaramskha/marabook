@@ -564,6 +564,12 @@ namespace Marabook.Tests
             // sérialisation fait échouer FullRoundTrip tout seul. Un objet
             // de CHAQUE type persisté passe au filler ; les sous-objets et
             // les ids croisés restent exercés à la main (voir FixtureFiller).
+            // Une police incorporée (v48) : sa face et son fichier, semés à la main ; la bascule
+            // (EmbedFonts) est posée par le filler — sans elle, rien ne s'écrit.
+            var fontFace = new ProjectFontFace { Family = "Police de la fixture", File = "fixture-police.ttf" };
+            project.FontFaces.Add(fontFace);
+            project.FontFiles[fontFace.File] = new byte[] { 0, 1, 0, 0, 0, 7, 42, 43, 44, 45, 46, 47 };
+            FixtureFiller.Fill(fontFace);
             FixtureFiller.Fill(project);
             FixtureFiller.Fill(project.Lexicon[0]);
             FixtureFiller.Fill(project.Page);
