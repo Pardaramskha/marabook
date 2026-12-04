@@ -143,8 +143,60 @@ namespace Marabook.App
                         return;
                     }
                 }
+                // Le système demande d'ouvrir un .plot (macOS) : écouté DÈS MAINTENANT — la fenêtre de
+                // lancement retarde la naissance de la fenêtre principale, la demande l'attend (04/12).
+                var activatable = TryGetFeature(typeof(IActivatableLifetime)) as IActivatableLifetime;
+                if (activatable != null)
+                    activatable.Activated += delegate(object sender, ActivatedEventArgs e)
+                    {
+                        var files = e as FileActivatedEventArgs;
+                        if (files == null || files.Files.Count == 0) return;
+                        var path = files.Files[0].TryGetLocalPath();
+                        if (path == null) return;
+                        if (_main != null) _main.OpenFromSystem(path); else _askedBySystem = path;
+                    };
+                // LA FENÊTRE DE LANCEMENT (04/12, Rémi) : l'image d'abord, au milieu de l'écran ; la question
+                // des mises à jour part aussitôt sur un fil de fond ; la fenêtre principale se bâtit derrière
+                // l'image, et ne se montre que GitHub ayant répondu (LaunchSplash).
+                if (LaunchSplash.Wanted(Launch))
+                {
+                    var chrono = System.Diagnostics.Stopwatch.StartNew();
+                    if (Marabook.Perf.Enabled)
+                        try { Console.WriteLine("[lancement] du processus à la fenêtre de lancement : " + (int)(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds + " ms"); } catch { }
+                    var early = Launch.Isolated ? null : MainWindow.StartEarlyUpdateCheck();
+                    var splash = new LaunchSplash();
+                    splash.WhenPainted(delegate
+                    {
+                        var painted = chrono.ElapsedMilliseconds;
+                        var built = BuildMain(desktop);
+                        if (Marabook.Perf.Enabled)
+                            Console.WriteLine("[lancement] image dessinée en " + painted + " ms, fenêtre principale bâtie en " + (chrono.ElapsedMilliseconds - painted) + " ms"
+                                + (early == null ? "" : early.All.IsCompleted ? ", GitHub avait déjà répondu" : ", GitHub n'a pas encore répondu"));
+                        built.Opened += delegate { if (Marabook.Perf.Enabled) Console.WriteLine("[lancement] fenêtre principale à l'écran " + chrono.ElapsedMilliseconds + " ms après la fenêtre de lancement"); };
+                        splash.HandOver(built, early == null ? null : early.All);
+                    });
+                    splash.Show();
+                    base.OnFrameworkInitializationCompleted();
+                    return;
+                }
+                BuildMain(desktop);
+            }
+            base.OnFrameworkInitializationCompleted();
+        }
+
+        private MainWindow _main;       // la fenêtre principale, une fois bâtie
+        private string _askedBySystem;  // un .plot demandé par le système avant qu'elle n'existe
+
+        /// <summary>Bâtit la fenêtre principale, la donne au cycle de vie et pose ses filets. Appelé
+        /// d'emblée (lancements sans fenêtre de lancement : Avalonia la montre de lui-même) ou derrière
+        /// la fenêtre de lancement (qui la montre le moment venu).</summary>
+        private MainWindow BuildMain(IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            {
                 var window = new MainWindow(Launch);
+                _main = window;
                 desktop.MainWindow = window;
+                if (_askedBySystem != null) { var asked = _askedBySystem; _askedBySystem = null; window.OpenFromSystem(asked); }
                 // Fin de processus garantie (1.0.3-patch-b) : sur macOS, ⌘Q
                 // fermait les fenêtres mais le processus restait (le point
                 // sous l'icône du Dock), à tuer à la main. Quand Avalonia
@@ -162,19 +214,8 @@ namespace Marabook.App
                     }) { IsBackground = true, Name = "fin-de-processus" };
                     watchdog.Start();
                 };
-                // Les .plot que le système demande d'ouvrir (macOS : double-clic
-                // dans le Finder, « Ouvrir avec » — le bundle Marabook.app
-                // déclare le type, 1.0.3-patch-b) : pas d'argument sur la ligne
-                // de commande, mais un événement d'activation.
-                var activatable = TryGetFeature(typeof(IActivatableLifetime)) as IActivatableLifetime;
-                if (activatable != null)
-                    activatable.Activated += delegate(object sender, ActivatedEventArgs e)
-                    {
-                        var files = e as FileActivatedEventArgs;
-                        if (files == null || files.Files.Count == 0) return;
-                        var path = files.Files[0].TryGetLocalPath();
-                        if (path != null) window.OpenFromSystem(path);
-                    };
+                // (Les .plot que le système demande d'ouvrir — macOS : double-clic dans le Finder,
+                // « Ouvrir avec », 1.0.3-patch-b — sont écoutés plus haut, avant la fenêtre de lancement.)
                 // Le filet du secours (18/09, rebranché sur Avalonia le 28/09 :
                 // il manquait, et tout clic droit fautif emportait le
                 // processus sans rapport) : une erreur non rattrapée sur le
@@ -191,8 +232,8 @@ namespace Marabook.App
                 {
                     window.OnFatal(e.ExceptionObject as Exception);
                 };
+                return window;
             }
-            base.OnFrameworkInitializationCompleted();
         }
     }
 }

@@ -70,6 +70,10 @@ namespace Marabook.Model
         /// « Vous avez réussi » de « S'offrir un monde », sans export.</summary>
         public const string DevAscension = "dev-ascension";
         public static bool IsDevAscension(string typed) { return string.Equals((typed ?? "").Trim(), DevAscension, StringComparison.OrdinalIgnoreCase); }
+        /// <summary>Le code de mise au point de la fenêtre de lancement (04/12) : tapé seul dans la même
+        /// palette, il la remontre au milieu de l'écran, l'application déjà ouverte.</summary>
+        public const string DevLauncher = "dev-launcher";
+        public static bool IsDevLauncher(string typed) { return string.Equals((typed ?? "").Trim(), DevLauncher, StringComparison.OrdinalIgnoreCase); }
 
         public static bool IsSesame(string typed)
         {

@@ -2849,46 +2849,88 @@ namespace Marabook.App
         private void ScheduleUpdateCheck()
         {
             if (UpdateCheckSkipped) return;
+            // La fenêtre de lancement a déjà posé la question (04/12) : le verdict est lu tout de suite,
+            // l'accueil le montre dès sa première image — plus de trois secondes d'attente, plus de
+            // « vérification… » qui arrive pendant que l'on ouvre déjà un projet.
+            var early = EarlyUpdate;
+            EarlyUpdate = null;
+            if (early != null) { RunLaunchUpdateCheck(early); return; }
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += delegate
             {
                 timer.Stop();
-                var version = AppVersion;
-                if (_updateCheckRunning || _preparedUpdate != null) return;
-                _updateCheckRunning = true;
-                RaiseUpdateState();
-                CheckModuleUpdates(); // les DLC installés, en même temps (26/10, Mental-O)
-                System.Threading.Tasks.Task.Factory.StartNew(delegate
-                {
-                    var check = Updater.Run(version);
-                    Ui.Post(DispatcherPriority.Background, new Action(delegate
-                    {
-                        _lastUpdateCheck = check;
-                        RaiseUpdateState();
-                    }));
-                    // La beta (13/10), dans la foulée : une seconde requête,
-                    // son verdict sur la seconde ligne de l'accueil — jamais
-                    // téléchargée d'avance.
-                    var beta = Updater.RunBeta(version);
-                    Ui.Post(DispatcherPriority.Background, new Action(delegate
-                    {
-                        _lastBetaCheck = beta;
-                        RaiseUpdateState();
-                    }));
-                    if (!check.Available || check.Latest == null) return null;
-                    return Updater.Prepare(check.Latest);
-                }).ContinueWith(delegate(System.Threading.Tasks.Task<Updater.Prepared> done)
-                {
-                    var prepared = done.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? done.Result : null;
-                    Ui.Post(DispatcherPriority.Background, new Action(delegate
-                    {
-                        _updateCheckRunning = false;
-                        if (prepared != null) OfferPreparedUpdate(prepared);
-                        RaiseUpdateState();
-                    }));
-                });
+                RunLaunchUpdateCheck(null);
             };
             timer.Start();
+        }
+
+        /// <summary>Les deux questions du lancement (la dernière release, la beta en cours), posées À
+        /// L'AVANCE par la fenêtre de lancement, chacune sur son fil — elles ne lèvent jamais d'exception.</summary>
+        internal sealed class EarlyChecks
+        {
+            public System.Threading.Tasks.Task<Updater.Check> Main, Beta;
+            public System.Threading.Tasks.Task All;
+        }
+
+        /// <summary>Ce que la fenêtre de lancement a lancé, à reprendre par la vérification du lancement.</summary>
+        internal static EarlyChecks EarlyUpdate;
+
+        internal static EarlyChecks StartEarlyUpdateCheck()
+        {
+            var version = AppVersion;
+            var early = new EarlyChecks();
+            early.Main = System.Threading.Tasks.Task.Run(delegate { return Updater.Run(version); });
+            early.Beta = System.Threading.Tasks.Task.Run(delegate { return Updater.RunBeta(version); });
+            early.All = System.Threading.Tasks.Task.WhenAll(early.Main, early.Beta);
+            EarlyUpdate = early;
+            return early;
+        }
+
+        private void RunLaunchUpdateCheck(EarlyChecks early)
+        {
+            var version = AppVersion;
+            if (_updateCheckRunning || _preparedUpdate != null) return;
+            _updateCheckRunning = true;
+            RaiseUpdateState();
+            CheckModuleUpdates(); // les DLC installés, en même temps (26/10, Mental-O)
+            System.Threading.Tasks.Task.Factory.StartNew(delegate
+            {
+                var check = early != null ? early.Main.Result : Updater.Run(version);
+                Ui.Post(DispatcherPriority.Background, new Action(delegate
+                {
+                    _lastUpdateCheck = check;
+                    RaiseUpdateState();
+                }));
+                // La beta (13/10), dans la foulée : une seconde requête,
+                // son verdict sur la seconde ligne de l'accueil — jamais
+                // téléchargée d'avance.
+                var beta = early != null ? early.Beta.Result : Updater.RunBeta(version);
+                Ui.Post(DispatcherPriority.Background, new Action(delegate
+                {
+                    _lastBetaCheck = beta;
+                    RaiseUpdateState();
+                }));
+                if (!check.Available || check.Latest == null) return null;
+                // Le téléchargement et le déballage (60 Mo) sous la priorité normale (04/12) : ils ne
+                // disputent pas le processeur à l'application que l'on est déjà en train d'utiliser.
+                var thread = System.Threading.Thread.CurrentThread;
+                var priority = thread.Priority;
+                try
+                {
+                    thread.Priority = System.Threading.ThreadPriority.BelowNormal;
+                    return Updater.Prepare(check.Latest);
+                }
+                finally { thread.Priority = priority; }
+            }, System.Threading.CancellationToken.None, System.Threading.Tasks.TaskCreationOptions.LongRunning, System.Threading.Tasks.TaskScheduler.Default).ContinueWith(delegate(System.Threading.Tasks.Task<Updater.Prepared> done)
+            {
+                var prepared = done.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? done.Result : null;
+                Ui.Post(DispatcherPriority.Background, new Action(delegate
+                {
+                    _updateCheckRunning = false;
+                    if (prepared != null) OfferPreparedUpdate(prepared);
+                    RaiseUpdateState();
+                }));
+            });
         }
 
         /// <summary>Une mise à jour prête : le point ● sur le menu Aide et le
@@ -3957,6 +3999,7 @@ namespace Marabook.App
             if (_quickOpen == null) _quickOpen = new QuickOpenPalette(_shellGrid);
             _quickOpen.Sesame = SaySesame;
             _quickOpen.DevAscension = delegate { OfferWorld(null, true); };
+            _quickOpen.DevLauncher = delegate { LaunchSplash.Preview(this); };
             _quickOpen.Show(_project, delegate(string id) { _binder.SelectItem(id); });
         }
 

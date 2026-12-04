@@ -67,6 +67,8 @@
     <!-- Les images des profils (2.0.0, 25/11, Rémi) : assets/profils/<profil>.png, en tête de chaque tuile du choix du profil. -->
     <EmbeddedResource Include="..\..\assets\profils\*.png" LogicalName="profils/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\assets\skins\*.png" LogicalName="skins/%(Filename)%(Extension)" />
+    <!-- L'image de la fenêtre de lancement (2.0.0, 04/12, Rémi) : assets/marabook-loader.png (LaunchSplash.cs). -->
+    <EmbeddedResource Include="..\..\assets\marabook-loader.png" LogicalName="lancement/marabook-loader.png" />
     <!-- Le dictionnaire d'orthographe à côté de la DLL (1/11) : SpellChecker le
          cherche dans <exe>/dict ; publish.ps1 le copie dans l'archive, mais la
          sonde de l'intégration continue tourne sur bin/ — sans cette copie,

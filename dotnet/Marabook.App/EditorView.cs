@@ -163,6 +163,7 @@ namespace Marabook.App
         private readonly object _suggestGate = new object();
         private readonly List<string> _suggestQueue = new List<string>();
         private readonly HashSet<string> _suggestSeen = new HashSet<string>();
+        private readonly HashSet<string> _suggestWanted = new HashSet<string>(); // les mots que le panneau AFFICHÉ attend (04/12)
         private bool _suggestWorkerRunning;
         private bool _suggestRepaintQueued;
         private Correction.Hunspell.SpellEngine _spellEngine; // null sans dico
@@ -1418,6 +1419,7 @@ namespace Marabook.App
             var start = false;
             lock (_suggestGate)
             {
+                if (front) _suggestWanted.Add(word); // le panneau l'attend : son arrivée le repeindra
                 if (_suggestSeen.Add(word))
                 {
                     if (front) _suggestQueue.Insert(0, word);
@@ -1433,12 +1435,29 @@ namespace Marabook.App
                     start = _suggestWorkerRunning = true;
             }
             if (start)
-                System.Threading.Tasks.Task.Factory.StartNew(SuggestWorker);
+            {
+                // Un fil À PART, sous la priorité normale (04/12, Rémi : « le chargement des suggestions au
+                // lancement ralentit pas mal ») : le préchauffage d'un projet entier, c'est des centaines de
+                // mots à quelques dizaines de ms chacun — il ne doit disputer le processeur ni au fil
+                // d'interface, ni au rendu, ni occuper un fil de la réserve commune.
+                var worker = new System.Threading.Thread(SuggestWorker)
+                {
+                    IsBackground = true,
+                    Priority = System.Threading.ThreadPriority.BelowNormal,
+                    Name = "suggestions"
+                };
+                worker.Start();
+            }
         }
 
         /// <summary>L'ouvrier de fond : dépile et chauffe le mémo du moteur
-        /// (immuable, verrouillé côté mémo). Une repeinture coalescée par
-        /// mot prêt — dix mots rapprochés, une reconstruction.</summary>
+        /// (immuable, verrouillé côté mémo). Le panneau n'est repeint que
+        /// pour un mot qu'il ATTEND (demandé en tête de file), et une fois
+        /// la file vide — sa ligne d'état s'éteint. Avant le 04/12, chaque mot
+        /// du préchauffage reconstruisait le panneau Correction sur le fil
+        /// d'interface, qu'il y figure ou non : des centaines de
+        /// reconstructions pour rien dans les secondes qui suivent
+        /// l'ouverture d'un projet.</summary>
         private void SuggestWorker()
         {
             while (true)
@@ -1449,15 +1468,19 @@ namespace Marabook.App
                     if (_suggestQueue.Count == 0)
                     {
                         _suggestWorkerRunning = false;
-                        return;
+                        _suggestWanted.Clear();
+                        break;
                     }
                     word = _suggestQueue[0];
                     _suggestQueue.RemoveAt(0);
                 }
                 try { _spellEngine.Suggest(word); }
                 catch { } // un mot pathologique se tait, la file continue
-                QueueCorrectionRepaint();
+                bool wanted;
+                lock (_suggestGate) wanted = _suggestWanted.Remove(word);
+                if (wanted) QueueCorrectionRepaint();
             }
+            QueueCorrectionRepaint(); // la file est vide : « suggestions en préparation… » s'efface
         }
 
         /// <summary>Le correcteur travaille (0.50.0, l'anneau d'activité de

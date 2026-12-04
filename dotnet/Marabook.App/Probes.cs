@@ -192,6 +192,7 @@ namespace Marabook.App
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot0212") { await ProbeBatch0212(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "chapitrage") { await ProbeChaptering(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "relectures") { await ProbeReviews(shell); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lanceur") { await ProbeLauncher(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "retouches") { await ProbeRetouches(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "acces") { await ProbeAccessibility(shell); throw new OperationCanceledException(); }
                 // — La coquille sur le projet d'exemple.
@@ -2778,6 +2779,7 @@ namespace Marabook.App
                 await ProbeRetouches(shell);  // retouches du 01/12 : endroit du clic droit, suggestions, natures, insécables, ignorés, bandeau du livre (2.0.0)
                 await ProbeChaptering(shell); // chapitrage du 02/12 : « Chapitrage & Pagination… » remplace la page extra (2.0.0)
                 await ProbeReviews(shell); // relectures du 02/12 : envoyer, relire, rapatrier, reporter (2.0.0)
+                await ProbeLauncher(shell); // fenêtre de lancement du 04/12 : l'image, l'anneau, « dev-launcher » (2.0.0)
                 await ProbeBatch0212(shell);  // lot du 02/12 : annotations contextuelles, raccourcis changés, recherche désignée, retour en haut, place retrouvée (2.0.0)
                 await ProbeProofing(shell);   // la relecture : clic droit trié, synonymes par nature, « ignorer » annulables, Ctrl+Z qui dit ce qu'il rend (2.0.0, 30/11)
                 await ProbeCorrection(shell); // le confort de correction : menu de l'orthographe, phrases de menu, caret, Ctrl+F, bulles, réponses différées (2.0.0, 29/11)

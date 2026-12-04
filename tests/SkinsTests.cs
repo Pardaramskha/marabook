@@ -50,6 +50,9 @@ namespace Marabook.Tests
             t.Check(Skins.Normalize(null) == Skins.Modern && Skins.Normalize("") == Skins.Modern && Skins.Normalize("un-skin-de-demain") == Skins.Modern && Skins.Normalize("eden") == Skins.Eden, "un réglage absent ou inconnu vaut « modern »");
             t.Check(Skins.DarkByDefault(Skins.Cyberpunk) && !Skins.DarkByDefault(Skins.Eden) && !Skins.DarkByDefault(Skins.Modern), "Cyberpunk 2026 est sombre par défaut, pas les autres skins d'origine");
             foreach (var id in Skins.Ids) t.Check(Skins.Description(id).Length > 10, "« " + Skins.Label(id) + " » se décrit");
+            // Les codes de mise au point de la palette (04/12) : tapés seuls, sans casse, jamais l'un pour l'autre.
+            t.Check(Skins.IsDevLauncher("dev-launcher") && Skins.IsDevLauncher("  Dev-Launcher ") && !Skins.IsDevLauncher("dev-launcher 2") && !Skins.IsDevLauncher(null)
+                && !Skins.IsDevLauncher(Skins.DevAscension) && !Skins.IsDevAscension(Skins.DevLauncher), "« dev-launcher » : le code de la fenêtre de lancement, tapé seul");
         }
 
         /// <summary>La série « Museum » (24/11) : trois skins PREMIUM, leurs trois options

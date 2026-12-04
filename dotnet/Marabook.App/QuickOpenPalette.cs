@@ -33,6 +33,9 @@ namespace Marabook.App
         private const string SesameTag = "\u0001sesame", DevAscensionTag = "\u0001dev-ascension";
         /// <summary>Le code « dev-ascension » (26/11) : rejouer la fenêtre « Vous avez réussi », sans export.</summary>
         public Action DevAscension;
+        private const string DevLauncherTag = "\u0001dev-launcher";
+        /// <summary>Le code « dev-launcher » (04/12) : remontrer la fenêtre de lancement, l'application ouverte.</summary>
+        public Action DevLauncher;
 
         public QuickOpenPalette(Panel host)
         {
@@ -143,6 +146,19 @@ namespace Marabook.App
                 _hint.Text = "…";
                 return;
             }
+            if (DevLauncher != null && Skins.IsDevLauncher(query))
+            {
+                _list.Items.Add(new ListBoxItem
+                {
+                    Content = new TextBlock { Text = "Appuyez sur Entrée pour revoir la fenêtre de lancement (mise au point).", Foreground = Chrome.Ink, FontStyle = FontStyle.Italic },
+                    Tag = DevLauncherTag,
+                    Padding = new Thickness(8, 4, 8, 4)
+                });
+                _list.IsVisible = true;
+                _list.SelectedIndex = 0;
+                _hint.Text = "…";
+                return;
+            }
             if (Sesame != null && Skins.IsSesame(query))
             {
                 // L'option secrète : une seule ligne, qui ne dit que de valider.
@@ -214,6 +230,13 @@ namespace Marabook.App
                 Close();
                 var dev = DevAscension;
                 if (dev != null) dev();
+                return;
+            }
+            if (id == DevLauncherTag)
+            {
+                Close();
+                var launcher = DevLauncher;
+                if (launcher != null) launcher();
                 return;
             }
             if (id == SesameTag)
