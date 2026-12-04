@@ -24,7 +24,7 @@ namespace Marabook.Model
     public static class TextStatus
     {
         public static readonly string[] Keys =
-        { "todo", "draft", "revise", "correct", "beta", "done" };
+        { "todo", "draft", "revise", "correct", "reread", "beta", "done" }; // « À relire » (04/12, Rémi), avant la bêta
 
         public static string Label(string key)
         {
@@ -34,6 +34,7 @@ namespace Marabook.Model
                 case "draft": return "Brouillon";
                 case "revise": return "À réviser";
                 case "correct": return "À corriger";
+                case "reread": return "À relire";
                 case "beta": return "Bêta";
                 case "done": return "Terminé";
                 default: return "";
@@ -49,6 +50,7 @@ namespace Marabook.Model
                 case "draft": return "#2980B9";
                 case "revise": return "#E67E22";
                 case "correct": return "#C0392B";
+                case "reread": return "#D4A017";
                 case "beta": return "#8E44AD";
                 case "done": return "#27AE60";
                 default: return "#7F8C8D";

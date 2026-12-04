@@ -54,15 +54,16 @@ namespace Marabook.App
                         "l'Accueil sous « modern » : l'anneau du jour, les mots du jour, une carte par livre (" + homeView.BookItems.Count + ")");
                     Check(homeView.HeroCardForProbe.GetVisualDescendants().OfType<Button>().Count() >= 2 && homeView.BookItems.All(delegate(BinderItem item) { return homeView.MilestonesOfForProbe(item) != null; }),
                         "…« Lancer un sprint », « Régler l'objectif », et une barre à jalons par livre");
-                    var journalShown = false;
-                    Action seen = delegate { journalShown = true; };
-                    homeView.GoalRequested += seen;
+                    // « Régler l'objectif » (04/12) : une fenêtre à part, plus le Journal.
+                    var goalBefore = project.Journal.DailyGoal;
+                    var goalAsk = DailyGoalDialog.AnswerForProbe;
+                    DailyGoalDialog.AnswerForProbe = delegate(int current) { return current + 150; };
                     homeView.RaiseGoalForProbe();
-                    homeView.GoalRequested -= seen;
-                    await Settle();
-                    // Le Journal est une fenêtre depuis le 25/11 : l'Accueil reste dessous.
-                    Check(journalShown && shell.JournalWindowShownForProbe && homeView.IsVisible, "…« Régler l'objectif » ouvre le Journal, où il se règle — dans sa fenêtre, l'Accueil dessous");
-                    shell.CloseJournalForProbe();
+                    for (var k = 0; k < 2; k++) await Settle();
+                    DailyGoalDialog.AnswerForProbe = goalAsk;
+                    Check(project.Journal.DailyGoal == goalBefore + 150 && !shell.JournalWindowShownForProbe && homeView.IsVisible, "…« Régler l'objectif » ouvre sa propre fenêtre : l'objectif est posé, le Journal ne s'ouvre pas");
+                    project.Journal.DailyGoal = goalBefore;
+                    homeView.Refresh();
                     await Settle();
                     shell.Binder.SelectItem(homeRoot.Id);
                     for (var i = 0; i < 3; i++) await Settle();

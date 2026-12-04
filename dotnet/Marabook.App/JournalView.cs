@@ -47,14 +47,10 @@ namespace Marabook.App
         internal int SelectedTabForProbe { get { return _tabs == null ? -1 : _tabs.SelectedIndex; } }
         private int _chartDays = 14;             // 14, 30 ou 90 (b48)
         private readonly List<ToggleButton> _rangeChips = new List<ToggleButton>();
-        private StackPanel _sprintsPanel;        // les derniers sprints (b48)
-        private SpinnerField _goalField;
         private double _progressRatio;
 
         /// <summary>L'objectif journalier a changé (le projet est sale).</summary>
         public event Action Changed;
-        /// <summary>« Démarrer un sprint » depuis la carte Sprints (14/09).</summary>
-        public event Action SprintRequested;
         public event Action<string> SecretAchievementClicked; // la ligne d'un succès secret cliquée (31/10)
 
         public JournalView()
@@ -382,75 +378,8 @@ namespace Marabook.App
             Fill(chartCard, chartPanel, true);
             page.Children.Add(chartCard);
 
-            // ---- objectif ----
-            var goalCard = Card();
-            goalCard.Margin = new Thickness(0, 10, 0, 0);
-            var goal = new StackPanel();
-            goal.Children.Add(BoxTitle("Mots journaliers à écrire"));
-            var goalRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 8, 0, 0)
-            };
-            _goalField = new SpinnerField(0, 0, 20000, 50,
-                "Objectif de mots par jour — 0 pour désactiver");
-            _goalField.ValueChanged += delegate(double value)
-            {
-                if (_loading || _project == null) return;
-                _project.Journal.DailyGoal = (int)value;
-                Refresh();
-                var handler = Changed;
-                if (handler != null) handler();
-            };
-            goalRow.Children.Add(_goalField);
-            goalRow.Children.Add(new TextBlock
-            {
-                Text = "mots par jour (0 = désactivé)",
-                Foreground = Chrome.SoftText,
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(10, 0, 0, 0)
-            });
-            goal.Children.Add(goalRow);
-            goal.Children.Add(new TextBlock
-            {
-                Text = "Seuls les mots réellement tapés comptent : les imports et "
-                    + "déplacements n'alimentent jamais le journal.",
-                Foreground = Chrome.SoftText,
-                FontSize = 11,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 8, 0, 0)
-            });
-            goalCard.Child = goal;
-            page.Children.Add(goalCard);
-
-            // ---- sprints (b48) ----
-            var sprintsCard = Card();
-            _sprintsCard = sprintsCard;
-            sprintsCard.Margin = new Thickness(0, 10, 0, 0);
-            sprintsCard.IsVisible = Profiles.Enabled(Profiles.Sprints);
-            var sprints = new StackPanel();
-            var sprintsHead = new DockPanel();
-            var startSprint = Buttons.IconText("play-fill", "Démarrer un sprint",
-                "Une durée, un objectif de mots", Buttons.Compact, Buttons.Look.Primary);
-            startSprint.Classes.Add(AscensionArt.MagicClass); // ce qui LANCE : la magie bleue d'« Ascension »
-            startSprint.Click += delegate { var h = SprintRequested; if (h != null) h(); };
-            DockPanel.SetDock(startSprint, Dock.Right);
-            sprintsHead.Children.Add(startSprint);
-            sprintsHead.Children.Add(BoxTitle("Sprints"));
-            sprints.Children.Add(sprintsHead);
-            sprints.Children.Add(new TextBlock
-            {
-                Text = "Les derniers sprints — Édition › Lancer un sprint… : une durée, un objectif de mots, un bandeau discret.",
-                Foreground = Chrome.SoftText,
-                FontSize = 11,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 4, 0, 8)
-            });
-            _sprintsPanel = new StackPanel();
-            sprints.Children.Add(_sprintsPanel);
-            sprintsCard.Child = sprints;
-            page.Children.Add(sprintsCard);
+            // L'objectif journalier et les sprints ont quitté le Journal (04/12, Rémi) : l'objectif se règle dans
+            // sa fenêtre (« Régler l'objectif » de l'Accueil), un sprint se lance de l'Accueil ou par son raccourci.
 
             // ---- succès (12/09/2026), dans leur propre onglet (14/09) ----
             page = Page();
@@ -882,7 +811,7 @@ namespace Marabook.App
                 _progressRatio = 0;
                 _progressTrack.IsVisible = false;
                 _goalChip.IsVisible = false;
-                _todayCaption.Text = "Aucun objectif journalier — fixez-en un ci-dessous.";
+                _todayCaption.Text = "Aucun objectif journalier — « Régler l'objectif », à l'Accueil, en fixe un.";
             }
 
             if (_ascent)
@@ -912,59 +841,16 @@ namespace Marabook.App
                 }
             }
 
-            _goalField.Value = journal.DailyGoal;
             _loading = false;
             DrawChart();
-            RebuildSprints();
             RefreshAchievements();
             ApplyProfile();
         }
 
-        private Border _sprintsCard;
 
         /// <summary>Le profil (1.1.0) sans sprints : la carte Sprints se cache.</summary>
         public void ApplyProfile()
         {
-            if (_sprintsCard != null) _sprintsCard.IsVisible = Profiles.Enabled(Profiles.Sprints);
-        }
-
-        /// <summary>Les huit derniers sprints, le plus récent en tête (b48).</summary>
-        private void RebuildSprints()
-        {
-            _sprintsPanel.Children.Clear();
-            if (_project == null) return;
-            var culture = CultureInfo.CurrentCulture;
-            var last = _project.Journal.LastSprints(8);
-            if (last.Count == 0)
-            {
-                _sprintsPanel.Children.Add(new TextBlock { Text = "Aucun sprint pour l'instant.", Foreground = Chrome.SoftText, FontSize = 11 });
-                return;
-            }
-            foreach (var sprint in last)
-            {
-                var row = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-                var verdict = new TextBlock
-                {
-                    Text = sprint.Goal <= 0 ? "" : sprint.Reached ? "objectif atteint ✓" : "objectif " + sprint.Goal.ToString("N0", culture),
-                    Foreground = sprint.Reached ? Chrome.Ok : Chrome.SoftText,
-                    FontSize = 11,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                DockPanel.SetDock(verdict, Dock.Right);
-                row.Children.Add(verdict);
-                DateTime when;
-                var date = DateTime.TryParseExact(sprint.Date, "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out when)
-                    ? when.ToString("dd/MM HH:mm", culture) : sprint.Date;
-                row.Children.Add(new TextBlock
-                {
-                    Text = date + " — " + (sprint.Minutes > 0 ? sprint.Minutes + " min" : "libre, " + sprint.Elapsed + " min")
-                        + " · " + sprint.Words.ToString("N0", culture) + (sprint.Words > 1 ? " mots" : " mot"),
-                    Foreground = Chrome.Ink,
-                    FontSize = 12,
-                    VerticalAlignment = VerticalAlignment.Center
-                });
-                _sprintsPanel.Children.Add(row);
-            }
         }
 
         private void UpdateProgressFill()

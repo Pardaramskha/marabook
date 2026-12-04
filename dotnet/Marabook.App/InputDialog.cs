@@ -13,7 +13,7 @@ namespace Marabook.App
         private readonly TextBox _input;
         private bool _accepted;
 
-        private InputDialog(string title, string label, string initial)
+        private InputDialog(string title, string label, string initial, string okLabel)
         {
             Title = title;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -43,7 +43,7 @@ namespace Marabook.App
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 14, 0, 0)
             };
-            var ok = Buttons.Text("Valider", null, Buttons.Bar, Buttons.Look.Primary);
+            var ok = Buttons.Text(okLabel ?? "Valider", null, Buttons.Bar, Buttons.Look.Primary);
             ok.MinWidth = 80;
             ok.IsDefault = true;
             ok.Click += delegate { _accepted = true; Close(); };
@@ -64,10 +64,13 @@ namespace Marabook.App
         /// <summary>Sonde : la réponse à rendre sans ouvrir la fenêtre (titre du dialogue → texte saisi).</summary>
         internal static System.Func<string, string> AnswerForProbe;
 
-        public static async Task<string> Ask(Window owner, string title, string label, string initial)
+        public static Task<string> Ask(Window owner, string title, string label, string initial) { return Ask(owner, title, label, initial, null); }
+
+        /// <summary>okLabel = le mot du bouton qui valide (« Renommer »).</summary>
+        public static async Task<string> Ask(Window owner, string title, string label, string initial, string okLabel)
         {
             if (AnswerForProbe != null) return AnswerForProbe(title);
-            var dialog = new InputDialog(title, label, initial);
+            var dialog = new InputDialog(title, label, initial, okLabel);
             Dialogs.FitToScreen(dialog, owner);
             if (owner != null) await dialog.ShowDialog(owner);
             else

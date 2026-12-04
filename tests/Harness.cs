@@ -134,6 +134,7 @@ namespace Marabook.Tests
                 BetaReadingTests.Run,       // C97 — 2.0.0 : les relectures, jalon 1 (02/12)
                 ProjectFontsTests.Run,      // C98 — 2.0.0 : l'incorporation des polices (04/12)
                 PlotImportTests.Run,        // C99 — 2.0.0 : importer depuis un .plot (04/12)
+                Batch0412Tests.Run,        // C100 — 2.0.0 : Trimmer, « À relire », export d'une seule couleur (04/12)
                 ModulesTests.Run,        // C33 — modules (DLC, 22/09)
                 StyleScopeTests.Run,     // C34 — styles à portée, séparateur, styles globaux (22/09)
                 EpubTests.Run,           // C35 — EPUB (22/09)

@@ -101,7 +101,7 @@ namespace Marabook.App
         // ---- caractères absents des polices : le relevé de chaque écrit, fait une fois
         private AvaloniaFontEngine _fonts;
         private readonly Dictionary<string, List<MissingGlyph>> _glyphs = new Dictionary<string, List<MissingGlyph>>();
-        private readonly CheckBox _headersFooters, _plainMargins, _capFont, _spacing, _comments, _links, _outline, _check;
+        private readonly CheckBox _headersFooters, _plainMargins, _capFont, _spacing, _comments, _uniformColor, _links, _outline, _check;
         private readonly TextBox _maxFont, _lineSpacing;
         // ---- impression
         private readonly CheckBox _bookBleed, _marks, _guides, _pdfx;
@@ -266,6 +266,8 @@ namespace Marabook.App
             _lineSpacing = Number("1,25", "export-line-spacing");
             look.Children.Remove(_spacing);
             look.Children.Add(Inline(_spacing, _lineSpacing, "fois le corps"));
+            // 04/12 (Rémi) : un passage resté d'une autre couleur dans un gros manuscrit — plus rapide que de le chercher.
+            _uniformColor = Check(look, "Tout le texte d'une seule couleur (l'encre)", "export-uniform-color", "Les couleurs de texte posées sur un passage ou sur un style ne partent pas : tout sort en noir. Les surlignages et les images restent.");
             _comments = Check(look, "Les annotations partent en commentaires Word", "export-comments", null);
             optionsPage.Children.Add(AstrolabeUi.Section("Mise en forme", null, look, "export-section-look"));
 
@@ -426,7 +428,7 @@ namespace Marabook.App
             _pages.SelectionChanged += selection;
             _profile.SelectionChanged += selection;
             _imposition.SelectionChanged += selection;
-            foreach (var box in new[] { _titlePage, _headings, _numbers, _pageBreak, _headersFooters, _plainMargins, _capFont, _spacing, _comments, _links, _outline, _check, _bookBleed, _marks, _guides, _coverInclude,
+            foreach (var box in new[] { _titlePage, _headings, _numbers, _pageBreak, _headersFooters, _plainMargins, _capFont, _spacing, _comments, _uniformColor, _links, _outline, _check, _bookBleed, _marks, _guides, _coverInclude,
                 _splitTypes, _splitBooks, _splitFolders, _splitSubfolders, _splitOwnPage, _dropCaps, _smallCaps, _kindle, _pdfx, _oneFile })
                 box.IsCheckedChanged += delegate { OptionsChanged(); };
             // L'exclusion des trois choix est tenue ici : le groupe d'Avalonia ne joue que pour des boutons à l'écran.
@@ -632,6 +634,7 @@ namespace Marabook.App
             if (preset.Format == ExportFormats.Pdf && preset.Cmyk) parts.Add("CMJN");
             if (preset.Format == ExportFormats.Pdf && preset.CropMarks) parts.Add("traits de coupe");
             if (preset.MaxFontPt > 0) parts.Add("polices plafonnées");
+            if (preset.UniformColor) parts.Add("une seule couleur de texte");
             if (preset.Format == ExportFormats.Pdf && preset.Links) parts.Add("liens cliquables");
             return string.Join(" · ", parts.ToArray()) + ".";
         }
@@ -683,6 +686,7 @@ namespace Marabook.App
             _spacing.IsChecked = _preset.LineSpacing > 0;
             _lineSpacing.Text = (_preset.LineSpacing > 0 ? _preset.LineSpacing : 1.25).ToString("0.##", French);
             _comments.IsChecked = _preset.Comments;
+            _uniformColor.IsChecked = _preset.UniformColor;
             _links.IsChecked = _preset.Links;
             _outline.IsChecked = _preset.Outline;
             _check.IsChecked = _preset.CheckConsistency;
@@ -731,6 +735,7 @@ namespace Marabook.App
             p.MaxFontPt = _capFont.IsChecked == true ? Math.Max(6, Math.Min(72, Parse(_maxFont.Text, 12))) : 0;
             p.LineSpacing = _spacing.IsChecked == true ? Math.Max(0.8, Math.Min(3, Parse(_lineSpacing.Text, 1.25))) : 0;
             p.Comments = _comments.IsChecked == true;
+            p.UniformColor = _uniformColor.IsChecked == true;
             p.Links = _links.IsChecked == true;
             p.Outline = _outline.IsChecked == true;
             p.CheckConsistency = _check.IsChecked == true;
@@ -783,6 +788,7 @@ namespace Marabook.App
             Avail(_capFont, styled, noStyle);
             Avail(_maxFont, styled && _preset.MaxFontPt > 0, styled ? "Cochez d'abord « Aucune police au-dessus de »." : noStyle);
             Avail(_spacing, styled, noStyle);
+            Avail(_uniformColor, styled, epub ? "Dans un EPUB, les couleurs de texte ne sont pas reprises ici." : "Le format " + name + " ne porte pas de couleur de texte.");
             Avail(_lineSpacing, styled && _preset.LineSpacing > 0, styled ? "Cochez d'abord « Interligne unifié à »." : noStyle);
             Avail(_comments, format == ExportFormats.Docx, "Les commentaires sont propres à Word : le format choisi (" + name + ") n'en a pas. Les annotations restent dans Marabook.");
             Avail(_links, pdf, pdfOnly);

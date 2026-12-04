@@ -104,6 +104,64 @@ namespace Marabook.App
             });
             head.Children.Add(titleRow);
 
+            // L'ORDRE DU PANNEAU (04/12, Rémi) : l'amplitude tout en haut, puis — sous un filet — ce qu'on cherche,
+            // puis — sous un autre — le remplacement.
+            var scopeRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            _scopeCombo = new ComboBox { FontSize = 11, MinWidth = 120, Margin = new Thickness(0, 0, 4, 3), [ToolTip.TipProperty] = "La portée de la recherche" };
+            _scopeCombo.Items.Add("Document courant");
+            _scopeCombo.Items.Add("Livre ou dossier courant");
+            _scopeCombo.Items.Add("Projet entier");
+            _scopeCombo.Items.Add("Un livre ou un écrit…"); // 02/12 : un élément DÉSIGNÉ, pas forcément celui qui est ouvert
+            _scopeCombo.SelectedIndex = 2;
+            _scopeCombo.SelectionChanged += delegate { SyncTargetPicker(); Schedule(); };
+            scopeRow.Children.Add(_scopeCombo);
+            _kindCombo = new ComboBox { FontSize = 11, MinWidth = 96, Margin = new Thickness(0, 0, 4, 3), [ToolTip.TipProperty] = "La nature des éléments fouillés"};
+            foreach (var label in new[] { "Tout", "Écrits", "Fiches", "Plans", "Dictionnaire", "Médias" }) _kindCombo.Items.Add(label);
+            _kindCombo.SelectedIndex = 0;
+            _kindCombo.SelectionChanged += delegate { Schedule(); };
+            scopeRow.Children.Add(_kindCombo);
+            _trashCheck = new CheckBox { Content = "Corbeille", FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 3), [ToolTip.TipProperty] = "Chercher aussi dans la corbeille"};
+            _trashCheck.Checked += delegate { Schedule(); };
+            _trashCheck.Unchecked += delegate { Schedule(); };
+            scopeRow.Children.Add(_trashCheck);
+            head.Children.Add(scopeRow);
+            // Le livre, le dossier ou l'écrit désigné (02/12, Rémi) : sous la portée, seulement quand elle le demande.
+            _targetCombo = new ComboBox
+            {
+                FontSize = 11,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                MaxDropDownHeight = 320,
+                Margin = new Thickness(0, 2, 0, 0),
+                IsVisible = false,
+                IsEditable = true,
+                Tag = "search-target",
+                [ToolTip.TipProperty] = "Le livre, le dossier ou l'écrit à fouiller, ouvert ou non — tapez quelques lettres de son titre, ou déroulez la liste"
+            };
+            _targetCombo.SelectionChanged += delegate { if (!_fillingTargets) Schedule(); };
+            _targetCombo.DropDownOpened += delegate { FillTargets(); };
+            // EN AUTOCOMPLÈTE (04/12, Rémi), comme l'amplitude des Présences : la frappe propose les titres qui la
+            // contiennent, un choix désigne ; rien de libre — rouge si rien ne répond, Entrée prend la première
+            // proposition, quitter le champ sans choisir rend le titre de l'élément désigné.
+            Suggestions.Attach(_targetCombo,
+                delegate { var labels = new List<string>(); foreach (var raw in _targetCombo.Items) { var label = raw as string; if (label != null) labels.Add(label.Trim()); } return labels; },
+                delegate(string chosen)
+                {
+                    for (var i = 0; i < _targetCombo.Items.Count; i++)
+                        if (string.Equals((_targetCombo.Items[i] as string ?? "").Trim(), chosen, StringComparison.CurrentCultureIgnoreCase)) { _targetCombo.SelectedIndex = i; break; }
+                    _targetCombo.Text = _targetCombo.SelectedItem as string ?? ""; // le libellé même de la ligne, retrait compris : autre chose déferait la sélection
+                }, true);
+            _targetCombo.LostFocus += delegate
+            {
+                Dispatcher.UIThread.Post(delegate
+                {
+                    if (_targetCombo.IsKeyboardFocusWithin) return;
+                    var current = _targetCombo.SelectedItem as string ?? "";
+                    if ((_targetCombo.Text ?? "") != current) _targetCombo.Text = current;
+                }, DispatcherPriority.Background);
+            };
+            head.Children.Add(_targetCombo);
+
+            head.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 9, 0, 3), Tag = "search-rule-query" });
             // Le champ a la taille exacte de « Remplacer par » (31/10, Rémi) : le
             // cadre d'erreur ne l'entoure plus d'un pixel, c'est le bord du champ
             // qui rougit (SetNotice).
@@ -134,40 +192,7 @@ namespace Marabook.App
             options.Children.Add(_regexButton);
             head.Children.Add(options);
 
-            var scopeRow = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-            _scopeCombo = new ComboBox { FontSize = 11, MinWidth = 120, Margin = new Thickness(0, 0, 4, 3), [ToolTip.TipProperty] = "La portée de la recherche" };
-            _scopeCombo.Items.Add("Document courant");
-            _scopeCombo.Items.Add("Livre ou dossier courant");
-            _scopeCombo.Items.Add("Projet entier");
-            _scopeCombo.Items.Add("Un livre ou un écrit…"); // 02/12 : un élément DÉSIGNÉ, pas forcément celui qui est ouvert
-            _scopeCombo.SelectedIndex = 2;
-            _scopeCombo.SelectionChanged += delegate { SyncTargetPicker(); Schedule(); };
-            scopeRow.Children.Add(_scopeCombo);
-            _kindCombo = new ComboBox { FontSize = 11, MinWidth = 96, Margin = new Thickness(0, 0, 4, 3), [ToolTip.TipProperty] = "La nature des éléments fouillés"};
-            foreach (var label in new[] { "Tout", "Écrits", "Fiches", "Plans", "Dictionnaire", "Médias" }) _kindCombo.Items.Add(label);
-            _kindCombo.SelectedIndex = 0;
-            _kindCombo.SelectionChanged += delegate { Schedule(); };
-            scopeRow.Children.Add(_kindCombo);
-            _trashCheck = new CheckBox { Content = "Corbeille", FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 3), [ToolTip.TipProperty] = "Chercher aussi dans la corbeille"};
-            _trashCheck.Checked += delegate { Schedule(); };
-            _trashCheck.Unchecked += delegate { Schedule(); };
-            scopeRow.Children.Add(_trashCheck);
-            head.Children.Add(scopeRow);
-            // Le livre, le dossier ou l'écrit désigné (02/12, Rémi) : sous la portée, seulement quand elle le demande.
-            _targetCombo = new ComboBox
-            {
-                FontSize = 11,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                MaxDropDownHeight = 320,
-                Margin = new Thickness(0, 2, 0, 0),
-                IsVisible = false,
-                Tag = "search-target",
-                [ToolTip.TipProperty] = "Le livre, le dossier ou l'écrit à fouiller — ouvert ou non"
-            };
-            _targetCombo.SelectionChanged += delegate { if (!_fillingTargets) Schedule(); };
-            _targetCombo.DropDownOpened += delegate { FillTargets(); };
-            head.Children.Add(_targetCombo);
-
+            head.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 9, 0, 3), Tag = "search-rule-replace" });
             // — Remplacer (lot C) : le texte, l'occurrence courante, tout (prévisualisé).
             var replaceRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
             var replaceLabel = new TextBlock { Text = "Remplacer par", Foreground = Chrome.SoftText, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
@@ -251,7 +276,7 @@ namespace Marabook.App
             _project = project;
             _current = null;
             _fillingTargets = true;
-            try { _targetCombo.Items.Clear(); }
+            try { _targetCombo.Items.Clear(); _targetItems.Clear(); }
             finally { _fillingTargets = false; }
             SyncTargetPicker();
             ClearResults();
@@ -275,9 +300,11 @@ namespace Marabook.App
             try
             {
                 _targetCombo.Items.Clear();
+                _targetItems.Clear();
                 if (_project == null) return;
-                ComboBoxItem selected = null, fallback = null;
+                int selected = -1, fallback = -1;
                 var preferred = keep ?? _current;
+                var taken = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
                 foreach (var item in ProjectSearch.PileOrder(_project))
                 {
                     if (item.IsCategory) continue;
@@ -286,28 +313,28 @@ namespace Marabook.App
                     if (item.RootCategory().CategoryKey == Project.KeyTrash) continue;
                     var depth = 0;
                     for (var parent = item.Parent; parent != null && !parent.IsCategory; parent = parent.Parent) depth++;
-                    var entry = new ComboBoxItem
-                    {
-                        Tag = item,
-                        Content = new TextBlock
-                        {
-                            Text = new string('\u2002', depth * 2) + (string.IsNullOrEmpty(item.Title) ? "(sans titre)" : item.Title),
-                            FontSize = 11,
-                            FontWeight = container ? FontWeight.SemiBold : FontWeight.Normal,
-                            TextTrimming = TextTrimming.CharacterEllipsis
-                        }
-                    };
-                    _targetCombo.Items.Add(entry);
-                    if (ReferenceEquals(item, preferred)) selected = entry;
-                    if (fallback == null && preferred != null && preferred.IsDescendantOf(item)) fallback = entry; // le livre de l'élément ouvert
+                    // Un titre par ligne, et un seul : c'est par lui que la frappe désigne. Deux éléments du même
+                    // titre se distinguent par leur parent, puis par un rang.
+                    var title = string.IsNullOrEmpty(item.Title) ? "(sans titre)" : item.Title.Trim();
+                    var label = title;
+                    if (taken.Contains(label) && item.Parent != null && !item.Parent.IsCategory) label = title + " — " + item.Parent.Title;
+                    for (var rank = 2; taken.Contains(label); rank++) label = title + " (" + rank + ")";
+                    taken.Add(label);
+                    _targetCombo.Items.Add(new string((char)0x2002, depth * 2) + label);
+                    _targetItems.Add(item);
+                    if (ReferenceEquals(item, preferred)) selected = _targetItems.Count - 1;
+                    if (fallback < 0 && preferred != null && preferred.IsDescendantOf(item)) fallback = _targetItems.Count - 1; // le livre de l'élément ouvert
                 }
-                if (selected == null) selected = fallback;
-                if (selected != null) _targetCombo.SelectedItem = selected;
-                else if (_targetCombo.Items.Count > 0) _targetCombo.SelectedIndex = 0;
+                if (selected < 0) selected = fallback;
+                if (selected < 0 && _targetItems.Count > 0) selected = 0;
+                _targetCombo.SelectedIndex = selected;
+                _targetCombo.Text = selected < 0 ? "" : _targetCombo.Items[selected] as string ?? "";
             }
             finally { _fillingTargets = false; }
             if (!ReferenceEquals(keep, ChosenItem) && (_queryBox.Text ?? "").Length > 0) Schedule();
         }
+
+        private readonly List<BinderItem> _targetItems = new List<BinderItem>(); // l'élément de chaque ligne du sélecteur
 
         /// <summary>L'élément désigné de la portée « Un livre ou un écrit… » (null hors de cette portée,
         /// ou s'il a quitté le projet).</summary>
@@ -315,18 +342,17 @@ namespace Marabook.App
         {
             get
             {
-                var entry = _targetCombo.SelectedItem as ComboBoxItem;
-                var item = entry == null ? null : entry.Tag as BinderItem;
+                var index = _targetCombo.SelectedIndex;
+                var item = index >= 0 && index < _targetItems.Count ? _targetItems[index] : null;
                 return item != null && _project != null && _project.FindById(item.Id) == item ? item : null;
             }
             set
             {
                 FillTargets();
-                foreach (var raw in _targetCombo.Items)
-                {
-                    var entry = raw as ComboBoxItem;
-                    if (entry != null && ReferenceEquals(entry.Tag, value)) { _targetCombo.SelectedItem = entry; return; }
-                }
+                var index = _targetItems.IndexOf(value);
+                if (index < 0) return;
+                _targetCombo.SelectedIndex = index;
+                _targetCombo.Text = _targetCombo.Items[index] as string ?? "";
             }
         }
 

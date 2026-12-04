@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -308,41 +309,93 @@ namespace Marabook.App
         public void Show(double ratio)
         {
             _ratio = double.IsNaN(ratio) ? 0 : Math.Max(0, Math.Min(1, ratio));
+            Height = AscensionArt.On ? 39 : 33;
             InvalidateVisual();
+        }
+
+        /// <summary>Sonde : les libellés peints au dernier rendu (un jalon franchi garde sa puce, plus son texte).</summary>
+        internal readonly List<string> LabelsForProbe = new List<string>();
+
+        /// <summary>La piste d'« Ascension » : ses deux bouts taillés en pointe de losange.</summary>
+        private static Geometry Pointed(Rect box)
+        {
+            var half = box.Height / 2;
+            var points = new[]
+            {
+                new Point(box.X, box.Y + half), new Point(box.X + half, box.Y), new Point(box.Right - half, box.Y),
+                new Point(box.Right, box.Y + half), new Point(box.Right - half, box.Bottom), new Point(box.X + half, box.Bottom)
+            };
+            return new PolylineGeometry(points, true);
         }
 
         public override void Render(DrawingContext context)
         {
             var width = Bounds.Width;
             if (width < 40) return;
-            const double Top = 5, Thick = 5;
-            var ink = Chrome.Ink.Color;
             var ascent = AscensionArt.On;
-            context.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x26, ink.R, ink.G, ink.B)), null, new Rect(0, Top, width, Thick), ascent ? 0 : 2.5, ascent ? 0 : 2.5);
+            // Sous « Ascension » (04/12, Rémi) : une piste plus épaisse, sertie d'un liseré de métal, aux bouts en losange ;
+            // des puces plus grandes pour que leur relief tienne au-dessus du liseré.
+            double Top = ascent ? 7 : 5, Thick = ascent ? 8 : 5;
+            var ink = Chrome.Ink.Color;
+            var count = Skins.MilestonesPassed(_ratio);
             if (ascent)
             {
-                // « Ascension » (25/11) : la magie bleue et son reflet qui passe ; la piste dans un filet d'or.
-                var filled = _ratio > 0 ? Math.Max(Thick, width * _ratio) : 0;
-                if (filled > 0) context.FillRectangle(Skin.MeterBrush(Chrome.Glow.Color, width), new Rect(0, Top, filled, Thick));
-                AscensionArt.Shine(context, new Rect(0, Top, width, Thick), filled);
-                context.DrawRectangle(null, new Pen(new SolidColorBrush(AscensionArt.WithAlpha(AscensionArt.Gold, 0.30)), 1), new Rect(0.5, Top - 0.5, width - 1, Thick + 1));
-            }
-            else if (_ratio > 0)
-            {
-                // Sous « Museum », le dégradé FIXE des barres (25/11), tendu sur la piste entière.
-                IBrush fill;
-                if (Skin.Museum) fill = Skin.MeterBrush(Chrome.Glow.Color, width);
-                else
+                var track = new Rect(1, Top, width - 2, Thick);
+                var shape = Pointed(track);
+                context.DrawGeometry(new SolidColorBrush(Color.FromArgb(0x30, ink.R, ink.G, ink.B)), null, shape);
+                var filled = _ratio > 0 ? Math.Max(Thick, track.Width * _ratio) : 0;
+                using (context.PushGeometryClip(shape))
                 {
-                    var plain = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative) };
-                    plain.GradientStops.Add(new GradientStop(Chrome.Accent.Color, 0));
-                    plain.GradientStops.Add(new GradientStop(Chrome.AccentStrong.Color, 1));
-                    fill = plain;
+                    if (filled > 0) context.FillRectangle(Skin.MeterBrush(Chrome.Glow.Color, width), new Rect(track.X, Top, filled, Thick));
+                    // LA BRILLANCE DES PALIERS : chaque palier franchi laisse un éclat sur la barre, là où il est,
+                    // et le reflet qui passe gagne en force à chacun.
+                    for (var i = 0; i < count; i++)
+                    {
+                        var at = track.X + track.Width * Skins.BookMilestones[i];
+                        var glow = new RadialGradientBrush();
+                        glow.GradientStops.Add(new GradientStop(AscensionArt.WithAlpha(AscensionArt.MagicHi, 0.85), 0));
+                        glow.GradientStops.Add(new GradientStop(AscensionArt.WithAlpha(AscensionArt.MagicHi, 0.28), 0.5));
+                        glow.GradientStops.Add(new GradientStop(AscensionArt.WithAlpha(AscensionArt.MagicHi, 0), 1));
+                        context.DrawEllipse(glow, null, new Point(at, Top + Thick / 2), 26, Thick * 1.6);
+                    }
+                    if (_ratio >= 0.999)
+                    {
+                        var crown = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative) };
+                        crown.GradientStops.Add(new GradientStop(AscensionArt.WithAlpha(AscensionArt.GoldHi, 0.55), 0));
+                        crown.GradientStops.Add(new GradientStop(AscensionArt.WithAlpha(AscensionArt.GoldHi, 0), 0.6));
+                        context.FillRectangle(crown, track);
+                    }
+                    for (var pass = 0; pass <= count; pass += 2) AscensionArt.Shine(context, track, filled);
                 }
-                context.DrawRectangle(fill, null, new Rect(0, Top, Math.Max(Thick, width * _ratio), Thick), 2.5, 2.5);
+                // Le liseré de métal : sombre dessous, clair dessus, un fil d'ombre à l'intérieur pour le creux.
+                var metal = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative) };
+                metal.GradientStops.Add(new GradientStop(AscensionArt.GoldHi, 0));
+                metal.GradientStops.Add(new GradientStop(AscensionArt.Gold, 0.45));
+                metal.GradientStops.Add(new GradientStop(AscensionArt.GoldLo, 1));
+                context.DrawGeometry(null, new Pen(new SolidColorBrush(Color.FromArgb(0x70, 0, 0, 0)), 1), Pointed(track.Deflate(1.2)));
+                context.DrawGeometry(null, new Pen(metal, 1.6) { LineJoin = PenLineJoin.Miter }, Pointed(track.Inflate(0.4)));
+            }
+            else
+            {
+                context.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x26, ink.R, ink.G, ink.B)), null, new Rect(0, Top, width, Thick), 2.5, 2.5);
+                if (_ratio > 0)
+                {
+                    // Sous « Museum », le dégradé FIXE des barres (25/11), tendu sur la piste entière.
+                    IBrush fill;
+                    if (Skin.Museum) fill = Skin.MeterBrush(Chrome.Glow.Color, width);
+                    else
+                    {
+                        var plain = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative) };
+                        plain.GradientStops.Add(new GradientStop(Chrome.Accent.Color, 0));
+                        plain.GradientStops.Add(new GradientStop(Chrome.AccentStrong.Color, 1));
+                        fill = plain;
+                    }
+                    context.DrawRectangle(fill, null, new Rect(0, Top, Math.Max(Thick, width * _ratio), Thick), 2.5, 2.5);
+                }
             }
             var face = new Typeface(Skin.UiFont ?? FontFamily.Default, FontStyle.Normal, FontWeight.Medium);
             var culture = System.Globalization.CultureInfo.CurrentCulture;
+            LabelsForProbe.Clear();
             for (var i = 0; i < Skins.BookMilestones.Length; i++)
             {
                 var share = Skins.BookMilestones[i];
@@ -352,16 +405,70 @@ namespace Marabook.App
                 if (Skin.DiamondTracks)
                 {
                     var at = new Point(x, Top + Thick / 2);
-                    if (passed) AscensionArt.PaleDiamond(context, at, 4.4);
-                    else AscensionArt.Diamond(context, at, 4.4, Chrome.CardBg, new Pen(new SolidColorBrush(AscensionArt.Gold), 1));
+                    var half = ascent ? 6.6 : 4.4;
+                    if (passed) AscensionArt.PaleDiamond(context, at, half);
+                    else AscensionArt.Diamond(context, at, half, Chrome.CardBg, new Pen(new SolidColorBrush(AscensionArt.Gold), ascent ? 1.3 : 1));
                 }
+                else if (passed) context.DrawEllipse(Chrome.Accent, new Pen(Chrome.CardBg, 1.5), new Point(x, Top + Thick / 2), 4.5, 4.5);
                 else context.DrawLine(new Pen(Chrome.SoftText, 1), new Point(x, Top - 3), new Point(x, Top + Thick + 3));
+                // UN PALIER FRANCHI GARDE SA PUCE, PLUS SON TEXTE (04/12, Rémi) : son nom est monté en sous-titre de la carte.
+                if (passed) continue;
                 // À l'étroit, le libellé seul : les trois tiennent côte à côte.
-                var label = new FormattedText((width >= 430 ? (share * 100).ToString("0", culture) + " % · " : "") + Skins.BookMilestoneNames[i].ToUpper(culture), culture, FlowDirection.LeftToRight, face, 11, // 11 px au moins, un cran plus clair (26/11 : les très petits textes gris)
-                    passed ? (IBrush)Chrome.Ink : Chrome.SoftText);
+                var text = (width >= 430 ? (share * 100).ToString("0", culture) + " % · " : "") + Skins.BookMilestoneNames[i].ToUpper(culture);
+                LabelsForProbe.Add(text);
+                var label = new FormattedText(text, culture, FlowDirection.LeftToRight, face, 11, Chrome.SoftText);
                 // Centré sous son trait ; le premier et le dernier restent dans la barre.
                 var left = Math.Max(0, Math.Min(width - label.Width, x - label.Width / 2));
-                context.DrawText(label, new Point(left, Top + Thick + 6));
+                context.DrawText(label, new Point(left, Top + Thick + (ascent ? 8 : 6)));
+            }
+        }
+    }
+
+    /// <summary>LA POUSSIÈRE D'OR d'un livre TERMINÉ sous « Ascension » (04/12/2026, Rémi) : des particules dorées
+    /// qui montent du bas de la carte, s'allument puis s'éteignent en chemin. Tout se déduit de l'horloge
+    /// d'AscensionArt (figée quand l'auteur agit ou que les animations sont coupées : alors, rien n'est peint).</summary>
+    internal sealed class GoldDust : Control
+    {
+        private const int Count = 22;
+
+        public GoldDust() { IsHitTestVisible = false; AscensionArt.Animate(this, AscensionArt.Kind.Dust); }
+
+        /// <summary>Sonde : les particules peintes au dernier rendu.</summary>
+        internal int PaintedForProbe;
+
+        private static double Noise(int seed)
+        {
+            unchecked
+            {
+                var n = (uint)seed * 2654435761u;
+                n ^= n >> 15; n *= 2246822519u; n ^= n >> 13;
+                return (n % 10000) / 10000.0;
+            }
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            PaintedForProbe = 0;
+            double width = Bounds.Width, height = Bounds.Height;
+            if (!AscensionArt.On || !AscensionArt.Moving || width < 40 || height < 30) return;
+            var time = AscensionArt.Time;
+            for (var i = 0; i < Count; i++)
+            {
+                var speed = 0.045 + Noise(i * 7 + 1) * 0.06;          // une montée en 10 à 22 s
+                var life = (time * speed + Noise(i * 7 + 2)) % 1.0;   // 0 en bas, 1 en haut
+                var sway = Math.Sin(time * (0.5 + Noise(i * 7 + 3)) + i) * 7;
+                var x = Noise(i * 7 + 4) * width + sway;
+                var y = height - 2 - life * height * 0.92;
+                var alpha = Math.Sin(Math.PI * life) * (0.35 + Noise(i * 7 + 5) * 0.55);
+                if (alpha <= 0.02) continue;
+                var size = 1.1 + Noise(i * 7 + 6) * 1.7;
+                var center = new Point(x, y);
+                var halo = new RadialGradientBrush();
+                halo.GradientStops.Add(new GradientStop(AscensionArt.WithAlpha(AscensionArt.GoldHi, alpha * 0.75), 0));
+                halo.GradientStops.Add(new GradientStop(AscensionArt.WithAlpha(AscensionArt.Gold, 0), 1));
+                context.DrawEllipse(halo, null, center, size * 3.2, size * 3.2);
+                AscensionArt.Diamond(context, center, size, new SolidColorBrush(AscensionArt.WithAlpha(AscensionArt.GoldHi, Math.Min(1, alpha + 0.2))), null);
+                PaintedForProbe++;
             }
         }
     }

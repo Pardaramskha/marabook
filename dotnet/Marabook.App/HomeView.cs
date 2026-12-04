@@ -543,29 +543,24 @@ namespace Marabook.App
                 : progress.Present.ToString("N0", culture) + (progress.Present > 1 ? " chapitres" : " chapitre");
             var finished = progress.Present > 0 && progress.Done >= progress.Present && !progress.HasGoal ? "tous terminés"
                 : progress.Done.ToString("N0", culture) + (progress.Done > 1 ? " terminés" : " terminé");
-            names.Children.Add(new TextBlock { Text = chapters + " · " + finished, Foreground = Chrome.FaintText, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0) });
+            // LE STATUT DU LIVRE (04/12, Rémi) : le dernier palier franchi, en couleur d'accent, à la suite des
+            // chapitres terminés — son nom a quitté la barre, où sa puce reste.
+            var stage = Skins.MilestonesPassed(share);
+            var status = done ? "Terminé" : stage > 0 ? Skins.BookMilestonePassed[stage - 1] : null;
+            var subtitle = new TextBlock { Foreground = Chrome.FaintText, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 1, 0, 0), Tag = "book-status:" + (status ?? "") };
+            subtitle.Inlines.Add(new Avalonia.Controls.Documents.Run(chapters + " · " + finished));
+            if (status != null)
+            {
+                subtitle.Inlines.Add(new Avalonia.Controls.Documents.Run(" · "));
+                subtitle.Inlines.Add(new Avalonia.Controls.Documents.Run(status) { Foreground = done ? Chrome.Ok : Chrome.Accent, FontWeight = FontWeight.SemiBold });
+            }
+            names.Children.Add(subtitle);
             head.Children.Add(names);
             body.Children.Add(head);
 
             var bar = new MilestoneBar { Margin = new Thickness(0, 8, 0, 0) };
             bar.Show(share);
             body.Children.Add(bar);
-
-            // Les jalons franchis, puis « Terminé ».
-            var passed = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, MinHeight = 14, Margin = new Thickness(0, 2, 0, 0) };
-            var glyphs = new[] { "✦ ", "○ ", "▣ " };
-            var count = Skins.MilestonesPassed(share);
-            for (var i = 0; i < count; i++)
-            {
-                if (i > 0) passed.Children.Add(Stage("|", Chrome.FaintText, new Thickness(7, 0, 7, 0)));
-                passed.Children.Add(Stage(glyphs[i] + Skins.BookMilestonePassed[i].ToUpper(culture), Chrome.Accent, new Thickness(0)));
-            }
-            if (done)
-            {
-                if (count > 0) passed.Children.Add(Stage("|", Chrome.FaintText, new Thickness(7, 0, 7, 0)));
-                passed.Children.Add(Stage("✓ TERMINÉ", Chrome.Ok, new Thickness(0)));
-            }
-            body.Children.Add(passed);
 
             // Le rythme (b48) : échéance et taille, s'ils sont réglés.
             var pace = BookPace.Of(book, WordsOf, CharsOf, DateTime.Today);
@@ -582,6 +577,8 @@ namespace Marabook.App
             // Un livre TERMINÉ : la plaque de métal par-dessus le fond (série « Museum » ; rien ailleurs).
             var plaque = done ? Skin.Plaque() : null;
             if (plaque != null) layers.Children.Add(new Border { Background = plaque, IsHitTestVisible = false, Margin = new Thickness(-14, -10, -14, -9) });
+            // Un livre terminé sous « Ascension » : la poussière d'or qui monte du bas de la carte (04/12).
+            if (done && AscensionArt.On) layers.Children.Add(new GoldDust { Margin = new Thickness(-14, -10, -14, -9) });
             layers.Children.Add(body);
             var card = new Border
             {

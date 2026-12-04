@@ -48,8 +48,6 @@ namespace Marabook.App
         private bool _keyboardNav;        // flèches/Home/End en cours
 
         // Inline rename state
-        private TextBox _renameBox;
-        private bool _renameClosing;
 
         public event Action<BinderItem> SelectionChanged;
         public event Action<BinderItem, string> OccurrenceRequested; // double-clic sur un résultat de la recherche de la Pile (09/10)
@@ -150,7 +148,7 @@ namespace Marabook.App
                 if (!e.GetCurrentPoint(_tree).Properties.IsMiddleButtonPressed) return;
                 e.Handled = true;
                 var node = NodeFromSource(e.Source);
-                if (node == null || _renameBox != null) return;
+                if (node == null) return;
                 var item = node.Tag as BinderItem;
                 if (item == null || (item.IsCategory && MainWindow.IsPageKey(item.CategoryKey))) return;
                 if (CanOpenTab == null || !CanOpenTab()) return;
@@ -190,7 +188,7 @@ namespace Marabook.App
                 // Un lot, même d'UNE ligne, prime sur la ligne ouverte (21/11, Rémi :
                 // un chapitre coché dans un livre ouvert, Suppr emportait le livre).
                 var deleteKey = Ui.IsAction(e, "delete"); // le raccourci des Préférences, plus « Suppr » en dur (02/12)
-                if (deleteKey && _renameBox == null && _multi.Count > 0)
+                if (deleteKey && _multi.Count > 0)
                 {
                     e.Handled = true;
                     DeleteMany(MultiItems()); // tout le lot (1.0.3)
@@ -198,13 +196,13 @@ namespace Marabook.App
                 }
                 // Des cartes cochées dans la zone centrale priment aussi (le clavier
                 // peut être resté dans la Pile, sur le livre qui les contient).
-                if (deleteKey && _renameBox == null
+                if (deleteKey
                     && DeleteInterceptor != null && DeleteInterceptor())
                 {
                     e.Handled = true;
                     return;
                 }
-                if (deleteKey && _renameBox == null
+                if (deleteKey
                     && SelectedItem != null && !SelectedItem.IsCategory)
                 {
                     e.Handled = true;
@@ -237,7 +235,7 @@ namespace Marabook.App
                     }
                     return;
                 }
-                if (_rebuilding || _renameBox != null) return;
+                if (_rebuilding) return;
                 if (e.InitialPressMouseButton != MouseButton.Left) return; // le droit = le menu, rien d'autre (29/09)
                 var node = NodeFromSource(e.Source);
                 if (node == null || !node.IsSelected) return;
@@ -1232,136 +1230,10 @@ namespace Marabook.App
                 }
             }
 
-            // Double-click renames in place (folders included: expansion is on
-            // the chevron, Scrivener-style rename wins on the label).
-            if (!item.IsCategory && !item.IsOutOfBook) // Hors-livre : pas renommable (29/09)
-            {
-                var itemRef = item;
-                panel.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
-                {
-                    if (e.ClickCount != 2) return;
-                    e.Handled = true;
-                    BeginInlineRename(itemRef, panel, title);
-                };
-                // Le double tap d'un pavé tactile (22/11, Rémi) : il n'arrive pas toujours comme un
-                // « second clic » compté — le geste reconnu par Avalonia renomme lui aussi.
-                panel.DoubleTapped += delegate(object sender, TappedEventArgs e)
-                {
-                    e.Handled = true;
-                    BeginInlineRename(itemRef, panel, title);
-                };
-            }
+            // Plus de renommage au double-clic (04/12, Rémi) : il ne tombait jamais juste. « Renommer… »
+            // (clic droit, F2) ouvre une petite fenêtre — voir Rename.
             return panel;
         }
-
-        // ------------------------------------------------------- inline rename
-
-        /// <summary>Swaps the header label for a TextBox. Enter or clicking
-        /// elsewhere commits (undoable), Escape cancels.
-        /// 22/11/2026 (Rémi) — LE CHAMP NE SE LAISSE PLUS PRENDRE LE CLAVIER. Il
-        /// validait dès qu'il perdait le focus ; or le clavier lui était repris
-        /// sans que l'auteur ait rien fait : par la vue de l'élément qui finit de
-        /// s'ouvrir (le premier clic d'un double-clic l'ouvre, et l'éditeur prend
-        /// le clavier à la fin du chargement), ou par le menu contextuel qui se
-        /// referme. Le champ paraissait donc et disparaissait aussitôt — sauf sur
-        /// un élément déjà ouvert. Désormais il ne valide que sur un GESTE DE
-        /// L'AUTEUR : Entrée, Tab, un clic ailleurs, une touche qui mène ailleurs
-        /// (un raccourci), ou la fenêtre qui passe derrière une autre. Un focus
-        /// repris sans geste est simplement repris en retour.</summary>
-        private void BeginInlineRename(BinderItem item, StackPanel header, TextBlock title) { BeginInlineRename(item, header, title, null); }
-
-        /// <summary>typed : ce qui était déjà tapé quand la Pile s'est rebâtie sous le champ (null = le nom de l'élément).</summary>
-        private void BeginInlineRename(BinderItem item, StackPanel header, TextBlock title, string typed)
-        {
-            if (_renameBox != null) return; // one rename at a time
-            var index = header.Children.IndexOf(title);
-            if (index < 0) return;
-            var box = new TextBox
-            {
-                Text = typed ?? item.Title,
-                MinWidth = 120,
-                VerticalAlignment = VerticalAlignment.Center,
-                Tag = "pile-rename"
-            };
-            _renameBox = box;
-            _renameClosing = false;
-            header.Children.RemoveAt(index);
-            header.Children.Insert(index, box);
-
-            var top = TopLevel.GetTopLevel(this);
-            EventHandler<PointerPressedEventArgs> pressedElsewhere = null;
-            var lastKey = DateTime.MinValue;
-            Action<bool> finish = delegate(bool commit)
-            {
-                if (_renameClosing) return;
-                _renameClosing = true;
-                _renameBox = null;
-                if (top != null && pressedElsewhere != null) top.RemoveHandler(InputElement.PointerPressedEvent, pressedElsewhere);
-                var newTitle = (box.Text ?? "").Trim();
-                // Renommer n'est pas ouvrir : la sélection reste où elle était.
-                if (commit && newTitle.Length > 0 && newTitle != item.Title)
-                    RunAndSelect(new RenameItemAction(item, newTitle, _project), null, null); // les [[liens]] suivent (1.0.5)
-                else
-                    Rebuild(); // restore the plain label
-            };
-            // Un clic ailleurs valide — vu avant tout le monde, où qu'il tombe dans la fenêtre.
-            pressedElsewhere = delegate(object sender, PointerPressedEventArgs e)
-            {
-                var source = e.Source as Visual;
-                if (source != null && (ReferenceEquals(source, box) || box.IsVisualAncestorOf(source))) return;
-                finish(true);
-            };
-            if (top != null) top.AddHandler(InputElement.PointerPressedEvent, pressedElsewhere, RoutingStrategies.Tunnel);
-            box.AddHandler(InputElement.KeyDownEvent, delegate(object sender, KeyEventArgs e) { lastKey = DateTime.UtcNow; }, RoutingStrategies.Tunnel);
-            box.KeyDown += delegate(object sender, KeyEventArgs e)
-            {
-                if (e.Key == Key.Enter) { e.Handled = true; finish(true); }
-                else if (e.Key == Key.Escape) { e.Handled = true; finish(false); }
-                else if (e.Key == Key.Tab) { e.Handled = true; finish(true); }
-            };
-            Action takeFocus = delegate
-            {
-                if (_renameClosing || !ReferenceEquals(_renameBox, box) || TopLevel.GetTopLevel(box) == null) return;
-                if (!box.IsFocused) box.Focus();
-            };
-            box.LostFocus += delegate
-            {
-                if (_renameClosing) return;
-                var window = top as Window;
-                // Un geste de l'auteur l'a emmené ailleurs (une touche à l'instant), ou la fenêtre n'est plus devant : on valide.
-                if ((DateTime.UtcNow - lastKey).TotalMilliseconds < 400 || (window != null && !window.IsActive)) { finish(true); return; }
-                // Sinon le clavier a été repris sans geste (la vue qui s'ouvre, le menu qui se referme) : on le reprend.
-                Ui.Post(DispatcherPriority.Input, takeFocus);
-            };
-            // La Pile REBÂTIE sous le champ — ouvrir un élément la rebâtit, et le premier clic d'un double-clic
-            // l'ouvre : le champ renaît sur la nouvelle ligne, avec ce qui était déjà tapé. Si la ligne n'est
-            // plus là, ce qui est tapé est gardé.
-            box.DetachedFromVisualTree += delegate
-            {
-                if (_renameClosing) return;
-                Ui.Post(DispatcherPriority.Background, delegate
-                {
-                    if (_renameClosing || !ReferenceEquals(_renameBox, box) || TopLevel.GetTopLevel(box) != null) return;
-                    var text = box.Text;
-                    _renameClosing = true;
-                    _renameBox = null;
-                    if (top != null && pressedElsewhere != null) top.RemoveHandler(InputElement.PointerPressedEvent, pressedElsewhere);
-                    if (TryBeginRename(item, text)) return;
-                    var newTitle = (text ?? "").Trim();
-                    if (newTitle.Length > 0 && newTitle != item.Title) RunAndSelect(new RenameItemAction(item, newTitle, _project), null, null);
-                });
-            };
-            box.Loaded += delegate
-            {
-                box.Focus();
-                if (typed == null) box.SelectAll(); else box.CaretIndex = (box.Text ?? "").Length; // on reprend où l'on tapait
-            };
-            // …et une fois encore quand tout ce que le clic a lancé s'est posé.
-            Ui.Post(DispatcherPriority.Background, takeFocus);
-        }
-
-        /// <summary>Sonde : le champ de renommage ouvert dans la Pile, ou null.</summary>
-        internal TextBox RenameBoxForProbe { get { return _renameBox; } }
 
         private void OnNodeExpandedChanged(object sender, RoutedEventArgs e)
         {
@@ -2342,39 +2214,14 @@ namespace Marabook.App
             RunAndSelect(new PinItemAction(item), null, null);
         }
 
-        /// <summary>Ouvre le champ de renommage sur la ligne de cet élément, si elle est dans la Pile : ses
-        /// parents dépliés, amenée à l'écran, SANS être choisie. Vrai si le champ est ouvert.</summary>
-        private bool TryBeginRename(BinderItem item, string typed)
-        {
-            TreeViewItem node;
-            if (item == null || _renameBox != null || !_tree.IsVisible || !_nodesById.TryGetValue(item.Id, out node)) return false;
-            for (var parent = node.Parent as TreeViewItem; parent != null; parent = parent.Parent as TreeViewItem) parent.IsExpanded = true;
-            node.BringIntoView();
-            var header = node.Header as StackPanel;
-            TextBlock title = null;
-            if (header != null)
-                foreach (var child in header.Children)
-                    if (child is TextBlock && !(child is TextBox)) title = (TextBlock)child;
-            if (header == null || title == null) return false;
-            BeginInlineRename(item, header, title, typed);
-            return _renameBox != null;
-        }
-
+        /// <summary>RENOMMER (04/12/2026, Rémi) : une simple fenêtre, le nom dans un champ, « Renommer »
+        /// ou « Annuler ». Le champ qui s'ouvrait dans la Pile (double-clic, F2, menu) a disparu : il se
+        /// refermait ou validait à contretemps. La sélection ne bouge pas, l'élément n'est pas ouvert.</summary>
         public async void Rename(BinderItem item)
         {
             if (item == null) item = SelectedItem;
-            if (item == null || item.IsCategory) return;
-
-            TreeViewItem node;
-            if (_tree.IsVisible
-                && _nodesById.TryGetValue(item.Id, out node))
-            {
-                // Renommer n'est pas ouvrir (22/11, Rémi) : la ligne est montrée — ses parents dépliés, amenée
-                // à l'écran — sans être choisie. La choisir ouvrait l'élément, dont la vue prenait le clavier
-                // au champ : le renommage se refermait avant qu'on ait pu taper.
-                if (TryBeginRename(item, null)) return;
-            }
-            var answer = await InputDialog.Ask(Ui.OwnerOf(this), "Renommer", "Nouveau titre :", item.Title);
+            if (item == null || item.IsCategory || item.IsOutOfBook) return;
+            var answer = await InputDialog.Ask(Ui.OwnerOf(this), "Renommer", "Nouveau nom :", item.Title, "Renommer");
             if (answer == null || answer == item.Title) return;
             RunAndSelect(new RenameItemAction(item, answer, _project), null, null); // les [[liens]] suivent (1.0.5) ; la sélection ne bouge pas
         }
@@ -2384,7 +2231,7 @@ namespace Marabook.App
         public async void RenameQuiet(BinderItem item)
         {
             if (item == null || item.IsCategory) return;
-            var answer = await InputDialog.Ask(Ui.OwnerOf(this), "Renommer", "Nouveau titre :", item.Title);
+            var answer = await InputDialog.Ask(Ui.OwnerOf(this), "Renommer", "Nouveau nom :", item.Title, "Renommer");
             if (answer == null || answer == item.Title) return;
             RunAndSelect(new RenameItemAction(item, answer, _project), null, null); // les [[liens]] suivent (1.0.5)
         }
@@ -2626,7 +2473,7 @@ namespace Marabook.App
             // relâchement (un glisser emporte le lot) ; ailleurs, le lot tombe.
             // MAJ+clic (1.0.5) : la plage entre l'ancre et la ligne.
             if ((e.KeyModifiers & KeyModifiers.Shift) == KeyModifiers.Shift && !Ui.HasCommand(e.KeyModifiers)
-                && _renameBox == null && clicked != null && !clicked.IsCategory && e.ClickCount == 1)
+                && clicked != null && !clicked.IsCategory && e.ClickCount == 1)
             {
                 if (RangeMulti(clicked))
                 {
@@ -2636,7 +2483,7 @@ namespace Marabook.App
                     return;
                 }
             }
-            if (Ui.HasCommand(e.KeyModifiers) && _renameBox == null && clicked != null && !clicked.IsCategory && e.ClickCount == 1)
+            if (Ui.HasCommand(e.KeyModifiers) && clicked != null && !clicked.IsCategory && e.ClickCount == 1)
             {
                 if (ToggleMulti(clicked))
                 {
@@ -2648,7 +2495,7 @@ namespace Marabook.App
             }
             else if (_multi.Count > 0)
             {
-                if (clicked != null && _multi.Contains(clicked.Id) && e.ClickCount == 1 && _renameBox == null)
+                if (clicked != null && _multi.Contains(clicked.Id) && e.ClickCount == 1)
                 {
                     _dragCandidate = clicked;
                     _dragStart = e.GetPosition(_tree);

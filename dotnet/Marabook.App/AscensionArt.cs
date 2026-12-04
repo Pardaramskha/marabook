@@ -139,7 +139,7 @@ namespace Marabook.App
         internal const double IdleSeconds = 0.7;
 
         /// <summary>Ce qui fait repeindre un élément : le reflet des filets, celui des barres, la couronne qui tourne.</summary>
-        internal enum Kind { Gilt, Shine, Turn }
+        internal enum Kind { Gilt, Shine, Turn, Dust }
 
         private sealed class Mover { public WeakReference<Visual> Visual; public Kind Kind; }
 
@@ -258,6 +258,8 @@ namespace Marabook.App
             if (shining || _shining) { _shining = shining; Repaint(Kind.Shine); }
             // La couronne du nimbe : huit images par seconde lui suffisent.
             if (_ticks % 4 == 0) Repaint(Kind.Turn);
+            // La poussière d'or des livres terminés (04/12) : à chaque image, et seulement s'il y en a à l'écran.
+            Repaint(Kind.Dust);
         }
 
         internal static bool AnimatedForProbe(Visual visual) { foreach (var mover in Moved) { Visual held; if (mover.Visual.TryGetTarget(out held) && ReferenceEquals(held, visual)) return true; } return false; }

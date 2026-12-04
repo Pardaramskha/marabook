@@ -144,11 +144,11 @@ namespace Marabook.Model
         public static bool MuseumCaps(string id) { return Normalize(id) == MuseumAscent; }
 
         /// <summary>LA BARRE À JALONS d'un livre (24/11 au soir, d'après le menu « Musée » du jeu) : ce
-        /// qu'un livre a franchi quand la part de ses chapitres TERMINÉS atteint 25, 60 puis 95 %.
+        /// qu'un livre a franchi quand la part de ses chapitres TERMINÉS atteint 25, 50 puis 75 % (seuils et noms du 04/12).
         /// Part, nom court du jalon, mention une fois franchi.</summary>
-        public static readonly double[] BookMilestones = { 0.25, 0.60, 0.95 };
-        public static readonly string[] BookMilestoneNames = { "Premier jet", "Bêta", "Relu" };
-        public static readonly string[] BookMilestonePassed = { "Premier jet bouclé", "Bêta lancée", "Prêt pour le BAT" };
+        public static readonly double[] BookMilestones = { 0.25, 0.50, 0.75 };
+        public static readonly string[] BookMilestoneNames = { "Base décente", "À faire relire", "En bonne voie" };
+        public static readonly string[] BookMilestonePassed = { "Base décente", "À faire relire", "En bonne voie" };
 
         /// <summary>Le nombre de jalons franchis à cette part (0 à 1).</summary>
         public static int MilestonesPassed(double ratio)

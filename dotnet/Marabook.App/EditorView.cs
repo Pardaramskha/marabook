@@ -708,6 +708,13 @@ namespace Marabook.App
                 + "comparatif avant/après, puis application");
             dialogues.Click += delegate { RunDialogues(); };
             panel.Children.Add(dialogues);
+            // « Trimmer » (04/12, Rémi) : toutes les lignes vides de l'écrit, d'un coup.
+            var trimmer = BigSquare("caret-line-up-bold", "Trimmer",
+                "Supprime toutes les lignes vides de l'écrit — utile après un import Word, où l'espace après "
+                + "un paragraphe devient souvent un saut de ligne. Annulable");
+            trimmer.Tag = "ribbon-trimmer";
+            trimmer.Click += delegate { RunTrimmer(); };
+            panel.Children.Add(trimmer);
             panel.Children.Add(VerticalRuleTall());
             var options = BigSquare("gear-six-bold", "Options",
                 "Préréglage (Imprimerie nationale, souple, minimal) et règles de la passe typographique");
@@ -737,6 +744,31 @@ namespace Marabook.App
             _formatTab = panel;
             return panel;
         }
+
+        /// <summary>« Trimmer » (04/12) : les lignes vides de l'écrit ouvert s'en vont, en un cran d'annulation
+        /// (et sous un instantané automatique, comme les passes). Rend le nombre de lignes retirées.</summary>
+        public int RunTrimmer()
+        {
+            if (_item == null || !ComposedActive) return 0;
+            int removed;
+            var kept = Trimmer.Kept(_item.Document, out removed);
+            if (removed <= 0)
+            {
+                if (!TrimmerQuietForProbe) MessageDialog.Show(Ui.OwnerOf(this), "Aucune ligne vide dans cet écrit.", "Trimmer", MessageButtons.OK, MessageIcon.Information);
+                return 0;
+            }
+            if (_project != null && SnapshotStore.GuardBeforeTypography(_project, _item, Settings.AppSettings.SnapshotCap) != null)
+            {
+                var taken = SnapshotsChanged;
+                if (taken != null) taken();
+            }
+            _composed.ReplaceParagraphs(kept);
+            RunCheck();
+            return removed;
+        }
+
+        /// <summary>Sonde : pas de fenêtre quand il n'y a rien à retirer.</summary>
+        internal bool TrimmerQuietForProbe;
 
         /// <summary>La passe : sur le pivot entier (jamais une sélection),
         /// comparatif, application en un cran d'annulation.</summary>

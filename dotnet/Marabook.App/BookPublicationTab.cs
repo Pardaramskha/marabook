@@ -76,7 +76,7 @@ namespace Marabook.App
             Children.Add(BookPanelParts.Caption("Tailles", 18));
             _sizes = new Grid();
             for (var c = 0; c < 4; c++)
-                _sizes.ColumnDefinitions.Add(new ColumnDefinition { Width = c == 0 ? new GridLength(260) : new GridLength(110) });
+                _sizes.ColumnDefinitions.Add(c == 0 ? new ColumnDefinition { Width = GridLength.Auto, MinWidth = 260 } : new ColumnDefinition { Width = new GridLength(110) }); // la première à la largeur de son plus long libellé (04/12 : « Hors récit… » était coupé)
             Children.Add(_sizes);
         }
 
@@ -262,7 +262,7 @@ namespace Marabook.App
             var culture = CultureInfo.CurrentCulture;
             _sizes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var row = _sizes.RowDefinitions.Count - 1;
-            Cell(row, 0, new TextBlock { Text = label, Foreground = Chrome.Ink, Margin = new Thickness(0, 2, 0, 2) });
+            Cell(row, 0, new TextBlock { Text = label, Foreground = Chrome.Ink, Margin = new Thickness(0, 2, 18, 2), Tag = "size-label" });
             Cell(row, 1, Number(words.ToString("N0", culture)));
             Cell(row, 2, Number(signs.ToString("N0", culture)));
             Cell(row, 3, Number(_pageCounter == null ? "—" : pages.ToString("N0", culture)));

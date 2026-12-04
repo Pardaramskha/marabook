@@ -1005,7 +1005,7 @@ namespace Marabook.App
             _homeView.RenameRequested += RenameProject;
             _homeView.Sprint = SprintStatusNow;
             _homeView.SprintRequested += StartSprint;   // « Lancer un sprint » de l'Accueil (24/11)
-            _homeView.GoalRequested += ShowJournal;     // « Régler l'objectif » : il se règle au Journal
+            _homeView.GoalRequested += ShowDailyGoal;   // « Régler l'objectif » : sa fenêtre à lui (04/12)
             _homeView.SprintsEnabled = delegate { return Profiles.Enabled(Profiles.Sprints); };
             _homeView.WordsOf = WordsOfItem;
             _homeView.CharsOf = CharsOfItem;
@@ -1139,7 +1139,6 @@ namespace Marabook.App
             // journal (JournalDialog) l'héberge le temps qu'elle est ouverte.
             _journalView = new JournalView { IsVisible = false, Background = Brushes.Transparent }; // le fond est celui de la fenêtre
             _journalView.Changed += delegate { MarkDirty(); CheckDailyGoal(); };
-            _journalView.SprintRequested += delegate { CloseJournal(); StartSprint(); }; // « Démarrer un sprint » de la carte Sprints (14/09) : le journal se referme, on va écrire
             _journalView.SecretAchievementClicked += OnSecretAchievementClicked; // les succès secrets (31/10)
 
             // Sortie du mode calme : une pastille discrète en haut à droite des
@@ -3990,6 +3989,7 @@ namespace Marabook.App
         internal bool JournalWindowShownForProbe { get { return _journalDialog != null && _journalDialog.IsVisible; } }
         internal Window JournalWindowForProbe { get { return _journalDialog; } }
         internal void CloseJournalForProbe() { CloseJournal(); }
+        internal JournalView JournalViewForProbe { get { return _journalView; } }
 
         // ----- routing to whichever editor is on screen -----
 
@@ -4518,6 +4518,20 @@ namespace Marabook.App
                 return null;
             }
             throw new InvalidOperationException("format non pris en charge (" + ext + ")");
+        }
+
+        /// <summary>L'OBJECTIF JOURNALIER (04/12, Rémi) : il a quitté le Journal pour une fenêtre à lui,
+        /// ouverte par « Régler l'objectif » de l'Accueil.</summary>
+        private async void ShowDailyGoal()
+        {
+            if (_project == null) return;
+            var answer = await DailyGoalDialog.Ask(this, _project.Journal.DailyGoal);
+            if (answer == null || answer.Value == _project.Journal.DailyGoal) return;
+            _project.Journal.DailyGoal = answer.Value;
+            MarkDirty();
+            if (_homeView.IsVisible) _homeView.Refresh();
+            _journalView.Refresh();
+            UpdateStats();
         }
 
         // ---------------------------------------------------------------- importer depuis un .plot (04/12)

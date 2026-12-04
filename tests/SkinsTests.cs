@@ -71,8 +71,9 @@ namespace Marabook.Tests
             t.Check(Skins.MuseumCaps(Skins.MuseumAscent) && !Skins.MuseumPill(Skins.MuseumAscent) && Skins.MuseumPill(Skins.MuseumFire) && Skins.MuseumPill(Skins.MuseumWood) && Skins.MuseumPill(Skins.MuseumOath) && !Skins.MuseumCaps(Skins.MuseumFire) && !Skins.MuseumPill(Skins.Modern),
                 "…titres en capitales et pas de pilule de sélection ; les trois autres ont la pilule");
             // La barre à jalons d'un livre.
-            t.Check(Skins.MilestonesPassed(0) == 0 && Skins.MilestonesPassed(0.24) == 0 && Skins.MilestonesPassed(0.25) == 1 && Skins.MilestonesPassed(0.72) == 2 && Skins.MilestonesPassed(0.95) == 3 && Skins.MilestonesPassed(1) == 3,
-                "les jalons d'un livre : 25 % premier jet, 60 % bêta, 95 % relu");
+            t.Check(Skins.MilestonesPassed(0) == 0 && Skins.MilestonesPassed(0.24) == 0 && Skins.MilestonesPassed(0.25) == 1 && Skins.MilestonesPassed(0.49) == 1 && Skins.MilestonesPassed(0.5) == 2 && Skins.MilestonesPassed(0.72) == 2 && Skins.MilestonesPassed(0.75) == 3 && Skins.MilestonesPassed(1) == 3
+                && Skins.BookMilestoneNames[0] == "Base décente" && Skins.BookMilestoneNames[1] == "À faire relire" && Skins.BookMilestoneNames[2] == "En bonne voie",
+                "les jalons d'un livre : 25 % base décente, 50 % à faire relire, 75 % en bonne voie");
             t.Check(Skins.BookMilestones.Length == 3 && Skins.BookMilestoneNames.Length == 3 && Skins.BookMilestonePassed.Length == 3, "…trois jalons, chacun son nom et sa mention");
 
             // L'accent : celui choisi, sinon celui du skin, sinon l'indigo.

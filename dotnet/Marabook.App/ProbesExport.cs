@@ -137,6 +137,8 @@ namespace Marabook.App
                 Check(dialog.PresetForProbe.RectoStarts && !dialog.PresetForProbe.DropBlankPages && !dialog.FooterForProbe.Contains("modifié"), "…et revenir à la belle page rend le BAT tel quel");
 
                 // Les infobulles (20/11) : une option grisée dit pourquoi ; une case n'est pas plus large que son libellé.
+                var uniform = dialog.ControlForProbe<CheckBox>("export-uniform-color");
+                Check(uniform != null && uniform.IsEnabled && uniform.IsChecked != true && (uniform.Content as string ?? "").Contains("une seule couleur"), "Options › Mise en forme : « Tout le texte d'une seule couleur », coupée d'office (04/12)");
                 var comments = dialog.ControlForProbe<CheckBox>("export-comments");
                 Check(!comments.IsEnabled && ToolTip.GetShowOnDisabled(comments) && (dialog.TipForProbe("export-comments") ?? "").Contains("propres à Word"), "option grisée : son infobulle dit pourquoi (« " + dialog.TipForProbe("export-comments") + " »)");
                 Check((dialog.TipForProbe("export-drop-caps") ?? "").StartsWith("Ne vaut que pour un EPUB") && !dialog.ControlForProbe<CheckBox>("export-drop-caps").IsEnabled, "la lettrine, hors EPUB : grisée, et elle le dit");

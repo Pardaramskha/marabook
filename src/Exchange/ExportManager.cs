@@ -165,6 +165,7 @@ namespace Marabook.Exchange
         public double MaxFontPt;              // 0 = libre ; sinon toute police plus grande y revient
         public double LineSpacing;            // 0 = celui des styles ; sinon ce multiple du corps (1,25…)
         public bool Comments = true;          // Word : les annotations partent en commentaires
+        public bool UniformColor;             // tout le texte d'une seule couleur, l'encre (04/12) : un passage coloré oublié dans un gros manuscrit
 
         // --- PDF
         public bool Links;                    // liens cliquables entre les éléments exportés
@@ -202,7 +203,7 @@ namespace Marabook.Exchange
             var sb = new StringBuilder();
             sb.Append(ExportFormats.Normalize(Format)).Append('|').Append(ExportPages.Normalize(Pages));
             foreach (var flag in new[] { TitlePage, ChapterHeadings, NumberChapters, PageBreakPerText, RectoStarts, HeadersFooters, PlainMargins, Comments, Links, Outline, BookBleed, CropMarks, BleedGuides, Cmyk, Booklet, Cover, CheckConsistency,
-                DropBlankPages, SplitTypes, SplitBooks, SplitFolders, SplitSubfolders, SplitOwnPage, DropCaps, OpeningSmallCaps, Kindle, PdfX, OneFilePerText })
+                DropBlankPages, SplitTypes, SplitBooks, SplitFolders, SplitSubfolders, SplitOwnPage, DropCaps, OpeningSmallCaps, Kindle, PdfX, OneFilePerText, UniformColor })
                 sb.Append(flag ? '1' : '0');
             sb.Append('|').Append(MaxFontPt.ToString("0.##", CultureInfo.InvariantCulture))
               .Append('|').Append(LineSpacing.ToString("0.##", CultureInfo.InvariantCulture))
@@ -219,7 +220,7 @@ namespace Marabook.Exchange
             o["titlePage"] = TitlePage; o["chapterHeadings"] = ChapterHeadings; o["numberChapters"] = NumberChapters;
             o["pageBreakPerText"] = PageBreakPerText; o["rectoStarts"] = RectoStarts;
             o["headersFooters"] = HeadersFooters; o["plainMargins"] = PlainMargins;
-            o["maxFontPt"] = MaxFontPt; o["lineSpacing"] = LineSpacing; o["comments"] = Comments;
+            o["maxFontPt"] = MaxFontPt; o["lineSpacing"] = LineSpacing; o["comments"] = Comments; o["uniformColor"] = UniformColor;
             o["links"] = Links; o["outline"] = Outline;
             o["bleedMm"] = BleedMm; o["bookBleed"] = BookBleed; o["cropMarks"] = CropMarks; o["bleedGuides"] = BleedGuides;
             o["cmyk"] = Cmyk; o["booklet"] = Booklet; o["cover"] = Cover; o["checkConsistency"] = CheckConsistency;
@@ -251,6 +252,7 @@ namespace Marabook.Exchange
             preset.PlainMargins = Json.AsBool(Json.Field(o, "plainMargins"), false);
             preset.MaxFontPt = Math.Max(0, Math.Min(72, Json.AsDouble(Json.Field(o, "maxFontPt"), 0)));
             preset.LineSpacing = Math.Max(0, Math.Min(3, Json.AsDouble(Json.Field(o, "lineSpacing"), 0)));
+            preset.UniformColor = Json.AsBool(Json.Field(o, "uniformColor"), false);
             preset.Comments = Json.AsBool(Json.Field(o, "comments"), true);
             preset.Links = Json.AsBool(Json.Field(o, "links"), false);
             preset.Outline = Json.AsBool(Json.Field(o, "outline"), false);
@@ -835,10 +837,10 @@ namespace Marabook.Exchange
     }
 
     /// <summary>La mise en forme imposée par un préréglage (le manuscrit
-    /// papier) : polices plafonnées, interligne unifié.</summary>
+    /// papier) : polices plafonnées, interligne unifié, texte d'une seule couleur (04/12).</summary>
     public static class ExportTypography
     {
-        public static bool Applies(ExportPreset preset) { return preset != null && (preset.MaxFontPt > 0 || preset.LineSpacing > 0); }
+        public static bool Applies(ExportPreset preset) { return preset != null && (preset.MaxFontPt > 0 || preset.LineSpacing > 0 || preset.UniformColor); }
 
         /// <summary>La feuille de styles de l'export : une copie plafonnée et
         /// ré-interlignée, ou la feuille telle quelle.</summary>
@@ -859,6 +861,7 @@ namespace Marabook.Exchange
                     if (preset.LineSpacing <= 0 && style.LineHeight > 1) style.LineHeight = Math.Round(style.LineHeight * ratio * 100) / 100;
                 }
                 if (preset.LineSpacing > 0) style.LineHeight = Math.Round(style.FontSize * preset.LineSpacing * 100) / 100;
+                if (preset.UniformColor) style.Color = null; // l'encre, pour tous
             }
             return copy;
         }
@@ -874,34 +877,43 @@ namespace Marabook.Exchange
             foreach (var note in document.Footnotes)
             {
                 var kept = note;
-                if (limit > 0 && HasBig(note.Runs, limit)) { kept = note.Clone(); kept.Id = note.Id; kept.SetRuns(Cap(note.Runs, limit)); }
+                if (HasBig(note.Runs, limit, preset.UniformColor)) { kept = note.Clone(); kept.Id = note.Id; kept.SetRuns(Cap(note.Runs, limit, preset.UniformColor)); }
                 copy.Footnotes.Add(kept);
             }
             foreach (var paragraph in document.Paragraphs)
             {
-                if (limit <= 0 || !HasBig(paragraph.Runs, limit)) { copy.Paragraphs.Add(paragraph); continue; }
+                if (!HasBig(paragraph.Runs, limit, preset.UniformColor)) { copy.Paragraphs.Add(paragraph); continue; }
                 var shell = PivotEdit.CloneParagraphShell(paragraph);
-                shell.Runs.AddRange(Cap(paragraph.Runs, limit));
+                shell.Runs.AddRange(Cap(paragraph.Runs, limit, preset.UniformColor));
                 copy.Paragraphs.Add(shell);
             }
             return copy;
         }
 
-        private static bool HasBig(IEnumerable<TextRun> runs, double limit)
+        /// <summary>Un passage à reprendre : trop grand (limit > 0), ou coloré quand tout doit prendre l'encre.</summary>
+        private static bool Touched(TextRun run, double limit, bool plain)
         {
-            foreach (var run in runs) if (run.FontSize.HasValue && run.FontSize.Value > limit && run.ImageId == null) return true;
+            if (run.ImageId != null) return false;
+            if (limit > 0 && run.FontSize.HasValue && run.FontSize.Value > limit) return true;
+            return plain && run.Color != null;
+        }
+
+        private static bool HasBig(IEnumerable<TextRun> runs, double limit, bool plain)
+        {
+            foreach (var run in runs) if (Touched(run, limit, plain)) return true;
             return false;
         }
 
-        private static List<TextRun> Cap(IEnumerable<TextRun> runs, double limit)
+        private static List<TextRun> Cap(IEnumerable<TextRun> runs, double limit, bool plain)
         {
             var list = new List<TextRun>();
             foreach (var run in runs)
             {
-                if (!run.FontSize.HasValue || run.FontSize.Value <= limit || run.ImageId != null || PivotEdit.IsElement(run)) { list.Add(run); continue; }
+                if (!Touched(run, limit, plain) || PivotEdit.IsElement(run)) { list.Add(run); continue; }
                 var clone = PivotEdit.CloneFormat(run);
                 clone.Text = run.Text;
-                clone.FontSize = limit;
+                if (limit > 0 && run.FontSize.HasValue && run.FontSize.Value > limit) clone.FontSize = limit;
+                if (plain) clone.Color = null;
                 list.Add(clone);
             }
             return list;

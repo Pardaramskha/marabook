@@ -167,6 +167,16 @@ namespace Marabook.App
                 var expected = texts.Count == 0 ? 0 : HomeView.DoneShare(BookProgress.Of(book));
                 Check(book == null || (books.Contains(book) && bar != null && Math.Abs(bar.Ratio - expected) < 0.001), "…une carte par livre, à barre à jalons (" + books.Count + " livre(s), « " + (book == null ? "" : book.Title) + " » à " + (expected * 100).ToString("0") + " %)");
                 Check(book == null || texts.Count == 0 || Skins.MilestonesPassed(expected) >= 2, "…ce livre a franchi au moins deux jalons");
+                // Les paliers du 04/12 : un palier franchi garde sa puce, son nom monte en sous-titre.
+                if (book != null && texts.Count > 0 && bar != null)
+                {
+                    var stage = Skins.MilestonesPassed(expected);
+                    var status = view.GetVisualDescendants().OfType<TextBlock>().Select(delegate(TextBlock block) { return block.Tag as string; }).FirstOrDefault(delegate(string tag) { return tag != null && tag.StartsWith("book-status:") && tag.Length > 12; });
+                    Check(bar.LabelsForProbe.Count == Skins.BookMilestones.Length - stage && !bar.LabelsForProbe.Any(delegate(string label) { return label.Contains(Skins.BookMilestoneNames[0].ToUpper()); }),
+                        "…la barre ne nomme plus que les paliers à venir (" + string.Join(" | ", bar.LabelsForProbe.ToArray()) + ")");
+                    Check(status == "book-status:" + Skins.BookMilestonePassed[stage - 1], "…le dernier palier franchi est dit en sous-titre, après les chapitres terminés (« " + (status ?? "rien").Replace("book-status:", "") + " »)");
+                    Check(bar.Height == (ascent ? 39 : 33), "…" + (ascent ? "sous « Ascension », la barre est plus haute : liseré de métal, bouts en losange, puces agrandies" : "la barre garde sa hauteur"));
+                }
                 Shot(shell, "museum-" + id + "-accueil.png");
 
                 // Un livre TERMINÉ : la plaque.
@@ -175,6 +185,24 @@ namespace Marabook.App
                 for (var i = 0; i < 2; i++) await Settle();
                 bar = book == null ? null : view.MilestonesOfForProbe(book);
                 Check(book == null || texts.Count == 0 || (bar != null && bar.Ratio > 0.999), "…un livre dont tous les chapitres sont terminés est à 100 %");
+                if (book != null && texts.Count > 0)
+                {
+                    var dust = view.GetVisualDescendants().OfType<GoldDust>().Count();
+                    Check(ascent ? dust >= 1 : dust == 0, ascent ? "…sous « Ascension », un livre terminé porte sa poussière d'or (" + dust + ")" : "…pas de poussière d'or hors d'« Ascension »");
+                    Check(bar != null && bar.LabelsForProbe.Count == 0 && view.GetVisualDescendants().OfType<TextBlock>().Any(delegate(TextBlock block) { return "book-status:Terminé".Equals(block.Tag); }), "…terminé : plus aucun nom sous la barre, « Terminé » en sous-titre");
+                }
+                if (ascent && book != null && texts.Count > 0)
+                {
+                    // La poussière ne se peint que si les animations tournent : la sonde les force, le temps d'une image.
+                    var forced = AscensionArt.ForcedForBench;
+                    AscensionArt.ForcedForBench = true;
+                    var dustView = view.GetVisualDescendants().OfType<GoldDust>().FirstOrDefault();
+                    if (dustView != null) dustView.InvalidateVisual();
+                    for (var i = 0; i < 3; i++) await Settle();
+                    Check(dustView != null && dustView.PaintedForProbe > 5, "…ses particules sont peintes quand les animations tournent (" + (dustView == null ? 0 : dustView.PaintedForProbe) + ")");
+                    Shot(shell, "museum-" + id + "-accueil-poussiere.png");
+                    AscensionArt.ForcedForBench = forced;
+                }
                 Shot(shell, "museum-" + id + "-accueil-termine.png");
             }
             finally
