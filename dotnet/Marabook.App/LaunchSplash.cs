@@ -33,10 +33,9 @@ namespace Marabook.App
     {
         /// <summary>La taille à l'écran : l'image (885 × 700) à 60 % — nette sur un écran à 150 %.</summary>
         public const double ShownWidth = 531, ShownHeight = 420;
-        public const int FloorMs = 1000, CapMs = 7000, PreviewMs = 6000;
+        public const int FloorMs = 2000, CapMs = 7000, PreviewMs = 6000;
         private const double RingSize = 26, RingStroke = 3, RingMargin = 20;
         private static readonly Color Ink = Color.FromRgb(0x1A, 0x18, 0x15);   // l'encre du titre de l'image
-        private static readonly Color Paper = Color.FromRgb(0xE9, 0xDF, 0xCB); // son papier, sous l'image tant qu'elle se décode
 
         private readonly Path _arc;
         private readonly Stopwatch _shown = new Stopwatch();
@@ -61,10 +60,13 @@ namespace Marabook.App
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ShowInTaskbar = !preview;
             ShowActivated = true;
-            Background = new SolidColorBrush(Paper);
+            // L'image a des COINS ARRONDIS (transparents) : la fenêtre elle-même est transparente, rien
+            // ne se peint derrière — ni fond, ni cadre, le bureau se voit dans les coins (04/12, Rémi).
+            TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
+            Background = Brushes.Transparent;
             Tag = "launch-splash";
 
-            var root = new Grid { Width = ShownWidth, Height = ShownHeight, ClipToBounds = true };
+            var root = new Grid { Width = ShownWidth, Height = ShownHeight, Background = null };
             var picture = Picture();
             if (picture != null)
             {
@@ -100,8 +102,6 @@ namespace Marabook.App
             };
             ring.Children.Add(_arc);
             root.Children.Add(ring);
-            // Un filet d'encre autour : sans bordure de fenêtre, le papier clair se perdrait sur un bureau clair.
-            root.Children.Add(new Border { BorderBrush = new SolidColorBrush(Ink, 0.35), BorderThickness = new Thickness(1), IsHitTestVisible = false });
             Content = root;
 
             _arc.AttachedToVisualTree += delegate { Spin(); };
@@ -120,7 +120,7 @@ namespace Marabook.App
             }
         }
 
-        /// <summary>L'image embarquée (null si elle manque : le papier nu, l'anneau quand même).</summary>
+        /// <summary>L'image embarquée (null si elle manque : l'anneau seul).</summary>
         private static Bitmap Picture()
         {
             try

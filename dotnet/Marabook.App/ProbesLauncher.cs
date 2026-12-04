@@ -42,6 +42,10 @@ namespace Marabook.App
                     && splash.WindowStartupLocation == WindowStartupLocation.CenterScreen, "…sans barre de titre ni habit de dialogue, au milieu de l'écran");
                 Check(Math.Abs(splash.Bounds.Width - LaunchSplash.ShownWidth) < 1 && Math.Abs(splash.Bounds.Height - LaunchSplash.ShownHeight) < 1,
                     "…petite : " + LaunchSplash.ShownWidth + " × " + LaunchSplash.ShownHeight + " (" + splash.Bounds.Width + " × " + splash.Bounds.Height + ")");
+                var clear = splash.Background as Avalonia.Media.ISolidColorBrush;
+                Check(clear != null && clear.Color.A == 0 && splash.TransparencyLevelHint.Contains(WindowTransparencyLevel.Transparent)
+                    && !((Control)splash.Content).GetVisualDescendants().OfType<Border>().Any(delegate(Border border) { return border.BorderThickness.Left > 0 || border.Background != null; }),
+                    "…fenêtre transparente, sans fond ni cadre : les coins arrondis de l'image laissent voir le bureau");
                 var picture = splash.GetVisualDescendants().OfType<Image>().FirstOrDefault(delegate(Image image) { return "launch-picture".Equals(image.Tag); });
                 var bitmap = picture == null ? null : picture.Source as Avalonia.Media.Imaging.Bitmap;
                 Check(bitmap != null && bitmap.PixelSize.Width == 885 && bitmap.PixelSize.Height == 700 && Math.Abs(picture.Bounds.Width - LaunchSplash.ShownWidth) < 1 && Math.Abs(picture.Bounds.Height - LaunchSplash.ShownHeight) < 1,
