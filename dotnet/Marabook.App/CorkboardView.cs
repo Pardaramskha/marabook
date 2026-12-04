@@ -1443,7 +1443,7 @@ namespace Marabook.App
             {
                 Width = 170,
                 Cursor = new Cursor(StandardCursorType.Hand),
-                Background = Chrome.CardBg,
+                Background = Skin.TileGround(),
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
@@ -1686,7 +1686,7 @@ namespace Marabook.App
                 {
                     Cursor = new Cursor(StandardCursorType.Hand),
                     Width = 210,
-                    Background = Chrome.CardBg,
+                    Background = Skin.TileGround(),
                     BorderBrush = selected ? (IBrush)Chrome.Accent : Chrome.Border,
                     BorderThickness = new Thickness(selected ? 2 : 1),
                     CornerRadius = new CornerRadius(8),
@@ -1706,7 +1706,7 @@ namespace Marabook.App
                 Width = 210,
                 MinHeight = 130,
                 Cursor = new Cursor(StandardCursorType.Hand), // la main sur toute carte (27/10, Rémi)
-                Background = Chrome.CardBg,
+                Background = Skin.TileGround(),
                 // La sélection et le liseré de divergence colorent la bordure ;
                 // la couleur personnelle vit en dégradé dans la barre de titre.
                 BorderBrush = over ? Chrome.Danger : selected ? (IBrush)Chrome.Accent : Chrome.Border,

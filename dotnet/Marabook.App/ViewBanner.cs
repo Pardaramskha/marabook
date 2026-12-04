@@ -28,7 +28,7 @@ namespace Marabook.App
             BorderBrush = Chrome.Border;
             BorderThickness = new Thickness(0, 0, 0, 1);
             Padding = new Thickness(16, 8, 16, 8);
-            MinHeight = Buttons.Bar + 16; // une même hauteur partout, que les boutons soient compacts ou non
+            MinHeight = Buttons.Bar + 17; // une même hauteur partout, boutons ou non : la hauteur d'un bouton, les marges, et le filet du bas (04/12 : il manquait, d'où 1 px d'écart)
             Tag = BannerTag;
             var row = new DockPanel();
             DockPanel.SetDock(Actions, Dock.Right);

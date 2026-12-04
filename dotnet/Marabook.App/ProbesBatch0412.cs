@@ -100,6 +100,28 @@ namespace Marabook.App
                 goal = null;
                 await Settle();
 
+                // ================================================== le bandeau du Livre : une seule hauteur
+                var anyBook = project.AllItems().FirstOrDefault(delegate(BinderItem item) { return item.Kind == ItemKind.Book; });
+                var bookPage = shell.BookViewForProbe;
+                var pageTabs = bookPage == null ? null : bookPage.TabsForProbe as TabControl;
+                if (anyBook != null && pageTabs != null)
+                {
+                    shell.Binder.SelectItem(anyBook.Id, true);
+                    for (var i = 0; i < 4; i++) await Settle();
+                    var heights = new List<double>();
+                    var tabWas = pageTabs.SelectedIndex;
+                    for (var i = 0; i < pageTabs.ItemCount; i++)
+                    {
+                        pageTabs.SelectedIndex = i;
+                        for (var k = 0; k < 2; k++) await Settle();
+                        var banner = bookPage.BannerForProbe;
+                        heights.Add(banner == null ? -1 : Math.Round(banner.Bounds.Height, 1));
+                    }
+                    pageTabs.SelectedIndex = tabWas;
+                    await Settle();
+                    Check(heights.Count >= 4 && heights.Distinct().Count() == 1 && heights[0] > 40, "Livre : le bandeau du titre garde la même hauteur d'un onglet à l'autre, boutons ou non (" + string.Join(" | ", heights.Select(delegate(double h) { return h.ToString("0.#"); }).ToArray()) + ")");
+                }
+
                 // ================================================== Publication › Tailles
                 var book = project.AllItems().FirstOrDefault(delegate(BinderItem item) { return item.Kind == ItemKind.Book; });
                 var tab = shell.GetLogicalDescendants().OfType<BookPublicationTab>().FirstOrDefault();

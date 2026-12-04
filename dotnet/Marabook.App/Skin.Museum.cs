@@ -73,7 +73,9 @@ namespace Marabook.App
         private static readonly double[] AscentLight = {
             1, 0.971, 0.045,   7, 1.035, 0.078,   0, 0.937, 0.088,   140, 0, 0.116,   0, 0.937, 0.102,   2, 0.243, -0.061,
             // L'accent du clair FONCÉ d'un cran (26/11 : l'or à 0,42 de clarté manquait de contraste sur le bleu très pâle — comme Bois Blanc fonce le sien).
-            -3, 0.425, 0.686,   0, 0.60, 0.31,   0, 0.58, 0.235,   0, 0.563, 0.359,   -1, 0.45, 0.608,   134, 0.904, 0.451 };
+            // …puis RAVIVÉ le 04/12 (Rémi : « sombre et terne », le filet des onglets surtout) : saturation et clarté relevées — le filet (ligne 6)
+            // et l'éclat (ligne 9) suivent ; l'accent fort (ligne 8), qui porte du texte, reste sombre.
+            -3, 0.62, 0.60,   0, 0.84, 0.40,   0, 0.72, 0.26,   0, 0.86, 0.47,   -1, 0.45, 0.608,   134, 0.904, 0.451 };
 
         /// <summary>Le fond effectif : celui choisi (borné par le mode), sinon celui du skin.</summary>
         private static Color MuseumGround(bool dark)
@@ -587,6 +589,10 @@ namespace Marabook.App
             // Le losange est À CHEVAL sur le bord haut de l'onglet : un onglet rogne d'office ce qui dépasse de son cadre
             // (26/11, Rémi : « tronqué, il n'apparaît pleinement que pendant la transition ») — sous « Ascension », il ne rogne plus.
             styles.Add(Rule(x => x.OfType<TabItem>(), new Setter(Visual.ClipToBoundsProperty, false)));
+            // Au clair, un onglet qui n'est pas choisi se lisait mal sur le bleu pâle (04/12, Rémi) : son libellé fonce d'un cran — l'encre, à peine adoucie.
+            if (!dark)
+                styles.Add(Rule(x => x.OfType<TabItem>().Not(y => y.Class(":disabled")).Template().OfType<Border>().Name("Bg"),
+                    new Setter(Avalonia.Controls.Documents.TextElement.ForegroundProperty, new SolidColorBrush(RestingTabInk()))));
             styles.Add(Rule(x => x.OfType<TabItem>().Class(":selected"), new Setter(TemplatedControl.BackgroundProperty, tabFill), new Setter(TemplatedControl.BorderBrushProperty, AscensionArt.GiltLine())));
             styles.Add(Rule(x => x.OfType<TabItem>().Class(":selected").Template().OfType<Border>().Name("Bg"),
                 new Setter(Avalonia.Controls.Documents.TextElement.ForegroundProperty, dark ? (IBrush)Chrome.Glow : Chrome.Ink)));
@@ -596,8 +602,37 @@ namespace Marabook.App
         /// barre de métal à gauche, et prend un dégradé d'or (22 % → rien) vers la droite et un losange or
         /// pâle à cheval sur la barre (PillPearl) ; la ligne SURVOLÉE prend la magie : fond à 7 %, filet
         /// à 30 %, texte du survol. La barre a sa place sur toutes les lignes : choisir ne décale rien.</summary>
+        /// <summary>« Ascension » au clair : l'encre d'un onglet au repos (04/12) — l'encre du skin, adoucie d'un quart vers le texte secondaire.</summary>
+        internal static Color RestingTabInk() { return Chrome.Blend(Chrome.Ink.Color, Chrome.SoftText.Color, 0.25); }
+
+        /// <summary>L'encre de l'en-tête d'un onglet CHOISI, pour ce qui ne suit pas tout seul la couleur du texte (une icône) :
+        /// celle que les règles du skin donnent au libellé — blanc hors de la série « Museum » (04/12 : l'icône restait blanche sur l'or pâle d'« Ascension » au clair).</summary>
+        internal static IBrush ChosenTabInk()
+        {
+            if (!Museum) return Brushes.White;
+            if (Current == Skins.MuseumAscent) return Chrome.Dark ? (IBrush)Chrome.Glow : Chrome.Ink;
+            return Chrome.Dark ? (IBrush)Chrome.Glow : Chrome.AccentStrong;
+        }
+
+        /// <summary>Le fond d'une tuile de tableau de liège : celui des cartes — et, sous « Ascension » au clair (04/12, Rémi : « trop plates »),
+        /// un léger bleu de magie qui monte du bas et s'éteint vers le milieu.</summary>
+        internal static IBrush TileGround()
+        {
+            if (Current != Skins.MuseumAscent || Chrome.Dark) return Chrome.CardBg;
+            var card = Chrome.CardBg.Color;
+            var brush = new LinearGradientBrush { StartPoint = new RelativePoint(0, 1, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 0, RelativeUnit.Relative) };
+            brush.GradientStops.Add(new GradientStop(Chrome.Blend(card, AscensionArt.Magic, TileMagic), 0));
+            brush.GradientStops.Add(new GradientStop(Chrome.Blend(card, AscensionArt.Magic, TileMagic * 0.3), 0.35));
+            brush.GradientStops.Add(new GradientStop(card, 0.7));
+            return brush;
+        }
+        internal const double TileMagic = 0.20;
+
         private static void AddAscensionTreeStyles(Styles styles)
         {
+            // Le survol au clair (04/12, Rémi : « pas très visible ») : la magie PROFONDE, plus dense — pour cet usage seulement.
+            var overTint = Chrome.Dark ? AscensionArt.Magic : AscensionArt.MagicDeep;
+            double overFill = Chrome.Dark ? 0.07 : 0.20, overEdge = Chrome.Dark ? 0.30 : 0.75;
             var gold = AscensionArt.Gold;
             var bar = new Thickness(2, 0, 0, 0);
             var room = new Thickness(PillPearl.Room, 0, 0, 0);
@@ -608,10 +643,10 @@ namespace Marabook.App
             styles.Add(Rule(x => x.OfType<TreeViewItem>().Template().OfType<Border>().Name("SelectionBorder"),
                 new Setter(Layoutable.MarginProperty, room), new Setter(Border.BorderThicknessProperty, bar), new Setter(Border.BorderBrushProperty, Brushes.Transparent)));
             styles.Add(Rule(x => x.OfType<TreeViewItem>().Template().OfType<Border>().Name("SelectionBorder").Class(":pointerover"),
-                new Setter(Border.BackgroundProperty, new SolidColorBrush(AscensionArt.WithAlpha(AscensionArt.Magic, 0.07))),
-                new Setter(Border.BorderBrushProperty, new SolidColorBrush(AscensionArt.WithAlpha(AscensionArt.Magic, 0.30))),
+                new Setter(Border.BackgroundProperty, new SolidColorBrush(AscensionArt.WithAlpha(overTint, overFill))),
+                new Setter(Border.BorderBrushProperty, new SolidColorBrush(AscensionArt.WithAlpha(overTint, overEdge))),
                 new Setter(Border.BorderThicknessProperty, bar),
-                new Setter(Avalonia.Controls.Documents.TextElement.ForegroundProperty, Chrome.Hover)));
+                new Setter(Avalonia.Controls.Documents.TextElement.ForegroundProperty, Chrome.Dark ? (IBrush)Chrome.Hover : new SolidColorBrush(Chrome.Blend(AscensionArt.MagicDeep, Colors.Black, 0.55)))));
             foreach (var focus in new[] { false, true })
                 foreach (var over in new[] { false, true })
                 {

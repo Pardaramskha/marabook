@@ -174,8 +174,34 @@ namespace Marabook.App
             for (var i = 0; i < 3; i++) await Settle();
             var light = Skin.ResourceForProbe(Skin.VitrailKey) as DrawingBrush;
             Check(light != null && !ReferenceEquals(light, vitrail), "au clair, la texture est retracée (à l'encre du skin)");
+            // Les retouches du clair (04/12, Rémi) : l'or ravivé, les onglets au repos plus sombres, l'icône de l'onglet choisi à l'encre, les tuiles en dégradé.
+            double goldHue, goldSat, goldLight;
+            Skins.ToHsl(Chrome.Hex(Chrome.Accent.Color), out goldHue, out goldSat, out goldLight);
+            Check(goldSat >= 0.75 && goldLight >= 0.38 && ReferenceEquals(Chrome.TabEdge, Chrome.TabEdge) && Chrome.TabEdge.Color == Chrome.Accent.Color, "au clair, l'or est vif (saturation " + goldSat.ToString("0.00") + ", clarté " + goldLight.ToString("0.00") + ") : c'est lui qui cercle les onglets");
+            Check(Chrome.ContrastRatio(Chrome.AccentStrong.Color, Chrome.BarBg.Color) >= 4.5, "…l'accent fort, qui porte du texte, reste lisible (" + Chrome.ContrastRatio(Chrome.AccentStrong.Color, Chrome.BarBg.Color).ToString("0.0") + ":1)");
+            Check(Chrome.ContrastRatio(Skin.RestingTabInk(), Chrome.BarBg.Color) > Chrome.ContrastRatio(Chrome.SoftText.Color, Chrome.BarBg.Color) + 2 && Chrome.ContrastRatio(Skin.RestingTabInk(), Chrome.BarBg.Color) >= 7,
+                "…un onglet au repos est plus sombre que le texte secondaire (" + Chrome.ContrastRatio(Skin.RestingTabInk(), Chrome.BarBg.Color).ToString("0.0") + ":1 contre " + Chrome.ContrastRatio(Chrome.SoftText.Color, Chrome.BarBg.Color).ToString("0.0") + ":1)");
+            Check(ReferenceEquals(Skin.ChosenTabInk(), Chrome.Ink), "…l'icône d'un onglet choisi prend l'encre, plus le blanc");
+            Check(Skin.TileGround() is LinearGradientBrush, "…les tuiles du tableau de liège ont leur dégradé de magie, monté du bas");
             Shot(prefs, "ascension-preferences-clair.png");
             prefs.Hide();
+            var lightBook = shell.Project.AllItems().FirstOrDefault(delegate(BinderItem item) { return item.Kind == ItemKind.Book; });
+            if (lightBook != null)
+            {
+                shell.Binder.SelectItem(lightBook.Id, true);
+                for (var i = 0; i < 4; i++) await Settle();
+                Shot(shell, "ascension-livre-clair.png");
+                var bookTabs = shell.BookViewForProbe.TabsForProbe as TabControl;
+                if (bookTabs != null && bookTabs.ItemCount > 2)
+                {
+                    var was = bookTabs.SelectedIndex;
+                    bookTabs.SelectedIndex = bookTabs.ItemCount - 1;
+                    for (var i = 0; i < 3; i++) await Settle();
+                    Shot(shell, "ascension-livre-publication-clair.png");
+                    bookTabs.SelectedIndex = was;
+                    await Settle();
+                }
+            }
             Shot(shell, "ascension-editeur-clair.png");
             if (home != null) shell.Binder.SelectItem(home.Id);
             for (var i = 0; i < 3; i++) await Settle();

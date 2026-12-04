@@ -259,7 +259,7 @@ namespace Marabook.App
             };
             Action sync = delegate
             {
-                item.Header = Icons.Label(icon, label, 13, item.IsSelected ? Brushes.White : Chrome.Ink);
+                item.Header = Icons.Label(icon, label, 13, item.IsSelected ? Skin.ChosenTabInk() : Chrome.Ink);
             };
             item.PropertyChanged += delegate(object sender, AvaloniaPropertyChangedEventArgs e) { if (e.Property == TabItem.IsSelectedProperty) sync(); };
             item.Loaded += delegate { sync(); };
