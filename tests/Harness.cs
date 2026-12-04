@@ -133,6 +133,7 @@ namespace Marabook.Tests
                 ChapteringTests.Run,     // C96 — 2.0.0 : le chapitrage, qui remplace la page extra (02/12)
                 BetaReadingTests.Run,       // C97 — 2.0.0 : les relectures, jalon 1 (02/12)
                 ProjectFontsTests.Run,      // C98 — 2.0.0 : l'incorporation des polices (04/12)
+                PlotImportTests.Run,        // C99 — 2.0.0 : importer depuis un .plot (04/12)
                 ModulesTests.Run,        // C33 — modules (DLC, 22/09)
                 StyleScopeTests.Run,     // C34 — styles à portée, séparateur, styles globaux (22/09)
                 EpubTests.Run,           // C35 — EPUB (22/09)

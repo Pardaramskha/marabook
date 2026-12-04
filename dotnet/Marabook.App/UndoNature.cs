@@ -22,6 +22,7 @@ namespace Marabook
             if (action is DeleteToTrashAction || action is TrashManyAction) return "Suppression (mise à la corbeille)";
             if (action is EmptyTrashAction) return "Vidage de la corbeille";
             if (action is AddItemAction || action is AddItemsAction) return "Création d'un élément";
+            if (action is PlotImportAction) return "Import depuis un .plot";
             if (action is RenameItemAction) return "Renommage";
             if (action is MoveItemAction) return "Déplacement dans la Pile";
             if (action is SortChildrenAction) return "Tri du dossier";

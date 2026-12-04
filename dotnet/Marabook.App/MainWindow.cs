@@ -414,6 +414,7 @@ namespace Marabook.App
             var importMenu = new MenuItem { Header = "Importer" };
             importMenu.Items.Add(Entry("import-docs", "Des documents…", ImportDocuments));
             importMenu.Items.Add(Entry("import-scrivener", "Un projet Scrivener…", ImportScrivener));
+            importMenu.Items.Add(Entry(null, "Importer depuis un .plot…", ImportFromPlotDialog, delegate { return _project != null; })); // 04/12 : d'un autre projet vers celui-ci
             importMenu.Items.Add(new Separator());
             importMenu.Items.Add(Entry(null, "Les commentaires d'un document relu (.docx)…", ImportReviewedComments, TextActive)); // b49
             importMenu.Items.Add(Entry(null, "Des relectures rendues (.beta)…", async delegate { await ImportReviews(); }, delegate { return _project != null; })); // 02/12
@@ -1541,6 +1542,9 @@ namespace Marabook.App
         /// recherche et dit ce qui s'est passé.</summary>
         private void OnHistoryApplied(History.IUndoableAction action, bool undone)
         {
+            // Un import depuis un .plot (04/12) : posé, défait ou refait, tout le projet a pu bouger.
+            var imported = action as History.PlotImportAction;
+            if (imported != null) { AfterPlotImport(imported.Outcome); return; }
             // Une épingle (b41) défaite ou refaite : l'Accueil suit s'il est affiché.
             if (action is History.PinItemAction)
             {
@@ -4514,6 +4518,104 @@ namespace Marabook.App
                 return null;
             }
             throw new InvalidOperationException("format non pris en charge (" + ext + ")");
+        }
+
+        // ---------------------------------------------------------------- importer depuis un .plot (04/12)
+
+        private async void ImportFromPlotDialog()
+        {
+            if (_project == null) return;
+            var path = await Ui.PickOpenFile(this, "", PlotFile.OpenFilter);
+            if (path == null) return;
+            await ImportFromPlot(path, null);
+        }
+
+        /// <summary>IMPORTER DEPUIS UN .PLOT (2.0.0, 04/12, Rémi) : l'autre projet est relu du disque,
+        /// la fenêtre laisse choisir (« Tout » ou au détail) et dit les conflits, puis l'import se
+        /// fait en UNE action annulable. choose = la sonde, qui coche à la place de la fenêtre.</summary>
+        internal async Task<PlotImport.Outcome> ImportFromPlot(string path, Action<PlotImport> choose)
+        {
+            if (_project == null) return null;
+            if (_path != null && PlotTiles.SamePath(path, _path))
+            {
+                if (choose == null) await MessageDialog.Show(this, "C'est le projet ouvert : il n'a rien à s'importer à lui-même.", "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Information);
+                return null;
+            }
+            Project source = null;
+            Exception failure = null;
+            var warnings = new List<string>();
+            _busy.Begin();
+            try { source = await Task.Run(delegate { return PlotFile.Load(path, warnings); }); }
+            catch (Exception error) { failure = error; }
+            finally { _busy.End(); }
+            if (failure != null || source == null)
+            {
+                if (choose == null) await MessageDialog.Show(this, "Ce fichier n'a pas pu être lu : " + (failure == null ? "il est vide." : failure.Message), "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Warning);
+                return null;
+            }
+            if (source.ReadOnlyNewerFormat)
+            {
+                if (choose == null) await MessageDialog.Show(this, "Ce projet a été enregistré par un Marabook plus récent : mettez Marabook à jour pour en importer des éléments.", "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Warning);
+                return null;
+            }
+            var import = new PlotImport(source, _project);
+            var name = System.IO.Path.GetFileNameWithoutExtension(path);
+            if (choose != null) choose(import);
+            else
+            {
+                var any = import.Sections().Count > 0;
+                foreach (var frame in PlotImport.Frames) if (import.FrameCount(frame) > 0) any = true;
+                if (!any)
+                {
+                    await MessageDialog.Show(this, "« " + name + " » n'a rien que ce projet n'ait déjà.", "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Information);
+                    return null;
+                }
+                if (!await PlotImportDialog.Show(this, import, name)) return null;
+            }
+            if (!import.HasSelection) return null;
+            CommitCurrentForImport();
+            PlotImport.Outcome outcome = null;
+            _busy.Run(delegate { outcome = import.Apply(); });
+            if (outcome == null || outcome.Empty)
+            {
+                if (choose == null) await MessageDialog.Show(this, "Rien à importer : tout était déjà dans ce projet.", "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Information);
+                return outcome;
+            }
+            _history.Run(new History.PlotImportAction(outcome)); // OnHistoryApplied rafraîchit tout
+            if (choose == null)
+            {
+                var lines = new List<string> { outcome.Summary };
+                foreach (var note in outcome.Notes) lines.Add(note.Text);
+                lines.Add(Ui.ActionKeys("undo") + " annule tout l'import d'un coup.");
+                var warned = outcome.Notes.Exists(delegate(PlotImport.Note note) { return note.Warning; });
+                await MessageDialog.Show(this, string.Join("\n\n", lines.ToArray()), "Importer depuis un .plot", MessageButtons.OK, warned ? MessageIcon.Warning : MessageIcon.Information);
+            }
+            return outcome;
+        }
+
+        /// <summary>Ce qui est en cours de frappe rejoint le modèle avant que l'import ne le lise.</summary>
+        private void CommitCurrentForImport()
+        {
+            try { CommitActive(); }
+            catch (Exception) { }
+        }
+
+        /// <summary>Un import depuis un .plot vient d'être posé, défait ou refait : tout ce qui montre
+        /// le projet suit — la Pile, les styles, les polices, les fiches, les frises, les cartes.</summary>
+        private void AfterPlotImport(PlotImport.Outcome outcome)
+        {
+            MarkDirty();
+            _project.ForgetIndex();
+            if (outcome.FontsChanged) ProjectFontStore.Use(_project);
+            if (outcome.StylesChanged) ApplyStyleSheet();
+            ApplyFontSubstitutions();
+            RefreshFontAlert();
+            RefreshOpenCorkboards();
+            if (_sheetLibrary.IsVisible) _sheetLibrary.Refresh();
+            if (_dictionaryView.IsVisible) _dictionaryView.Refresh();
+            RefreshTimelineViews();
+            RefreshMapViews();
+            UpdateInspector();
         }
 
         private async void ImportScrivener()

@@ -194,6 +194,7 @@ namespace Marabook.App
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "relectures") { await ProbeReviews(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lanceur") { await ProbeLauncher(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "polices") { await ProbeFonts(shell); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "import-plot") { await ProbePlotImport(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "retouches") { await ProbeRetouches(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "acces") { await ProbeAccessibility(shell); throw new OperationCanceledException(); }
                 // — La coquille sur le projet d'exemple.
@@ -2782,6 +2783,7 @@ namespace Marabook.App
                 await ProbeReviews(shell); // relectures du 02/12 : envoyer, relire, rapatrier, reporter (2.0.0)
                 await ProbeLauncher(shell); // fenêtre de lancement du 04/12 : l'image, l'anneau, « dev-launcher » (2.0.0)
                 await ProbeFonts(shell); // polices incorporées du 04/12 : la police du projet avant celle du poste (2.0.0)
+                await ProbePlotImport(shell); // import depuis un .plot du 04/12 (2.0.0)
                 await ProbeBatch0212(shell);  // lot du 02/12 : annotations contextuelles, raccourcis changés, recherche désignée, retour en haut, place retrouvée (2.0.0)
                 await ProbeProofing(shell);   // la relecture : clic droit trié, synonymes par nature, « ignorer » annulables, Ctrl+Z qui dit ce qu'il rend (2.0.0, 30/11)
                 await ProbeCorrection(shell); // le confort de correction : menu de l'orthographe, phrases de menu, caret, Ctrl+F, bulles, réponses différées (2.0.0, 29/11)
