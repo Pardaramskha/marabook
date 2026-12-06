@@ -42,6 +42,7 @@ namespace Marabook.Exchange
 
         public static void Export(TextDocument document, StyleSheet styles, string path)
         {
+            document = TextBlocks.Flatten(document); // les blocs de texte rejoignent le texte (lot D)
             using (var stream = new FileStream(path, FileMode.Create))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {

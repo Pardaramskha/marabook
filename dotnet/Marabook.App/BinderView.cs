@@ -2259,16 +2259,21 @@ namespace Marabook.App
         public async Task ChangeCardImageAsync(BinderItem item)
         {
             if (item == null || item.IsCategory || _project == null) return;
-            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp");
+            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff");
             if (dialogPath == null) return;
             string imageId;
             try
             {
                 var info = new System.IO.FileInfo(dialogPath);
-                if (info.Length > 20 * 1024 * 1024)
-                    throw new InvalidOperationException("image de plus de 20 Mo — réduisez-la d'abord.");
+                // L'image d'un LIVRE est sa couverture (EPUB, Kindle) : gardée à sa pleine
+                // définition, comme les images de ses écrits (lot A des images, 05/12) ;
+                // la tuile de tout autre élément reste optimisée.
+                var faithful = item.Kind == ItemKind.Book;
+                if (info.Length > (faithful ? Exchange.ImportedImages.MaxBytes : 20 * 1024 * 1024))
+                    throw new InvalidOperationException(faithful ? "image de plus de 150 Mo — réduisez-la d'abord." : "image de plus de 20 Mo — réduisez-la d'abord.");
                 var bytes = System.IO.File.ReadAllBytes(dialogPath);
-                var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(dialogPath)); // 1.0.6
+                if (faithful && ImageImport.IsUnreadableTiff(bytes)) throw new InvalidOperationException(ImageImport.UnreadableTiffAdvice);
+                var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(dialogPath), faithful); // 1.0.6
                 if (edited == null || _project == null) return;
                 imageId = _project.AddImage(edited.Bytes, edited.Extension);
             }

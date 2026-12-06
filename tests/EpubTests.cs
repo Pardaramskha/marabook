@@ -85,6 +85,10 @@ namespace Marabook.Tests
             chapter1.Document.Paragraphs.Add(image);
             var after = new TextParagraph { AlignOverride = "center" }; after.Runs.Add(new TextRun { Text = "Centré à la main" });
             chapter1.Document.Paragraphs.Add(after);
+            // Une image décrite (lot B des images, 05/12) : son texte alternatif doit passer dans le fichier.
+            var described = new TextParagraph();
+            described.Runs.Add(new TextRun { ImageId = project.AddImage(Pixel, ".png"), Image = new ImageLayout { Alt = "Un chat \"noir\" & blanc" } });
+            chapter1.Document.Paragraphs.Add(described);
             book.Children.Add(chapter1);
 
             var chapter2 = Text("Chapitre 2", "Interligne large.");
@@ -182,6 +186,7 @@ namespace Marabook.Tests
                 t.Check(ch1.Contains("<ul>\n<li class=\"s-body\">Premier point</li>\n<li class=\"s-body\">Second point</li>\n</ul>"), "la liste à puces");
                 t.Check(ch1.Contains("<hr class=\"rule\"/>") && ch1.Contains("<p class=\"s-separator\">***</p>"), "le filet et le séparateur de scène (paragraphe stylé)");
                 t.Check(ch1.Contains("<p class=\"figure\"><img src=\"images/img1.png\" alt=\"\"/></p>"), "l'image en figure");
+                t.Check(ch1.Contains("<img src=\"images/img1.png\" alt=\"Un chat &quot;noir&quot; &amp; blanc\"/>"), "le texte alternatif d'une image passe dans l'EPUB, échappé (lot B des images, 05/12)");
                 t.Check(ch1.Contains("<p class=\"s-body\" style=\"text-align: center;\">Centré à la main</p>"), "l'alignement posé à la main passe en style inline");
                 t.Check(ch1.Contains("epub:type=\"chapter\""), "un chapitre du récit est un chapter");
                 var title = Read(zip.GetEntry("OEBPS/chapter-001.xhtml"));

@@ -40,6 +40,7 @@ namespace Marabook.Model
         public const string KindBibliography = "bibliography";
         public const string KindEndnotes = "endnotes";       // dynamique : les notes de bas de page du livre
         public const string KindIllustrations = "illustrations";
+        public const string KindFigures = "figures";         // dynamique : la table des illustrations (B3 bis, 05/12)
 
         // Les trois SECTIONS (b49) : où la page vit dans le livre. Le
         // placement à la création les suit (InsertIndex) ; l'auteur peut
@@ -69,6 +70,7 @@ namespace Marabook.Model
                 case KindBibliography:
                 case KindEndnotes:
                 case KindIllustrations:
+                case KindFigures:
                     return SectionAnnex;
                 default:
                     return SectionFront;
@@ -107,7 +109,7 @@ namespace Marabook.Model
         public static bool IsDynamicKind(string kind)
         {
             return kind == KindToc || kind == KindTocBack || kind == KindIndex
-                || kind == KindEndnotes || kind == KindGlossary;
+                || kind == KindEndnotes || kind == KindGlossary || kind == KindFigures;
         }
 
         public static bool IsDynamic(BinderItem item)
@@ -244,6 +246,11 @@ namespace Marabook.Model
                 case KindIllustrations:
                     item.Title = "Cartes et illustrations";
                     item.Document = BuildIllustrations(lines);
+                    break;
+                case KindFigures:
+                    item.Title = "Table des illustrations";
+                    item.Document = new TextDocument();
+                    FillFigures(item.Document, new List<FigureEntry>(), lines);
                     break;
                 case KindBlankBack:
                     item.Title = "Page de fin";
@@ -504,6 +511,43 @@ namespace Marabook.Model
             }
             if (entries.Count == 0)
                 document.Paragraphs.Add(Center("(L'index se remplit d'après les fiches Personnage et Lieu nommées dans les écrits du livre.)", null, false, true));
+        }
+
+        // ---- Table des illustrations (B3 bis, 05/12) -------------------------
+
+        public class FigureEntry
+        {
+            public string Label;  // « Figure 3 — La gare en 1912 », ou la légende seule
+            public string Credit; // facultatif
+            public int Folio;     // 0 : écrit hors pagination
+        }
+
+        /// <summary>La table des illustrations : une ligne par image à
+        /// légende (ou numérotée) du livre, dans l'ordre du texte, avec ses
+        /// points de conduite et le folio de la page qui la porte.</summary>
+        public static void FillFigures(TextDocument document, List<FigureEntry> entries, int linesPerPage)
+        {
+            document.Paragraphs.Clear();
+            Fill(document, (int)Math.Round(linesPerPage * 0.20));
+            document.Paragraphs.Add(Caps("Table des illustrations", 26, true));
+            Fill(document, 3);
+            foreach (var entry in entries)
+            {
+                var label = entry.Label ?? "";
+                var paragraph = new TextParagraph { StyleId = StyleId, AlignOverride = "left" };
+                paragraph.Runs.Add(new TextRun { Text = label });
+                if (!string.IsNullOrWhiteSpace(entry.Credit))
+                    paragraph.Runs.Add(new TextRun { Text = " (" + entry.Credit.Trim() + ")", Italic = true });
+                if (entry.Folio > 0)
+                {
+                    var width = label.Length + (string.IsNullOrWhiteSpace(entry.Credit) ? 0 : entry.Credit.Trim().Length + 3)
+                        + entry.Folio.ToString().Length;
+                    paragraph.Runs.Add(new TextRun { Text = " " + new string('.', Math.Max(3, 62 - width)) + " " + entry.Folio });
+                }
+                document.Paragraphs.Add(paragraph);
+            }
+            if (entries.Count == 0)
+                document.Paragraphs.Add(Center("(La table se remplit d'après les images du livre qui ont une légende.)", null, false, true));
         }
 
         /// <summary>Les notes de fin : par écrit, ses notes de bas de page

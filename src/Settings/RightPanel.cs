@@ -26,7 +26,10 @@ namespace Marabook.Settings
         // Les onglets d'une CARTE ouverte (lot 12, 16/11, Rémi) : tout en bas du rail, sous un filet.
         MapSky,      // jour, nuit et saisons
         MapShapes,   // zones et repères
-        MapNavigation // repères de navigation (lot 13) : équateur, tropiques, marqueurs du monde, mesures lat/lon
+        MapNavigation, // repères de navigation (lot 13) : équateur, tropiques, marqueurs du monde, mesures lat/lon
+        // L'IMAGE sélectionnée dans un écrit (05/12, Rémi) : son onglet à elle, juste sous le Général
+        // — avant, ses propriétés prenaient la place du Général. Grisé sans image sélectionnée.
+        Image
     }
 
     /// <summary>Les règles pures autour du panneau de droite — sans WPF,
@@ -35,7 +38,7 @@ namespace Marabook.Settings
     {
         // L'épinglé (b47) est un outil de partout, comme Recherche : en queue.
         private static readonly RightPanel[] ForText =
-            { RightPanel.Inspector, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned };
+            { RightPanel.Inspector, RightPanel.Image, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned };
         private static readonly RightPanel[] ForBook =
             { RightPanel.Inspector, RightPanel.Search, RightPanel.Pinned };
         private static readonly RightPanel[] ForOthers =
@@ -110,6 +113,7 @@ namespace Marabook.Settings
                 case RightPanel.MapSky: return "map-sky";
                 case RightPanel.MapShapes: return "map-shapes";
                 case RightPanel.MapNavigation: return "map-navigation";
+                case RightPanel.Image: return "image";
                 default: return "none";
             }
         }
@@ -132,6 +136,7 @@ namespace Marabook.Settings
                 case "map-sky": return RightPanel.MapSky;       // hors d'une carte : indisponible, donc absent
                 case "map-shapes": return RightPanel.MapShapes;
                 case "map-navigation": return RightPanel.MapNavigation;
+                case "image": return RightPanel.Image; // sans image sélectionnée au lancement : indisponible, la coquille rend le Général
                 default: return RightPanel.Inspector;
             }
         }
@@ -176,7 +181,7 @@ namespace Marabook.Settings
         /// outils — le filet du rail les sépare.</summary>
         public static bool DescribesCurrent(RightPanel panel)
         {
-            return panel == RightPanel.Inspector;
+            return panel == RightPanel.Inspector || panel == RightPanel.Image; // l'image sélectionnée EST ce qu'on décrit (05/12)
         }
 
         /// <summary>Le panneau est-il disponible dans le contexte ? Règles de
@@ -186,13 +191,14 @@ namespace Marabook.Settings
         /// sans élément courant (« on cherche avant d'avoir cliqué », b37) ;
         /// l'épinglé (b47) ne demande qu'une épingle posée, élément courant
         /// ou non.</summary>
-        public static bool Available(RightPanel panel, bool columnHidden, bool hasProject, ItemKind? kind, bool homeRoot = false, bool hasPin = false, bool hasLexicon = false, bool hasReport = false, bool hasCalculator = false)
+        public static bool Available(RightPanel panel, bool columnHidden, bool hasProject, ItemKind? kind, bool homeRoot = false, bool hasPin = false, bool hasLexicon = false, bool hasReport = false, bool hasCalculator = false, bool hasImage = false)
         {
             if (columnHidden || !hasProject) return false;
             if (!Offers(kind, panel, homeRoot, panel == RightPanel.Lexicon, panel == RightPanel.StyleReport, panel == RightPanel.Calculator)) return false;
             // Le Calculateur de dates (14/11) : épinglé au rail ou ouvert à la demande — comme le Lexique.
             if (panel == RightPanel.Calculator) return hasCalculator;
             if (panel == RightPanel.StyleReport) return hasReport; // le temps d'un bilan (09/10)
+            if (panel == RightPanel.Image) return hasImage;        // une image est sélectionnée dans l'écrit (05/12)
             // Le Général d'une racine ne montre rien (b43) : offert pour que
             // l'onglet reste visible, indisponible donc grisé (30/09).
             if (panel == RightPanel.Inspector && kind == ItemKind.Category && !homeRoot) return false;

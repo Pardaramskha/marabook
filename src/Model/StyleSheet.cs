@@ -202,6 +202,42 @@ namespace Marabook.Model
         /// <summary>Le style des notes de bas de page en vigueur : celui de la
         /// feuille, sinon (feuille d'avant la 0.50.0 pas encore complétée) le
         /// défaut dérivé du corps — jamais null.</summary>
+        /// <summary>Le style des LÉGENDES d'image (B3 bis, 05/12) : celui de
+        /// la feuille s'il existe, sinon celui d'office — le corps des notes,
+        /// en italique, centré (ce que le compositeur faisait en dur).</summary>
+        public const string CaptionId = "caption";
+
+        public ParagraphStyle CaptionStyle()
+        {
+            foreach (var style in Styles)
+                if (style.Id == CaptionId) return style;
+            return DefaultCaption(FootnoteStyle());
+        }
+
+        /// <summary>Le style des légendes, créé À LA DEMANDE (le bouton du
+        /// panneau des images) : il se règle alors dans le panneau des styles.</summary>
+        public ParagraphStyle EnsureCaptionStyle()
+        {
+            foreach (var style in Styles)
+                if (style.Id == CaptionId) return style;
+            var caption = DefaultCaption(FootnoteStyle());
+            Styles.Add(caption);
+            return caption;
+        }
+
+        public static ParagraphStyle DefaultCaption(ParagraphStyle footnote)
+        {
+            var caption = (footnote ?? DefaultFootnote(null)).Clone();
+            caption.Id = CaptionId;
+            caption.Name = "Légendes d'image";
+            caption.Italic = true;
+            caption.Align = "center";
+            caption.FirstLineIndent = 0;
+            caption.SpaceBefore = 0;
+            caption.SpaceAfter = 0;
+            return caption;
+        }
+
         public ParagraphStyle FootnoteStyle()
         {
             foreach (var style in Styles)

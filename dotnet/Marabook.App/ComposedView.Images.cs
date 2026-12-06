@@ -42,8 +42,145 @@ namespace Marabook.App
             public Point Start;
             public Rect StartRect;
             public bool Moved;
+            public bool Content;              // lot B : c'est le CONTENU qu'on déplace dans son cadre
+            public double StartPanX, StartPanY;
         }
         private ImageDrag _imageDrag;
+
+        // ---- B2 bis et lot C (05/12)
+
+        /// <summary>La poignée de ROTATION : un rond au-dessus du milieu du haut du cadre.</summary>
+        private const int RotationHandle = 8;
+        private const double RotationKnobOffset = 22;
+        private const double RotationKnobSize = 9;
+
+        /// <summary>Les autres images de la sélection (Ctrl + clic, même page) : alignées et réparties ensemble.</summary>
+        private readonly List<TextRun> _imageExtras = new List<TextRun>();
+
+        /// <summary>Les REPÈRES MAGNÉTIQUES montrés pendant un glisser : là où l'image s'est alignée.</summary>
+        private sealed class ImageGuide
+        {
+            public bool Vertical;
+            public double At;
+        }
+        private readonly List<ImageGuide> _imageGuides = new List<ImageGuide>();
+        private int _imageGuidePage;
+        private const double GuideReach = 5;
+
+        /// <summary>Combien d'images sont sélectionnées (0, 1, ou davantage avec Ctrl + clic).</summary>
+        public int SelectedImageCount
+        {
+            get
+            {
+                if (_selectedImage == null || _engine == null) return 0;
+                int pageIndex;
+                return SelectedPlacedImages(out pageIndex).Count;
+            }
+        }
+
+        // ---- lot B (05/12) : le cadre
+
+        private bool _imageContentMode;
+        private bool _hitThroughLocked; // Alt enfoncé : même une image verrouillée derrière le texte se laisse saisir
+
+        /// <summary>LE RECADRAGE : image en cadre sélectionnée, glisser dans le
+        /// cadre déplace son CONTENU (le cadre ne bouge pas). Un double-clic
+        /// sur un cadre l'allume et l'éteint ; changer d'image l'éteint.</summary>
+        public bool ImageContentMode
+        {
+            get { return _imageContentMode && _selectedImage != null && _selectedImage.Image != null && _selectedImage.Image.Framed; }
+            set
+            {
+                if (_imageContentMode == value) return;
+                _imageContentMode = value;
+                if (_engine != null)
+                {
+                    _keepScroll = true;
+                    try { UpdateCaretVisual(); }
+                    finally { _keepScroll = false; }
+                }
+                RaiseImageSelection();
+            }
+        }
+
+        /// <summary>Double-clic sur une image : la coquille ouvre son panneau au rail.</summary>
+        public event Action ImageActivated;
+
+        /// <summary>Double-clic sur un emplacement d'image vide (lot D) : l'éditeur ouvre le choix du fichier.</summary>
+        public event Action ImageSlotActivated;
+
+        /// <summary>« Remplacer l'image… » du menu contextuel.</summary>
+        public event Action ImageReplaceRequested;
+
+        /// <summary>Sonde : un point du cadre de l'image sélectionnée, donné en
+        /// fractions de ce cadre (0,5 ; 0,5 = son centre) dans SON repère — donc
+        /// tourné avec lui —, rendu en coordonnées de la colonne.</summary>
+        internal Point? ImagePointForProbe(double fx, double fy)
+        {
+            int pageIndex;
+            var image = SelectedPlacedImage(out pageIndex);
+            if (image == null) return null;
+            var x = image.Rect.X + image.Rect.Width * fx;
+            var y = image.Rect.Y + image.Rect.Height * fy;
+            if (image.Frame != null && Math.Abs(image.Frame.Rotation) > 0.01)
+            {
+                var turned = image.Frame.ToPageSpace(x, y);
+                x = turned.X;
+                y = turned.Y;
+            }
+            return new Point(x, PageTop(pageIndex) + y);
+        }
+
+        /// <summary>Sonde : ce que la surcouche de l'image sélectionnée dessine — « image-frame-outline »,
+        /// « image-content-outline », et « poignée » pour chaque poignée.</summary>
+        internal List<string> ImageOverlayForProbe()
+        {
+            var found = new List<string>();
+            foreach (var child in _overlay.Children)
+            {
+                var group = child as Canvas;
+                if (group == null) continue;
+                foreach (var part in group.Children)
+                {
+                    var shape = part as Shape;
+                    if (shape == null) continue;
+                    found.Add(shape.Tag as string ?? "poignée");
+                }
+            }
+            // Hors du calque tourné : le contour d'un hors-texte, les repères, les autres images de la sélection.
+            foreach (var child in _overlay.Children)
+            {
+                var loose = child as Shape;
+                if (loose != null && loose.Tag is string) found.Add((string)loose.Tag);
+            }
+            return found;
+        }
+
+        /// <summary>Sonde : le centre d'une image posée, en coordonnées de la colonne.</summary>
+        internal Point? ImageCenterForProbe(TextRun run)
+        {
+            int pageIndex;
+            var image = FindPlacedImage(run, out pageIndex);
+            if (image == null) return null;
+            var hold = image.Rect;
+            return new Point(hold.X + hold.Width / 2, PageTop(pageIndex) + hold.Y + hold.Height / 2);
+        }
+
+        /// <summary>Sonde : le haut d'une page, en coordonnées de la colonne.</summary>
+        internal double PageTopForProbe(int pageIndex) { return PageTop(pageIndex); }
+
+        private void OnImagesReady()
+        {
+            RedrawPages(); // une image attendue vient d'être décodée (chargement différé, 05/12)
+        }
+
+        /// <summary>Un point de page ramené dans le repère du cadre d'une image (sa rotation défaite).</summary>
+        private static Point InFrame(PlacedImage image, Point point)
+        {
+            if (image.Frame == null || Math.Abs(image.Frame.Rotation) < 0.01) return point;
+            var local = image.Frame.ToFrameSpace(point.X, point.Y);
+            return new Point(local.X, local.Y);
+        }
 
         /// <summary>L'image sélectionnée a changé (sélection, désélection,
         /// suppression) — le ruban et le rail suivent.</summary>
@@ -114,6 +251,20 @@ namespace Marabook.App
             return false;
         }
 
+        /// <summary>Le run image ancré à cet endroit du document, ou null.</summary>
+        private TextRun ImageRunAt(int paragraphIndex, int offset)
+        {
+            if (_item == null || paragraphIndex < 0 || paragraphIndex >= _item.Document.Paragraphs.Count) return null;
+            var cursor = 0;
+            foreach (var candidate in _item.Document.Paragraphs[paragraphIndex].Runs)
+            {
+                if (cursor == offset && candidate.ImageId != null) return candidate;
+                cursor += PivotEdit.IsElement(candidate) ? 1 : (candidate.Text ?? "").Length;
+                if (cursor > offset) break;
+            }
+            return null;
+        }
+
         private int PageIndexAt(Point point)
         {
             return PageIndexAt(point.Y); // pages disposées (hotfix 1.0.3-a)
@@ -154,20 +305,51 @@ namespace Marabook.App
             if (_selectedImage != null)
             {
                 var selected = FindRunOnPage(page, _selectedImage);
-                if (selected != null)
+                // Ni poignées sur une image verrouillée, ni sur un hors-texte (sa page décide de sa taille).
+                if (selected != null && !selected.Plate && !(selected.Run.Image != null && selected.Run.Image.IsLocked))
                 {
                     var handles = HandleRects(selected.Rect.ToRect());
+                    var local = InFrame(selected, inPage);
                     for (var i = 0; i < handles.Length; i++)
                     {
                         var zone = handles[i];
                         zone = zone.Inflate(2);
-                        if (zone.Contains(inPage)) { image = selected; handle = i; return true; }
+                        if (zone.Contains(local)) { image = selected; handle = i; return true; }
+                    }
+                    // La poignée de rotation (B2 bis) : un cadre seulement, dans son repère.
+                    if (HasRotationKnob(selected))
+                    {
+                        var kx = selected.Rect.X + selected.Rect.Width / 2 - local.X;
+                        var ky = selected.Rect.Y - RotationKnobOffset - local.Y;
+                        if (kx * kx + ky * ky <= (RotationKnobSize / 2 + 3) * (RotationKnobSize / 2 + 3))
+                        {
+                            image = selected;
+                            handle = RotationHandle;
+                            return true;
+                        }
                     }
                 }
             }
-            for (var i = page.Images.Count - 1; i >= 0; i--)
-                if (page.Images[i].Rect.Contains(inPage.X, inPage.Y)) { image = page.Images[i]; return true; }
+            // D'abord ce qui est dessiné dessus : les cadres « devant le texte », puis les autres.
+            for (var pass = 0; pass < 2; pass++)
+                for (var i = page.Images.Count - 1; i >= 0; i--)
+                {
+                    var candidate = page.Images[i];
+                    if (candidate.Front != (pass == 0)) continue;
+                    // Verrouillée DERRIÈRE le texte : le clic va au texte qui la couvre (Alt + clic la saisit).
+                    var layout = candidate.Run.Image;
+                    if (layout != null && layout.IsLocked && candidate.Through && !candidate.Front && !_hitThroughLocked
+                        && !ReferenceEquals(candidate.Run, _selectedImage)) continue;
+                    var local = InFrame(candidate, inPage);
+                    if (candidate.Rect.Contains(local.X, local.Y)) { image = candidate; return true; }
+                }
             return false;
+        }
+
+        private bool HasRotationKnob(PlacedImage image)
+        {
+            var layout = image == null ? null : image.Run.Image;
+            return layout != null && layout.Framed && !layout.IsLocked && !image.Fixed && !ReadOnly && image.Block == null; // un bloc de texte ne tourne pas
         }
 
         private static PlacedImage FindRunOnPage(ComposedPageLayout page, TextRun run)
@@ -183,8 +365,13 @@ namespace Marabook.App
             PlacedImage image;
             int pageIndex, handle;
             if (!HitImage(point, out image, out pageIndex, out handle)) return null;
+            var hitLayout = image.Run.Image;
+            if (hitLayout != null && hitLayout.IsLocked) return new Cursor(StandardCursorType.Arrow);
+            if (handle < 0 && ImageContentMode && ReferenceEquals(image.Run, _selectedImage)) return new Cursor(StandardCursorType.Hand);
+            if (handle < 0 && image.Fixed) return new Cursor(StandardCursorType.Arrow); // sa place n'est pas à elle : rien à glisser
             switch (handle)
             {
+                case RotationHandle: return new Cursor(StandardCursorType.Hand);
                 case 0: case 4: return new Cursor(StandardCursorType.TopLeftCorner);
                 case 2: case 6: return new Cursor(StandardCursorType.TopRightCorner);
                 case 1: case 5: return new Cursor(StandardCursorType.SizeNorthSouth);
@@ -203,6 +390,8 @@ namespace Marabook.App
             var image = FindPlacedImage(run, out pageIndex);
             if (image == null) return false;
             var changed = !ReferenceEquals(_selectedImage, run);
+            if (changed) _imageContentMode = false; // le recadrage ne suit pas d'une image à l'autre
+            if (changed) _imageExtras.Clear();
             _selectedImage = run;
             ClearSelection();
             _keepScroll = true;
@@ -219,6 +408,9 @@ namespace Marabook.App
             if (_selectedImage == null) return;
             _selectedImage = null;
             _imageDrag = null;
+            _imageContentMode = false;
+            _imageExtras.Clear();
+            _imageGuides.Clear();
             if (redraw && _engine != null)
             {
                 _keepScroll = true;
@@ -246,17 +438,90 @@ namespace Marabook.App
             var pageTop = PageTop(pageIndex);
             if (Settings.AppSettings.ImageGrid) DrawGrid(pageTop);
             var rect = image.Rect.ToRect();
+            var layout = image.Run.Image;
+            var locked = layout != null && layout.IsLocked;
+            var content = ImageContentMode && image.Frame != null;
+            DrawImageGuides();
+            DrawExtraOutlines(pageIndex, pageTop);
+            if (image.Plate && !content)
+            {
+                // Un hors-texte : son cadre déborde la page (fond perdu, double page) — le contour s'arrête à elle.
+                var visible = rect.Intersect(new Rect(0, 0, _engine.Current.PageWidthPx, _engine.Current.PageHeightPx));
+                var plate = new Rectangle
+                {
+                    Width = Math.Max(1, visible.Width - 2),
+                    Height = Math.Max(1, visible.Height - 2),
+                    Stroke = Chrome.Accent,
+                    StrokeThickness = 1.6,
+                    IsHitTestVisible = false,
+                    Tag = "image-frame-outline"
+                };
+                Canvas.SetLeft(plate, visible.X + 1);
+                Canvas.SetTop(plate, pageTop + visible.Y + 1);
+                _overlay.Children.Add(plate);
+                return;
+            }
+            // Le cadre et ses poignées tournent avec l'image (lot B) : un calque à sa taille, tourné autour de son centre.
+            var group = new Canvas { Width = rect.Width, Height = rect.Height, IsHitTestVisible = false };
+            if (image.Frame != null && Math.Abs(image.Frame.Rotation) > 0.01)
+            {
+                group.RenderTransformOrigin = RelativePoint.Center;
+                group.RenderTransform = new RotateTransform(image.Frame.Rotation);
+            }
+            Canvas.SetLeft(group, rect.X);
+            Canvas.SetTop(group, pageTop + rect.Y);
+            _overlay.Children.Add(group);
+            if (content)
+            {
+                // Recadrage : le CONTENU entier en pointillé — ce qui dépasse du cadre est ce qui est rogné.
+                var whole = image.Frame.Content.ToRect();
+                var outline = new Rectangle
+                {
+                    Width = whole.Width,
+                    Height = whole.Height,
+                    Stroke = Chrome.Warn,
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 4, 3 },
+                    Tag = "image-content-outline"
+                };
+                Canvas.SetLeft(outline, whole.X - rect.X);
+                Canvas.SetTop(outline, whole.Y - rect.Y);
+                group.Children.Add(outline);
+            }
             var frame = new Rectangle
             {
                 Width = rect.Width + 2,
                 Height = rect.Height + 2,
-                Stroke = Chrome.Accent,
+                Stroke = locked ? Chrome.SoftText : Chrome.Accent,
                 StrokeThickness = 1.2,
+                Tag = "image-frame-outline"
+            };
+            if (locked) frame.StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 2, 2 };
+            Canvas.SetLeft(frame, -1);
+            Canvas.SetTop(frame, -1);
+            group.Children.Add(frame);
+            if (locked || image.Plate) return; // verrouillée, hors-texte : ni poignées, ni glisser
+            if (HasRotationKnob(image))
+            {
+                // La poignée de rotation (B2 bis) : une tige et un rond au-dessus du cadre, qui tournent avec lui.
+                var stem = new Rectangle { Width = 1.2, Height = RotationKnobOffset - RotationKnobSize / 2, Fill = Chrome.Accent, Tag = "image-rotation-stem" };
+                Canvas.SetLeft(stem, rect.Width / 2 - 0.6);
+                Canvas.SetTop(stem, -(RotationKnobOffset - RotationKnobSize / 2));
+                group.Children.Add(stem);
+                var knob = new Ellipse
+                {
+                    Width = RotationKnobSize,
+                    Height = RotationKnobSize,
+                    Fill = Chrome.PaperBg,
+                    Stroke = Chrome.Accent,
+                    StrokeThickness = 1.2,
+                    Tag = "image-rotation-knob"
                 };
-            Canvas.SetLeft(frame, rect.X - 1);
-            Canvas.SetTop(frame, pageTop + rect.Y - 1);
-            _overlay.Children.Add(frame);
-            foreach (var handle in HandleRects(rect))
+                Canvas.SetLeft(knob, rect.Width / 2 - RotationKnobSize / 2);
+                Canvas.SetTop(knob, -RotationKnobOffset - RotationKnobSize / 2);
+                group.Children.Add(knob);
+            }
+            foreach (var handle in HandleRects(new Rect(0, 0, rect.Width, rect.Height)))
             {
                 var box = new Rectangle
                 {
@@ -267,8 +532,57 @@ namespace Marabook.App
                     StrokeThickness = 1.2,
                     };
                 Canvas.SetLeft(box, handle.X);
-                Canvas.SetTop(box, pageTop + handle.Y);
-                _overlay.Children.Add(box);
+                Canvas.SetTop(box, handle.Y);
+                group.Children.Add(box);
+            }
+        }
+
+        /// <summary>Les repères magnétiques du glisser en cours : un trait d'accent en travers de la page.</summary>
+        private void DrawImageGuides()
+        {
+            if (_imageGuides.Count == 0 || _imageDrag == null || _engine == null) return;
+            var composition = _engine.Current;
+            if (_imageGuidePage < 0 || _imageGuidePage >= composition.Pages.Count) return;
+            var pageTop = PageTop(_imageGuidePage);
+            foreach (var guide in _imageGuides)
+            {
+                var line = new Rectangle
+                {
+                    Width = guide.Vertical ? 1 : composition.PageWidthPx,
+                    Height = guide.Vertical ? composition.PageHeightPx : 1,
+                    Fill = Chrome.Warn,
+                    IsHitTestVisible = false,
+                    Tag = "image-guide"
+                };
+                Canvas.SetLeft(line, guide.Vertical ? guide.At : 0);
+                Canvas.SetTop(line, pageTop + (guide.Vertical ? 0 : guide.At));
+                _overlay.Children.Add(line);
+            }
+        }
+
+        /// <summary>Le contour des autres images de la sélection (Ctrl + clic).</summary>
+        private void DrawExtraOutlines(int pageIndex, double pageTop)
+        {
+            if (_imageExtras.Count == 0) return;
+            var page = _engine.Current.Pages[pageIndex];
+            for (var i = _imageExtras.Count - 1; i >= 0; i--)
+            {
+                var extra = FindRunOnPage(page, _imageExtras[i]);
+                if (extra == null) { _imageExtras.RemoveAt(i); continue; }
+                var hold = extra.Hold;
+                var outline = new Rectangle
+                {
+                    Width = hold.Width + 2,
+                    Height = hold.Height + 2,
+                    Stroke = Chrome.Accent,
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 3, 2 },
+                    IsHitTestVisible = false,
+                    Tag = "image-extra-outline"
+                };
+                Canvas.SetLeft(outline, hold.X - 1);
+                Canvas.SetTop(outline, pageTop + hold.Y - 1);
+                _overlay.Children.Add(outline);
             }
         }
 
@@ -336,7 +650,35 @@ namespace Marabook.App
         private bool ImageMouseDown(PointerPressedEventArgs e)
         {
             if (_engine == null) return false;
-            if (!ImagePressAt(e.GetPosition(_pages))) return false;
+            _hitThroughLocked = (e.KeyModifiers & KeyModifiers.Alt) != 0;
+            bool hit;
+            try { hit = ImagePressAt(e.GetPosition(_pages), (e.KeyModifiers & KeyModifiers.Control) != 0); }
+            finally { _hitThroughLocked = false; }
+            if (!hit) return false;
+            if (e.ClickCount == 2 && _selectedImage != null)
+            {
+                // Double-clic (lot B) : le panneau de l'image s'ouvre au rail ; sur un cadre, le recadrage bascule.
+                _imageDrag = null;
+                if (_selectedImage.IsTextBlock)
+                {
+                    // Un bloc de texte (lot D) : pas de recadrage — le panneau s'ouvre sur son texte.
+                    var open = ImageActivated;
+                    if (open != null) open();
+                    return true;
+                }
+                if (_selectedImage.IsImageSlot)
+                {
+                    // Un emplacement vide (lot D) : le double-clic demande l'image à y mettre.
+                    var fill = ImageSlotActivated;
+                    if (fill != null && !ReadOnly) fill();
+                    return true;
+                }
+                if (_selectedImage.Image != null && _selectedImage.Image.Framed && !_selectedImage.Image.IsLocked && !ReadOnly)
+                    ImageContentMode = !_imageContentMode;
+                var handler = ImageActivated;
+                if (handler != null) handler();
+                return true;
+            }
             if (_imageDrag != null) e.Pointer.Capture(this);
             return true;
         }
@@ -350,7 +692,9 @@ namespace Marabook.App
                 e.Pointer.Capture(null);
                 return false;
             }
-            ImageDragTo(e.GetPosition(_pages), (e.KeyModifiers & KeyModifiers.Shift) != 0);
+            // Les repères magnétiques aimantent le glisser ; Ctrl enfoncé les lâche.
+            ImageDragTo(e.GetPosition(_pages), (e.KeyModifiers & KeyModifiers.Shift) != 0,
+                (e.KeyModifiers & KeyModifiers.Control) == 0);
             return true;
         }
 
@@ -366,20 +710,43 @@ namespace Marabook.App
         /// touche une image (sélectionnée, glisser amorcé) ou une poignée.
         /// Les trois gestes prennent des points (et non des événements) pour
         /// que les sondes les rejouent sans souris.</summary>
-        internal bool ImagePressAt(Point point)
+        internal bool ImagePressAt(Point point, bool add = false)
         {
             PlacedImage image;
             int pageIndex, handle;
             if (!HitImage(point, out image, out pageIndex, out handle)) return false;
+            if (add && _selectedImage != null && !ReferenceEquals(image.Run, _selectedImage))
+            {
+                // Ctrl + clic (lot C) : l'image rejoint la sélection, ou la quitte — même page seulement.
+                int selectedPage;
+                if (FindPlacedImage(_selectedImage, out selectedPage) != null && selectedPage == pageIndex)
+                {
+                    if (!_imageExtras.Remove(image.Run)) _imageExtras.Add(image.Run);
+                    _keepScroll = true;
+                    try { UpdateCaretVisual(); }
+                    finally { _keepScroll = false; }
+                    RaiseImageSelection();
+                    return true;
+                }
+            }
+            if (add && ReferenceEquals(image.Run, _selectedImage)) return true; // Ctrl + clic sur la première : rien ne bouge
             SelectImageRun(image.Run);
             if (ReadOnly) return true;
+            var pressed = image.Run.Image;
+            if (pressed != null && pressed.IsLocked) return true; // verrouillée : sélectionnée, jamais glissée
+            // Hors-texte, image dans la ligne : la composition tient leur place. Le recadrage
+            // reste ouvert, et une image dans la ligne se redimensionne par ses poignées.
+            if (image.Fixed && !(handle < 0 && ImageContentMode) && !(image.Inline && handle >= 0 && handle != RotationHandle)) return true;
             _imageDrag = new ImageDrag
             {
                 Run = image.Run,
                 Page = pageIndex,
                 Handle = handle,
                 Start = point,
-                StartRect = image.Rect.ToRect()
+                StartRect = image.Rect.ToRect(),
+                Content = handle < 0 && ImageContentMode,
+                StartPanX = pressed == null ? 0.5 : pressed.PanX,
+                StartPanY = pressed == null ? 0.5 : pressed.PanY
             };
             return true;
         }
@@ -387,10 +754,11 @@ namespace Marabook.App
         /// <summary>Le pointeur bouge, bouton enfoncé : déplacement (aimanté à
         /// la grille, borné à la zone ou à la page) ou redimensionnement par
         /// la poignée (proportionnel, sauf <paramref name="shift"/>).</summary>
-        internal void ImageDragTo(Point point, bool shift)
+        internal void ImageDragTo(Point point, bool shift, bool magnet = false)
         {
             var drag = _imageDrag;
             if (drag == null) return;
+            _imageGuides.Clear();
             var dx = point.X - drag.Start.X;
             var dy = point.Y - drag.Start.Y;
             if (!drag.Moved && Math.Abs(dx) < DragThreshold && Math.Abs(dy) < DragThreshold) return;
@@ -403,33 +771,166 @@ namespace Marabook.App
             var composition = _engine.Current;
             var left = composition.LeftPxFor(drag.Page);
             var top = composition.TopPx;
-            var area = AreaOf(drag.Page, layout.Free);
+            var area = AreaOf(drag.Page, layout);
+            // Le geste dans le repère du cadre (lot B) : sa rotation défaite.
+            var rotation = layout.Framed ? ImageFrame.Normalize(layout.Rotation) : 0;
+            var turned = Math.Abs(rotation) > 0.01;
+            double fdx = dx, fdy = dy;
+            if (turned)
+            {
+                var radians = -rotation * Math.PI / 180;
+                fdx = dx * Math.Cos(radians) - dy * Math.Sin(radians);
+                fdy = dx * Math.Sin(radians) + dy * Math.Cos(radians);
+            }
             Rect rect;
-            if (drag.Handle < 0)
+            if (drag.Content)
+            {
+                // Recadrage : le contenu glisse dans son cadre, qui ne bouge pas.
+                int placedPage;
+                var placed = FindPlacedImage(drag.Run, out placedPage);
+                if (placed == null || placed.Frame == null) return;
+                double panX, panY;
+                placed.Frame.PanBy(fdx, fdy, drag.StartPanX, drag.StartPanY, out panX, out panY);
+                layout.PanX = panX;
+                layout.PanY = panY;
+            }
+            else if (drag.Handle == RotationHandle)
+            {
+                // B2 bis : le cadre tourne autour de son centre, sa poignée suit le pointeur.
+                // Maj = crans de 15° ; sinon les angles droits et les diagonales aimantent à 2° près.
+                var cx = drag.StartRect.X + drag.StartRect.Width / 2;
+                var cy = drag.StartRect.Y + drag.StartRect.Height / 2 + PageTop(drag.Page);
+                var degrees = Math.Atan2(point.X - cx, -(point.Y - cy)) * 180 / Math.PI;
+                if (shift) degrees = Math.Round(degrees / 15) * 15;
+                else
+                {
+                    var notch = Math.Round(degrees / 45) * 45;
+                    if (Math.Abs(degrees - notch) < 2) degrees = notch;
+                    degrees = Math.Round(degrees * 2) / 2;
+                }
+                layout.Rotation = ImageFrame.Normalize(degrees);
+            }
+            else if (drag.Handle < 0)
             {
                 rect = new Rect(drag.StartRect.X + dx, drag.StartRect.Y + dy, drag.StartRect.Width, drag.StartRect.Height);
                 rect = SnapToGrid(rect);
+                if (magnet && layout.Framed) rect = SnapToGuides(rect, rotation, drag.Page, drag.Run, layout); // l'image simple se glisse comme avant
                 rect = ImageLayout.ClampInto(rect.ToBox(), area.ToBox()).ToRect();
-                layout.X = rect.X - left;
-                layout.Y = rect.Y - top; // l'image quitte sa ligne : position explicite
+                // Un ancrage TIENT (lot C) : l'axe ancré ne se glisse pas, il se libère dans le panneau.
+                if (layout.ActivePinH == null) layout.X = rect.X - left;
+                if (layout.ActivePinV == null) layout.Y = rect.Y - top; // l'image quitte sa ligne : position explicite
             }
             else
             {
                 var handle = drag.Handle;
                 // Une image attachée à sa ligne grandit vers le bas : ses
                 // poignées du haut agissent comme celles du bas.
-                if (layout.IsAttached && (handle == 0 || handle == 1 || handle == 2)) handle = 6 - handle;
-                rect = ImageLayout.Resize(drag.StartRect.ToBox(), handle, dx, dy, shift).ToRect();
-                var w = rect.Width;
-                var h = rect.Height;
-                ImageLayout.FitInside(ref w, ref h, area.Width, area.Height);
-                rect = ImageLayout.ClampInto(new Box(rect.X, rect.Y, w, h), area.ToBox()).ToRect();
+                if (layout.IsAttached && !turned && (handle == 0 || handle == 1 || handle == 2)) handle = 6 - handle;
+                // Une image simple garde ses proportions (Maj = libre) ; un CADRE se
+                // tire librement, son contenu s'y réajuste (Maj = proportions gardées).
+                var free = layout.Framed ? !shift : shift;
+                var resized = ImageLayout.Resize(drag.StartRect.ToBox(), handle, fdx, fdy, free);
+                if (turned)
+                {
+                    // Le côté opposé reste fixe À L'ÉCRAN : le centre du nouveau cadre, calculé
+                    // dans le repère de l'ancien, est reporté sur la page.
+                    var before = new ImageFrame { Frame = drag.StartRect.ToBox(), Rotation = rotation };
+                    var center = before.ToPageSpace(resized.X + resized.Width / 2, resized.Y + resized.Height / 2);
+                    resized = new Box(center.X - resized.Width / 2, center.Y - resized.Height / 2, resized.Width, resized.Height);
+                }
+                var factor = ImageFrame.FitFactor(resized.Width, resized.Height, rotation, area.Width, area.Height);
+                var w = resized.Width * factor;
+                var h = resized.Height * factor;
+                rect = turned ? new Rect(resized.X, resized.Y, w, h)
+                    : ImageLayout.ClampInto(new Box(resized.X, resized.Y, w, h), area.ToBox()).ToRect();
                 layout.Width = rect.Width;
                 layout.Height = rect.Height;
-                layout.X = rect.X - left;
-                if (!layout.IsAttached) layout.Y = rect.Y - top;
+                if (!layout.IsInline)
+                {
+                    if (layout.ActivePinH == null) layout.X = rect.X - left;
+                    if (!layout.IsAttached && layout.ActivePinV == null) layout.Y = rect.Y - top;
+                }
             }
-            ApplyImageEdit(drag.Page);
+            ApplyImageEdit(drag.Page, layout.IsInline);
+        }
+
+        /// <summary>LES REPÈRES MAGNÉTIQUES (lot C, 05/12) : le cadre glissé
+        /// s'aligne — bords et centre — sur la zone de texte, sur la page et
+        /// son fond perdu en placement libre, et sur les autres images de la
+        /// page, à 5 px près. Les repères retenus se dessinent en travers de la page.</summary>
+        private Rect SnapToGuides(Rect rect, double rotation, int pageIndex, TextRun moving, ImageLayout layout)
+        {
+            var composition = _engine.Current;
+            var bounds = ImageFrame.RotatedBounds(rect.ToBox(), rotation);
+            var xs = new List<double>();
+            var ys = new List<double>();
+            var text = AreaOf(pageIndex, false);
+            xs.Add(text.X); xs.Add(text.X + text.Width / 2); xs.Add(text.Right);
+            ys.Add(text.Y); ys.Add(text.Y + text.Height / 2); ys.Add(text.Bottom);
+            // La grille de lignes de base, quand elle se voit (lot D) : le haut et le
+            // bas du cadre s'aimantent au cran le plus proche (haut des lignes).
+            if (composition.GridStepPx > 0 && composition.Setup.ShowBaselineGrid)
+                foreach (var edge in new[] { bounds.Y, bounds.Bottom })
+                {
+                    var step = composition.GridStepPx;
+                    ys.Add(text.Y + Math.Round((edge - text.Y) / step) * step);
+                }
+            // Texte en colonnes (lot D) : les deux bords de chaque colonne.
+            var setup = composition.Setup;
+            for (var c = 0; c < setup.ColumnCount && setup.ColumnCount > 1; c++)
+            {
+                xs.Add(text.X + setup.ColumnXPx(c));
+                xs.Add(text.X + setup.ColumnXPx(c) + setup.ColumnWidthPx);
+            }
+            if (layout.Free)
+            {
+                var w = composition.PageWidthPx;
+                var h = composition.PageHeightPx;
+                xs.Add(0); xs.Add(w / 2); xs.Add(w);
+                ys.Add(0); ys.Add(h / 2); ys.Add(h);
+                if (layout.Framed)
+                {
+                    var bleed = ImageLayout.BleedPx;
+                    xs.Add(-bleed); xs.Add(w + bleed);
+                    ys.Add(-bleed); ys.Add(h + bleed);
+                }
+            }
+            foreach (var other in composition.Pages[pageIndex].Images)
+            {
+                if (ReferenceEquals(other.Run, moving) || other.Fixed) continue;
+                var hold = other.Hold;
+                xs.Add(hold.X); xs.Add(hold.X + hold.Width / 2); xs.Add(hold.Right);
+                ys.Add(hold.Y); ys.Add(hold.Y + hold.Height / 2); ys.Add(hold.Bottom);
+            }
+            double dx = 0, atX = 0, dy = 0, atY = 0;
+            var snapX = layout.ActivePinH == null
+                && NearestGuide(xs, bounds.X, bounds.X + bounds.Width / 2, bounds.Right, out dx, out atX);
+            var snapY = layout.ActivePinV == null
+                && NearestGuide(ys, bounds.Y, bounds.Y + bounds.Height / 2, bounds.Bottom, out dy, out atY);
+            _imageGuidePage = pageIndex;
+            if (snapX) _imageGuides.Add(new ImageGuide { Vertical = true, At = atX });
+            if (snapY) _imageGuides.Add(new ImageGuide { Vertical = false, At = atY });
+            return new Rect(rect.X + (snapX ? dx : 0), rect.Y + (snapY ? dy : 0), rect.Width, rect.Height);
+        }
+
+        private static bool NearestGuide(List<double> guides, double low, double middle, double high, out double delta, out double at)
+        {
+            delta = 0;
+            at = 0;
+            var best = GuideReach + 0.001;
+            var found = false;
+            foreach (var guide in guides)
+                for (var k = 0; k < 3; k++)
+                {
+                    var edge = k == 0 ? low : k == 1 ? middle : high;
+                    var distance = Math.Abs(guide - edge);
+                    if (distance >= best) continue;
+                    best = distance;
+                    delta = guide - edge;
+                    at = guide;
+                    found = true;
+                }
+            return found;
         }
 
         /// <summary>Le bouton relâché : fin du glisser ; lâchée sur une autre
@@ -439,8 +940,16 @@ namespace Marabook.App
             var drag = _imageDrag;
             if (drag == null) return;
             _imageDrag = null;
+            if (_imageGuides.Count > 0)
+            {
+                // Les repères s'effacent avec le geste.
+                _imageGuides.Clear();
+                _keepScroll = true;
+                try { UpdateCaretVisual(); }
+                finally { _keepScroll = false; }
+            }
             if (!drag.Moved) return;
-            if (drag.Handle < 0)
+            if (drag.Handle < 0 && !drag.Content)
             {
                 var dropPage = PageIndexAt(point);
                 if (dropPage != drag.Page)
@@ -455,6 +964,26 @@ namespace Marabook.App
 
         /// <summary>La zone où l'image peut aller : le bloc de texte, ou la
         /// page entière en placement libre (coordonnées de page).</summary>
+        private Rect AreaOf(int pageIndex, ImageLayout layout)
+        {
+            // Un CADRE en placement libre va jusqu'au fond perdu (lot C) ; l'image simple reste dans la page.
+            var area = AreaOf(pageIndex, layout != null && layout.Free);
+            if (layout == null || !layout.Free || !layout.Framed) return area;
+            return area.Inflate(ImageLayout.BleedPx);
+        }
+
+        /// <summary>La zone où une image s'ALIGNE (lot D, 05/12) : la zone de
+        /// texte — ou, dans un texte en colonnes, la colonne (les colonnes) que
+        /// la composition lui a données. Elle garde la hauteur de la zone de texte.</summary>
+        private Rect AlignAreaOf(int pageIndex, PlacedImage image)
+        {
+            var text = AreaOf(pageIndex, false);
+            var layout = image == null || image.Run == null ? null : image.Run.Image;
+            if (_engine.Current.Setup.ColumnCount <= 1 || image == null || image.Area.Width <= 0 || (layout != null && layout.Free)) return text;
+            if (image.Area.X < text.X - 0.5 || image.Area.Right > text.Right + 0.5) return text; // dans la marge : la zone de texte
+            return new Rect(image.Area.X, text.Y, image.Area.Width, text.Height);
+        }
+
         private Rect AreaOf(int pageIndex, bool free)
         {
             var composition = _engine.Current;
@@ -485,9 +1014,14 @@ namespace Marabook.App
         /// redessinées sans bouger la vue, position du modèle recalée sur ce
         /// qui a été posé (une image ramenée dans la zone garde une position
         /// vraie), ruban resynchronisé.</summary>
-        private void ApplyImageEdit(int pageIndex)
+        private void ApplyImageEdit(int pageIndex, bool recompose = false)
         {
-            var first = _engine.Repaginate();
+            // Une image DANS LA LIGNE est un caractère de son paragraphe : il se recompose.
+            var anchorParagraph = 0;
+            var anchorOffset = 0;
+            var first = recompose && _selectedImage != null && LocateRun(_selectedImage, out anchorParagraph, out anchorOffset)
+                ? _engine.RecomposeParagraph(anchorParagraph)
+                : _engine.Repaginate();
             _keepScroll = true;
             try
             {
@@ -520,7 +1054,7 @@ namespace Marabook.App
             int fromParagraph, fromOffset;
             if (!LocateRun(run, out fromParagraph, out fromOffset)) return;
             var layout = run.EnsureImage();
-            var area = AreaOf(toPage, layout.Free);
+            var area = AreaOf(toPage, layout);
             var rect = ImageLayout.ClampInto(SnapToGrid(new Rect(topLeftOnPage.X, topLeftOnPage.Y,
                 layout.Width > 0 ? layout.Width : area.Width / 2, layout.Height > 0 ? layout.Height : area.Height / 3)).ToBox(), area.ToBox()).ToRect();
             layout.X = rect.X - composition.LeftPxFor(toPage);
@@ -590,10 +1124,10 @@ namespace Marabook.App
                     return false;
                 case Key.Delete:
                 case Key.Back:
-                    if (!ReadOnly) DeleteSelectedImage();
+                    if (!ReadOnly && !SelectedImageLocked) DeleteSelectedImage();
                     return true;
                 case Key.Left: case Key.Right: case Key.Up: case Key.Down:
-                    if (ReadOnly) return true;
+                    if (ReadOnly || SelectedImageLocked) return true;
                     var step = Settings.AppSettings.ImageGrid ? ImageLayout.GridStepPx
                         : ((e.KeyModifiers & KeyModifiers.Shift) != 0 ? 10 : 1);
                     NudgeSelectedImage(
@@ -609,6 +1143,7 @@ namespace Marabook.App
             int pageIndex;
             var image = SelectedPlacedImage(out pageIndex);
             if (image == null) return;
+            if (image.Fixed) return; // hors-texte, dans la ligne : la composition tient sa place
             PushUndo(false);
             var layout = _selectedImage.EnsureImage();
             var composition = _engine.Current;
@@ -624,9 +1159,9 @@ namespace Marabook.App
                     : dy < 0 ? (Math.Ceiling(image.Rect.Y / step - 0.001) - 1) * step : image.Rect.Y;
                 rect = new Rect(x, y, rect.Width, rect.Height);
             }
-            rect = ImageLayout.ClampInto(rect.ToBox(), AreaOf(pageIndex, layout.Free).ToBox()).ToRect();
-            layout.X = rect.X - composition.LeftPxFor(pageIndex);
-            layout.Y = rect.Y - composition.TopPx;
+            rect = ImageLayout.ClampInto(rect.ToBox(), AreaOf(pageIndex, layout).ToBox()).ToRect();
+            if (layout.ActivePinH == null) layout.X = rect.X - composition.LeftPxFor(pageIndex);
+            if (layout.ActivePinV == null) layout.Y = rect.Y - composition.TopPx;
             ApplyImageEdit(pageIndex);
             var handler = Edited;
             if (handler != null) handler();
@@ -662,7 +1197,7 @@ namespace Marabook.App
             if (image == null) return false;
             var layout = _selectedImage.Image ?? new ImageLayout();
             var composition = _engine.Current;
-            var area = AreaOf(pageIndex, false);
+            var area = AlignAreaOf(pageIndex, image);
             horizontal = ImageLayout.HorizontalAlignOf(image.Rect.X - area.X, image.Rect.Width, area.Width);
             vertical = layout.IsAttached ? null
                 : ImageLayout.VerticalAlignOf(image.Rect.Y - area.Y, image.Rect.Height, area.Height);
@@ -682,14 +1217,168 @@ namespace Marabook.App
             if (image == null || ReadOnly) return;
             PushUndo(false);
             var layout = _selectedImage.EnsureImage();
-            var area = AreaOf(pageIndex, false);
+            var area = AlignAreaOf(pageIndex, image);
             if (layout.Width <= 0) { layout.Width = image.Rect.Width; layout.Height = image.Rect.Height; }
-            if (horizontal != null) layout.X = ImageLayout.AlignedX(horizontal, image.Rect.Width, area.Width);
+            // L'abscisse compte depuis le bord de la zone de texte ; la zone d'alignement peut être une colonne.
+            if (horizontal != null) layout.X = area.X - _engine.Current.LeftPxFor(pageIndex) + ImageLayout.AlignedX(horizontal, image.Rect.Width, area.Width);
             if (vertical != null) layout.Y = ImageLayout.AlignedY(vertical, image.Rect.Height, area.Height);
             ApplyImageEdit(pageIndex);
             var handler = Edited;
             if (handler != null) handler();
             RaiseSelectionState();
+        }
+
+        // ============================================================ aligner, répartir (lot C, 05/12)
+
+        /// <summary>Les images sélectionnées, posées : la première, puis celles ajoutées par Ctrl + clic.</summary>
+        private List<PlacedImage> SelectedPlacedImages(out int pageIndex)
+        {
+            var list = new List<PlacedImage>();
+            var primary = SelectedPlacedImage(out pageIndex);
+            if (primary == null) return list;
+            list.Add(primary);
+            var page = _engine.Current.Pages[pageIndex];
+            for (var i = _imageExtras.Count - 1; i >= 0; i--)
+            {
+                var extra = FindRunOnPage(page, _imageExtras[i]);
+                if (extra == null) _imageExtras.RemoveAt(i);
+                else list.Add(extra);
+            }
+            return list;
+        }
+
+        /// <summary>ALIGNE la sélection : « left », « center », « right »,
+        /// « top », « middle », « bottom ». Une seule image s'aligne sur la
+        /// zone de texte (sur la page en placement libre) ; plusieurs
+        /// s'alignent ENTRE ELLES, sur l'emprise qu'elles forment. Une image
+        /// verrouillée, hors-texte, dans la ligne ou ancrée sur cet axe ne
+        /// bouge pas. Un cran d'annulation.</summary>
+        public bool AlignImages(string edge)
+        {
+            int pageIndex;
+            var images = SelectedPlacedImages(out pageIndex);
+            if (images.Count == 0 || ReadOnly) return false;
+            var horizontal = edge == "left" || edge == "center" || edge == "right";
+            Rect target;
+            if (images.Count == 1)
+            {
+                var only = images[0].Run.Image;
+                target = only != null && only.Free ? AreaOf(pageIndex, true) : AlignAreaOf(pageIndex, images[0]);
+            }
+            else
+            {
+                target = images[0].Hold.ToRect();
+                foreach (var image in images) target = target.Union(image.Hold.ToRect());
+            }
+            var composition = _engine.Current;
+            var left = composition.LeftPxFor(pageIndex);
+            var top = composition.TopPx;
+            PushUndo(false);
+            var moved = false;
+            foreach (var image in images)
+            {
+                var layout = image.Run.EnsureImage();
+                if (layout.IsLocked || image.Fixed) continue;
+                var hold = image.Hold;
+                if (layout.Width <= 0) { layout.Width = image.Rect.Width; layout.Height = image.Rect.Height; }
+                if (horizontal)
+                {
+                    if (layout.ActivePinH != null) continue;
+                    var to = edge == "left" ? target.X : edge == "right" ? target.Right - hold.Width : target.X + (target.Width - hold.Width) / 2;
+                    layout.X = image.Rect.X + (to - hold.X) - left;
+                }
+                else
+                {
+                    if (layout.ActivePinV != null) continue;
+                    var to = edge == "top" ? target.Y : edge == "bottom" ? target.Bottom - hold.Height : target.Y + (target.Height - hold.Height) / 2;
+                    layout.Y = image.Rect.Y + (to - hold.Y) - top;
+                }
+                moved = true;
+            }
+            if (!moved) return false;
+            ApplyImageEdit(pageIndex);
+            var handler = Edited;
+            if (handler != null) handler();
+            RaiseSelectionState();
+            RaiseImageSelection();
+            return true;
+        }
+
+        /// <summary>RÉPARTIT la sélection (trois images au moins) : les deux
+        /// extrêmes restent en place, les autres prennent entre elles des
+        /// intervalles égaux — en largeur, ou en hauteur.</summary>
+        public bool DistributeImages(bool horizontal)
+        {
+            int pageIndex;
+            var images = SelectedPlacedImages(out pageIndex);
+            if (images.Count < 3 || ReadOnly) return false;
+            images.Sort(delegate(PlacedImage a, PlacedImage b)
+            {
+                return horizontal ? a.Hold.X.CompareTo(b.Hold.X) : a.Hold.Y.CompareTo(b.Hold.Y);
+            });
+            double sizes = 0;
+            foreach (var image in images) sizes += horizontal ? image.Hold.Width : image.Hold.Height;
+            var first = images[0].Hold;
+            var last = images[images.Count - 1].Hold;
+            var span = horizontal ? last.Right - first.X : last.Bottom - first.Y;
+            var gap = (span - sizes) / (images.Count - 1);
+            var composition = _engine.Current;
+            var left = composition.LeftPxFor(pageIndex);
+            var top = composition.TopPx;
+            PushUndo(false);
+            var at = horizontal ? first.X : first.Y;
+            var moved = false;
+            for (var i = 0; i < images.Count; i++)
+            {
+                var image = images[i];
+                var hold = image.Hold;
+                var layout = image.Run.EnsureImage();
+                var pinned = horizontal ? layout.ActivePinH != null : layout.ActivePinV != null;
+                if (i > 0 && i < images.Count - 1 && !layout.IsLocked && !image.Fixed && !pinned)
+                {
+                    if (layout.Width <= 0) { layout.Width = image.Rect.Width; layout.Height = image.Rect.Height; }
+                    if (horizontal) layout.X = image.Rect.X + (at - hold.X) - left;
+                    else layout.Y = image.Rect.Y + (at - hold.Y) - top;
+                    moved = true;
+                }
+                at += (horizontal ? hold.Width : hold.Height) + gap;
+            }
+            if (!moved) return false;
+            ApplyImageEdit(pageIndex);
+            var handler = Edited;
+            if (handler != null) handler();
+            RaiseSelectionState();
+            RaiseImageSelection();
+            return true;
+        }
+
+        /// <summary>RAMÈNE L'IMAGE SÉLECTIONNÉE À 300 PPP (lot A des images,
+        /// 05/12) : la plus grande taille à laquelle ses pixels tiennent le
+        /// standard d'impression. Ne fait que RÉDUIRE (une image déjà à
+        /// 300 ppp ou mieux ne bouge pas) ; le coin haut-gauche reste en place.
+        /// Rend vrai si la taille a changé.</summary>
+        public bool FitSelectedImageToPrint()
+        {
+            int pageIndex;
+            var image = SelectedPlacedImage(out pageIndex);
+            if (image == null || ReadOnly || image.Stored == null || image.Stored.Bytes == null) return false;
+            int pixelWidth, pixelHeight;
+            if (!Platform.Images.TryGetSize(image.Stored.Bytes, out pixelWidth, out pixelHeight)) return false;
+            var width = ImageQuality.MaxWidthPxAtPrint(pixelWidth);
+            // Un cadre (lot B) : c'est son CONTENU qui fait les ppp — le cadre est réduit d'autant.
+            var shown = image.ContentWidth;
+            if (width <= 0 || shown <= 0 || width >= shown - 0.01) return false;
+            var scale = width / shown;
+            if (image.Rect.Width * scale < ImageLayout.MinSizePx) scale = ImageLayout.MinSizePx / image.Rect.Width;
+            PushUndo(false);
+            var layout = _selectedImage.EnsureImage();
+            layout.Width = image.Rect.Width * scale;
+            layout.Height = image.Rect.Height * scale;
+            ApplyImageEdit(pageIndex);
+            var handler = Edited;
+            if (handler != null) handler();
+            RaiseSelectionState();
+            return true;
         }
 
         /// <summary>L'habillage de l'image sélectionnée : « exclude » (texte
@@ -699,7 +1388,9 @@ namespace Marabook.App
             int pageIndex;
             if (SelectedPlacedImage(out pageIndex) == null || ReadOnly) return;
             var layout = _selectedImage.EnsureImage();
-            var value = wrap == ImageLayout.WrapAround ? ImageLayout.WrapAround : ImageLayout.WrapExclude;
+            var value = wrap == ImageLayout.WrapAround ? ImageLayout.WrapAround
+                : layout.Framed && (wrap == ImageLayout.WrapBehind || wrap == ImageLayout.WrapFront || wrap == ImageLayout.WrapContour) ? wrap // derrière, devant, au contour : cadre seulement
+                : ImageLayout.WrapExclude;
             if (layout.Wrap == value) return;
             PushUndo(false);
             layout.Wrap = value;
@@ -739,6 +1430,97 @@ namespace Marabook.App
             finally { _keepScroll = false; }
         }
 
+        // ============================================================ le cadre (lot B, 05/12)
+
+        private bool SelectedImageLocked
+        {
+            get { return _selectedImage != null && _selectedImage.Image != null && _selectedImage.Image.IsLocked; }
+        }
+
+        private string _imageEditKey;
+        private TextRun _imageEditRun;
+        private DateTime _imageEditAt;
+
+        /// <summary>Change le placement de l'image sélectionnée (le panneau du
+        /// rail) : un cran d'annulation, repagination, page redessinée. Des
+        /// changements de même clé qui se suivent de près (un curseur qu'on
+        /// fait glisser) ne font qu'UN cran. Faux si rien n'a changé.</summary>
+        public bool EditSelectedImage(Action<ImageLayout> change, string key = null)
+        {
+            int pageIndex;
+            if (change == null || ReadOnly || SelectedPlacedImage(out pageIndex) == null) return false;
+            var layout = _selectedImage.EnsureImage();
+            var before = layout.Clone();
+            change(layout);
+            // À la valeur près : SameAs tolère un centième, et un curseur mené lentement n'était plus suivi (05/12).
+            if (layout.Identical(before)) return false;
+            var chained = key != null && key == _imageEditKey && ReferenceEquals(_imageEditRun, _selectedImage)
+                && (DateTime.UtcNow - _imageEditAt).TotalMilliseconds < 900;
+            if (!chained)
+            {
+                // L'annulation photographie l'état D'AVANT : le changement est défait, le cran pris, puis rejoué.
+                var after = layout.Clone();
+                CopyLayout(before, layout);
+                PushUndo(false);
+                CopyLayout(after, layout);
+            }
+            _imageEditKey = key;
+            _imageEditRun = _selectedImage;
+            _imageEditAt = DateTime.UtcNow;
+            if (!layout.Framed) _imageContentMode = false;
+            ApplyImageEdit(pageIndex, before.IsInline || layout.IsInline);
+            if (before.ActivePlate != layout.ActivePlate || before.ActivePinV != layout.ActivePinV || before.ActivePinH != layout.ActivePinH)
+            {
+                // Hors-texte, ancrage : l'image a pu partir loin (une autre page, le bas de la sienne) — la vue la suit.
+                // Après la disposition : les pages ajoutées ou retirées changent la hauteur de la colonne.
+                var followed = _selectedImage;
+                Dispatcher.UIThread.Post(delegate
+                {
+                    int movedPage;
+                    var moved = ReferenceEquals(followed, _selectedImage) ? SelectedPlacedImage(out movedPage) : null;
+                    if (moved == null) return;
+                    SelectedPlacedImage(out movedPage);
+                    EnsureCaretVisible(PageTop(movedPage) + Math.Max(0, moved.Rect.Y), Math.Min(moved.Rect.Height, 240));
+                }, DispatcherPriority.Background);
+            }
+            var handler = Edited;
+            if (handler != null) handler();
+            RaiseSelectionState();
+            return true;
+        }
+
+        private static void CopyLayout(ImageLayout from, ImageLayout to)
+        {
+            foreach (var field in typeof(ImageLayout).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                field.SetValue(to, field.GetValue(from));
+        }
+
+        /// <summary>Remplace l'image sélectionnée par une autre du magasin, en
+        /// gardant son placement — cadre, rognage, légende. Un cran d'annulation.</summary>
+        public bool ReplaceSelectedImage(string imageId, string name)
+        {
+            int paragraphIndex, offset;
+            if (ReadOnly || _selectedImage == null || string.IsNullOrEmpty(imageId) || !LocateRun(_selectedImage, out paragraphIndex, out offset)) return false;
+            if (_selectedImage.ImageId == imageId) return false;
+            var run = _selectedImage;
+            PushUndo(false);
+            run.ImageId = imageId;
+            var layout = run.EnsureImage();
+            if (!string.IsNullOrEmpty(name)) layout.Name = name;
+            if (!layout.Framed)
+            {
+                // Une image simple prend les proportions de la nouvelle, à la même largeur.
+                int pixelWidth, pixelHeight;
+                var stored = _project == null ? null : _project.FindImage(imageId);
+                if (layout.Width > 0 && stored != null && Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight) && pixelWidth > 0)
+                    layout.Height = layout.Width * pixelHeight / pixelWidth;
+            }
+            AfterEdit(_engine.RecomposeParagraph(paragraphIndex));
+            SelectImageRun(run);
+            RaiseImageSelection();
+            return true;
+        }
+
         /// <summary>Le nom de l'image sélectionnée (rail Général).</summary>
         public void RenameSelectedImage(string name)
         {
@@ -771,6 +1553,29 @@ namespace Marabook.App
         {
             InsertElementAtCaret(element);
             SelectImageRun(element);
+        }
+
+        /// <summary>Colle des images du presse-papiers au caret (lot A des
+        /// images, 05/12) : chacune entre FIDÈLE dans le magasin, naît
+        /// attachée à sa ligne comme une image insérée ; la dernière est
+        /// sélectionnée. Rend le nombre d'images collées. Internal : la sonde
+        /// colle sans presse-papiers.</summary>
+        internal int PasteImages(List<ClipboardImage> images)
+        {
+            if (_item == null || _engine == null || _project == null || ReadOnly || images == null) return 0;
+            var pasted = 0;
+            foreach (var image in images)
+            {
+                if (image == null || image.Bytes == null) continue;
+                var kept = ImageImport.Keep(image.Bytes, image.Extension);
+                int width, height;
+                // Rien d'illisible n'entre : un cadre vide collé ne servirait à personne.
+                if (kept == null || kept.Bytes == null || !Platform.Images.TryGetSize(kept.Bytes, out width, out height)) continue;
+                var id = _project.AddImage(kept.Bytes, kept.Extension);
+                InsertImageAtCaret(new TextRun { ImageId = id, Image = new ImageLayout { Name = image.Name } });
+                pasted++;
+            }
+            return pasted;
         }
 
         // ============================================================ menu contextuel
@@ -828,13 +1633,23 @@ namespace Marabook.App
                 var handler = ImageAnnotateRequested;
                 if (handler != null) handler();
             }));
+            menu.Items.Add(MenuEntry("Remplacer l'image…", false, editable, delegate
+            {
+                var handler = ImageReplaceRequested;
+                if (handler != null) handler();
+            }));
             menu.Items.Add(MenuEntry("Enregistrer l'image…", false, true, delegate
             {
                 var handler = ImageSaveRequested;
                 if (handler != null) handler();
             }));
+            menu.Items.Add(MenuEntry("Réglages de l'image…", false, true, delegate
+            {
+                var handler = ImageActivated;
+                if (handler != null) handler();
+            }));
             menu.Items.Add(new Separator());
-            menu.Items.Add(MenuEntry("Supprimer l'image", false, editable, delegate { DeleteSelectedImage(); }));
+            menu.Items.Add(MenuEntry("Supprimer l'image", false, editable && !SelectedImageLocked, delegate { DeleteSelectedImage(); }));
             return menu;
         }
 
@@ -866,7 +1681,7 @@ namespace Marabook.App
             });
         }
 
-        /// <summary>Les fichiers image (formats que WPF lit) d'un glisser de
+        /// <summary>Les fichiers image (ImportedImages.Supported) d'un glisser de
         /// l'Explorateur, ou une liste vide.</summary>
         private static List<string> ImageFilesOf(IDataObject data)
         {
@@ -898,6 +1713,10 @@ namespace Marabook.App
             if (_item == null || _engine == null || _project == null || ReadOnly || files == null) return 0;
             var composition = _engine.Current;
             if (composition.Pages.Count == 0) return 0;
+            // Lâchés sur un emplacement vide (lot D) : ils le remplissent, et les emplacements vides qui suivent.
+            PlacedImage under;
+            int underPage, underHandle;
+            if (HitImage(point, out under, out underPage, out underHandle) && under.Slot) return FillSlots(underPage, under, files);
             var pageIndex = PageIndexAt(point);
             var inPage = new Point(point.X, point.Y - PageTop(pageIndex));
             var left = composition.LeftPxFor(pageIndex);
@@ -916,13 +1735,14 @@ namespace Marabook.App
                 try
                 {
                     var info = new System.IO.FileInfo(file);
-                    if (!info.Exists || info.Length == 0 || info.Length > 20 * 1024 * 1024) continue;
+                    if (!info.Exists || info.Length == 0 || info.Length > Exchange.ImportedImages.MaxBytes) continue;
                     bytes = System.IO.File.ReadAllBytes(file);
                 }
                 catch (Exception) { continue; }
+                var kept = ImageImport.Keep(bytes, System.IO.Path.GetExtension(file)); // déposée dans un écrit : fidèle (lot A des images, 05/12)
+                if (kept == null || kept.Bytes == null) continue; // un TIFF que Marabook ne lit pas
                 if (placed == 0) PushUndo(false);
-                var optimized = ImageImport.Optimize(bytes, System.IO.Path.GetExtension(file)); // déposée : optimisée en silence (1.0.6)
-                var id = _project.AddImage(optimized.Bytes, optimized.Extension);
+                var id = _project.AddImage(kept.Bytes, kept.Extension);
                 var run = new TextRun
                 {
                     ImageId = id,

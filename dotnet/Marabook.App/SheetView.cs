@@ -2376,7 +2376,7 @@ namespace Marabook.App
         private async void ChoosePortrait()
         {
             if (_item == null || _project == null) return;
-            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp");
+            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff");
             if (dialogPath == null) return;
             try
             {
@@ -2534,7 +2534,7 @@ namespace Marabook.App
             {
                 Title = "Insérer une image",
                 AllowMultiple = false,
-                FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Images") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp" } } }
+                FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Images") { Patterns = Exchange.ImportedImages.Patterns() } }
             });
             var fileName = picked == null || picked.Count == 0 ? null : picked[0].TryGetLocalPath();
             if (fileName == null || _item == null || _project == null) return;

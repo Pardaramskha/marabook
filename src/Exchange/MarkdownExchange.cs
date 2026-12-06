@@ -27,6 +27,7 @@ namespace Marabook.Exchange
 
         public static string Export(TextDocument document)
         {
+            document = TextBlocks.Flatten(document); // les blocs de texte rejoignent le texte (lot D)
             var sb = new StringBuilder();
             var noteNumbers = new Dictionary<string, int>();
             for (var i = 0; i < document.Footnotes.Count; i++)
@@ -220,10 +221,11 @@ namespace Marabook.Exchange
                     var extension = System.IO.Path.GetExtension(path).ToLowerInvariant();
                     if (Array.IndexOf(ImportedImages.Supported, extension) < 0) { ImportedImages.ReportSkipped(path); return null; }
                     var info = new System.IO.FileInfo(path);
-                    if (info.Length == 0 || info.Length > 20 * 1024 * 1024) return null;
+                    if (info.Length == 0 || info.Length > ImportedImages.MaxBytes) return null;
                     string stored;
-                    var optimized = Platform.Images.Optimize(System.IO.File.ReadAllBytes(path), extension, out stored); // 1.0.6
-                    var id = Project.AddImage(optimized, stored);
+                    var faithful = Platform.Images.Faithful(System.IO.File.ReadAllBytes(path), extension, out stored); // fidèle : l'image d'un écrit (lot A, 05/12)
+                    if (faithful == null || faithful.Length == 0) { ImportedImages.ReportSkipped(path); return null; }
+                    var id = Project.AddImage(faithful, stored);
                     return new TextRun { ImageId = id, Image = new ImageLayout { Name = System.IO.Path.GetFileName(path) } };
                 }
                 catch (Exception) { return null; }

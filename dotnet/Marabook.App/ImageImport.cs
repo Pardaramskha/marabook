@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
+using Marabook.Model;
 using SkiaSharp;
 
 namespace Marabook.App
@@ -12,11 +14,24 @@ namespace Marabook.App
     /// 5 à 6 Mo chacun : vingt fiches, 43 Mo de .plot et une bibliothèque qui
     /// ramait. Le GIF (animé) et ce qui ne se décode pas restent tels quels.
     /// Partagé par la fenêtre de recadrage, les sites d'import de l'app et
-    /// le codec du cœur (.docx, Markdown).</summary>
+    /// le codec du cœur (.docx, Markdown).
+    ///
+    /// DEUX RÉGIMES depuis le lot A des images (05/12/2026, décision de Rémi) :
+    /// — FIDÈLE (Keep, Apply(…, faithful: true)) pour les images des ÉCRITS
+    ///   — livres et documents : l'original entre tel quel, à sa pleine
+    ///   définition, sans réduction ni réencodage (le standard d'impression
+    ///   est 300 ppp : 2 048 px ne font que 17 cm) ;
+    /// — OPTIMISÉ (Optimize, Apply) pour tout le reste — portraits et corps
+    ///   des fiches, tuiles, couverture de l'Encyclopédie : inchangé.
+    /// Dans les deux régimes, un JPEG couché par son appareil (orientation
+    /// EXIF) est redressé, et un TIFF — que Skia ne lit pas — est décodé par
+    /// le cœur (Model/Tiff.cs) puis gardé en PNG, sans perte.</summary>
     public static class ImageImport
     {
         public const int MaxSide = 2048;          // le plus grand côté après import
         public const int JpegQuality = 85;
+        /// <summary>La qualité d'un JPEG fidèle qu'il a fallu réencoder (recadré, pivoté, redressé).</summary>
+        public const int FaithfulJpegQuality = 95;
         public const int ReencodeAbove = 1200 * 1024; // au-delà d'1,2 Mo, on réencode même sans réduire
 
         public sealed class Result
@@ -37,41 +52,114 @@ namespace Marabook.App
             if (untouched.Extension == ".gif" || untouched.Extension == ".svg") return untouched;
             try
             {
-                using (var bitmap = SKBitmap.Decode(bytes))
+                // Un JPEG couché (EXIF) est redressé, puis optimisé comme les autres.
+                var turns = ExifTurns(bytes);
+                if (turns != 0) return Apply(bytes, extension, turns, SKRectI.Empty) ?? untouched;
+                using (var bitmap = DecodeAny(bytes))
                 {
                     if (bitmap == null) return untouched;
                     untouched.Width = bitmap.Width;
                     untouched.Height = bitmap.Height;
                     var needsResize = Math.Max(bitmap.Width, bitmap.Height) > MaxSide;
-                    if (!needsResize && bytes.Length <= ReencodeAbove) return untouched;
-                    var encoded = Encode(needsResize ? Resize(bitmap, MaxSide) : bitmap, needsResize);
+                    var tiff = Tiff.IsTiff(bytes); // jamais gardé tel quel : l'écran ne le lit pas
+                    if (!tiff && !needsResize && bytes.Length <= ReencodeAbove) return untouched;
+                    var encoded = Encode(needsResize ? Resize(bitmap, MaxSide) : bitmap, needsResize || tiff, false, false);
                     if (encoded == null) return untouched;
                     // Sans réduction, on ne garde le réencodage que s'il fait maigrir.
-                    if (!needsResize && encoded.Bytes.Length >= bytes.Length) return untouched;
+                    if (!tiff && !needsResize && encoded.Bytes.Length >= bytes.Length) return untouched;
                     return encoded;
                 }
             }
             catch (Exception) { return untouched; }
         }
 
+        /// <summary>L'image FIDÈLE (lot A des images, 05/12) : les octets
+        /// d'origine, tels quels. Deux exceptions : un JPEG couché (EXIF) est
+        /// redressé — réencodé en qualité 95 —, et un TIFF devient un PNG sans
+        /// perte. Null quand l'image est un TIFF que Marabook ne lit pas
+        /// (compression JPEG, BigTIFF, 1 bit) : l'appelant le dit à l'auteur.</summary>
+        public static Result Keep(byte[] bytes, string extension)
+        {
+            var untouched = new Result { Bytes = bytes, Extension = Normalize(extension), Changed = false };
+            if (bytes == null || bytes.Length == 0) return untouched;
+            try
+            {
+                if (Tiff.IsTiff(bytes) || ExifTurns(bytes) != 0)
+                    return Apply(bytes, extension, ExifTurns(bytes), SKRectI.Empty, true);
+                int width, height;
+                if (ImageHeader.TryReadSize(bytes, out width, out height)) { untouched.Width = width; untouched.Height = height; }
+            }
+            catch (Exception) { }
+            return untouched;
+        }
+
+        /// <summary>Les quarts de tour horaires qui redressent un JPEG couché
+        /// par son appareil (orientation EXIF) ; 0 pour tout le reste.</summary>
+        public static int ExifTurns(byte[] bytes)
+        {
+            var jpeg = ImageHeader.ReadJpeg(bytes);
+            return jpeg == null ? 0 : jpeg.QuarterTurns;
+        }
+
+        /// <summary>Ce TIFF est-il de ceux que Marabook ne lit pas ?</summary>
+        public static bool IsUnreadableTiff(byte[] bytes)
+        {
+            return Tiff.IsTiff(bytes) && Tiff.Decode(bytes) == null;
+        }
+
+        public const string UnreadableTiffAdvice = "ce TIFF n'est pas d'une variante que Marabook lit (compression JPEG, BigTIFF, image au trait en 1 bit) — enregistrez-le en TIFF LZW, en PNG ou en JPEG.";
+
+        /// <summary>Décode des octets d'image : Skia pour tout ce qu'il lit,
+        /// le décodeur du cœur pour le TIFF. Null = illisible.</summary>
+        public static SKBitmap DecodeAny(byte[] bytes)
+        {
+            if (bytes == null) return null;
+            if (!Tiff.IsTiff(bytes)) return SKBitmap.Decode(bytes);
+            var tiff = Tiff.Decode(bytes);
+            if (tiff == null) return null;
+            var bitmap = new SKBitmap(new SKImageInfo(tiff.Width, tiff.Height, SKColorType.Rgba8888, tiff.HasAlpha ? SKAlphaType.Unpremul : SKAlphaType.Opaque));
+            Marshal.Copy(tiff.Rgba, 0, bitmap.GetPixels(), tiff.Rgba.Length);
+            return bitmap;
+        }
+
+        /// <summary>L'image réencodée en PNG, sans perte (une image brute du
+        /// presse-papiers, un TIFF) ; null = illisible.</summary>
+        public static byte[] ToPng(byte[] bytes)
+        {
+            try
+            {
+                using (var bitmap = DecodeAny(bytes))
+                {
+                    if (bitmap == null) return null;
+                    using (var image = SKImage.FromBitmap(bitmap))
+                    using (var data = image.Encode(SKEncodedImageFormat.Png, 100))
+                        return data == null ? null : data.ToArray();
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
         /// <summary>Rotation (quarts de tour horaires) puis recadrage (en
         /// pixels de l'image TOURNÉE ; vide = tout) puis optimisation. Null
-        /// si l'image ne se décode pas.</summary>
-        public static Result Apply(byte[] bytes, string extension, int quarterTurns, SKRectI crop)
+        /// si l'image ne se décode pas. faithful : l'image d'un écrit — jamais
+        /// réduite, et réencodée seulement si elle a été tournée ou recadrée
+        /// (PNG sans perte, ou JPEG de qualité 95 quand la source en est un).</summary>
+        public static Result Apply(byte[] bytes, string extension, int quarterTurns, SKRectI crop, bool faithful = false)
         {
             if (bytes == null) return null;
             try
             {
-                using (var decoded = SKBitmap.Decode(bytes))
+                using (var decoded = DecodeAny(bytes))
                 {
                     if (decoded == null) return null;
                     var turned = Rotate(decoded, quarterTurns);
                     var cropped = crop.IsEmpty ? turned : Crop(turned, crop);
-                    var changed = quarterTurns % 4 != 0 || cropped != turned;
-                    var needsResize = Math.Max(cropped.Width, cropped.Height) > MaxSide;
-                    if (!changed && !needsResize && bytes.Length <= ReencodeAbove)
+                    var tiff = Tiff.IsTiff(bytes);
+                    var changed = quarterTurns % 4 != 0 || cropped != turned || tiff;
+                    var needsResize = !faithful && Math.Max(cropped.Width, cropped.Height) > MaxSide;
+                    if (!changed && !needsResize && (faithful || bytes.Length <= ReencodeAbove))
                         return new Result { Bytes = bytes, Extension = Normalize(extension), Width = cropped.Width, Height = cropped.Height, Changed = false };
-                    var result = Encode(needsResize ? Resize(cropped, MaxSide) : cropped, true);
+                    var result = Encode(needsResize ? Resize(cropped, MaxSide) : cropped, true, faithful, ImageHeader.ReadJpeg(bytes) != null);
                     if (cropped != turned) cropped.Dispose();
                     if (turned != decoded) turned.Dispose();
                     return result;
@@ -153,18 +241,19 @@ namespace Marabook.App
             return copy;
         }
 
-        /// <summary>JPEG 85 si opaque, PNG sinon.</summary>
-        private static Result Encode(SKBitmap bitmap, bool changed)
+        /// <summary>JPEG 85 si opaque, PNG sinon. Fidèle : PNG (sans perte),
+        /// sauf une source JPEG opaque, réencodée en JPEG de qualité 95.</summary>
+        private static Result Encode(SKBitmap bitmap, bool changed, bool faithful, bool fromJpeg)
         {
-            var transparent = HasTransparency(bitmap);
+            var png = HasTransparency(bitmap) || (faithful && !fromJpeg);
             using (var image = SKImage.FromBitmap(bitmap))
-            using (var data = image.Encode(transparent ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg, transparent ? 100 : JpegQuality))
+            using (var data = image.Encode(png ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg, png ? 100 : faithful ? FaithfulJpegQuality : JpegQuality))
             {
                 if (data == null) return null;
                 return new Result
                 {
                     Bytes = data.ToArray(),
-                    Extension = transparent ? ".png" : ".jpg",
+                    Extension = png ? ".png" : ".jpg",
                     Width = bitmap.Width,
                     Height = bitmap.Height,
                     Changed = changed

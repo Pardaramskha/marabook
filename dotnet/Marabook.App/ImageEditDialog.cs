@@ -50,8 +50,11 @@ namespace Marabook.App
         private Point _down;
         private SKRectI _cropAtDown;
 
-        public ImageEditDialog(Window owner, byte[] bytes, string extension)
+        private readonly bool _faithful; // l'image d'un écrit : gardée à sa pleine définition (lot A des images, 05/12)
+
+        public ImageEditDialog(Window owner, byte[] bytes, string extension, bool faithful = false)
         {
+            _faithful = faithful;
             _original = bytes;
             _extension = ImageImport.Normalize(extension);
             Title = "Importer une image";
@@ -67,7 +70,9 @@ namespace Marabook.App
             panel.Children.Add(new TextBlock { Text = "Recadrer et pivoter", FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Chrome.Ink });
             panel.Children.Add(new TextBlock
             {
-                Text = "Tirez les coins du cadre pour recadrer, déplacez-le de l'intérieur, ou dessinez un nouveau cadre. L'image sera réduite à " + ImageImport.MaxSide + " px de côté au plus.",
+                Text = "Tirez les coins du cadre pour recadrer, déplacez-le de l'intérieur, ou dessinez un nouveau cadre. "
+                    + (faithful ? "L'image entre à sa pleine définition : sans recadrage ni rotation, son fichier est gardé tel quel."
+                        : "L'image sera réduite à " + ImageImport.MaxSide + " px de côté au plus."),
                 FontSize = 12,
                 Foreground = Chrome.SoftText,
                 TextWrapping = TextWrapping.Wrap,
@@ -132,7 +137,8 @@ namespace Marabook.App
             cancel.Click += delegate { Close(false); };
             buttons.Children.Add(cancel);
             var import = new Button { Content = "Importer", IsDefault = true, MinWidth = 88 };
-            ToolTip.SetTip(import, "Applique la rotation et le recadrage, optimise l'image et l'ajoute au projet");
+            ToolTip.SetTip(import, faithful ? "Applique la rotation et le recadrage, puis ajoute l'image au projet à sa pleine définition"
+                : "Applique la rotation et le recadrage, optimise l'image et l'ajoute au projet");
             import.Click += delegate { Import(); };
             buttons.Children.Add(import);
             Dialogs.Arrange(buttons, import);
@@ -156,9 +162,11 @@ namespace Marabook.App
 
         private void Decode()
         {
-            try { _decoded = SKBitmap.Decode(_original); }
+            try { _decoded = ImageImport.DecodeAny(_original); }
             catch (Exception) { _decoded = null; }
-            _turned = _decoded;
+            // Un JPEG couché par son appareil (EXIF) s'ouvre redressé.
+            _turns = _decoded == null ? 0 : ImageImport.ExifTurns(_original);
+            _turned = _decoded == null || _turns == 0 ? _decoded : ImageImport.Rotate(_decoded, _turns);
             _crop = Full();
             RefreshPicture();
         }
@@ -222,7 +230,7 @@ namespace Marabook.App
             _info.Text = _decoded.Width + " × " + _decoded.Height + " px"
                 + (_turns != 0 ? ", tournée de " + (_turns * 90) + "°" : "")
                 + (whole ? ", toute l'image" : ", recadrée en " + _crop.Width + " × " + _crop.Height + " px")
-                + (Math.Max(_crop.Width, _crop.Height) > ImageImport.MaxSide ? " — réduite à " + ImageImport.MaxSide + " px de côté à l'import" : "");
+                + (!_faithful && Math.Max(_crop.Width, _crop.Height) > ImageImport.MaxSide ? " — réduite à " + ImageImport.MaxSide + " px de côté à l'import" : "");
         }
 
         private static void Place(Control control, double x, double y, double width, double height)
@@ -323,7 +331,7 @@ namespace Marabook.App
                 return;
             }
             var whole = _crop.Width == _turned.Width && _crop.Height == _turned.Height;
-            _result = ImageImport.Apply(_original, _extension, _turns, whole ? SKRectI.Empty : _crop)
+            _result = ImageImport.Apply(_original, _extension, _turns, whole ? SKRectI.Empty : _crop, _faithful)
                 ?? new ImageImport.Result { Bytes = _original, Extension = _extension, Changed = false };
             Close(true);
         }
@@ -337,9 +345,9 @@ namespace Marabook.App
         public void ImportForProbe() { Import(); }
 
         /// <summary>Montre la fenêtre ; le résultat (null = annulé).</summary>
-        public static async Task<ImageImport.Result> Show(Window owner, byte[] bytes, string extension)
+        public static async Task<ImageImport.Result> Show(Window owner, byte[] bytes, string extension, bool faithful = false)
         {
-            var dialog = new ImageEditDialog(owner, bytes, extension);
+            var dialog = new ImageEditDialog(owner, bytes, extension, faithful);
             var chosen = await Dialogs.ShowModal(dialog, owner);
             return chosen == true ? dialog.Result : null;
         }

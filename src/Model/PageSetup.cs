@@ -19,6 +19,22 @@ namespace Marabook.Model
         public double MarginLeftMm = 30;   // petit fond (côté reliure)
         public double MarginRightMm = 20;  // grand fond (côté extérieur)
         public int Columns = 1;
+        /// <summary>Le plus grand nombre de colonnes (lot D, 05/12 : quatre ; trois avant).</summary>
+        public const int MaxColumns = 4;
+        /// <summary>La gouttière entre deux colonnes, en mm (lot D, 05/12).</summary>
+        public double ColumnGapMm = DefaultColumnGapMm;
+        public const double DefaultColumnGapMm = 5;
+        /// <summary>LA GRILLE DE LIGNES DE BASE (lot D, 05/12) : chaque ligne
+        /// du texte se pose sur un pas régulier depuis le haut de la zone de
+        /// texte — les lignes de deux colonnes voisines, et celles du recto et
+        /// du verso, tombent à la même hauteur (le « registre »).</summary>
+        public bool BaselineGrid;
+        /// <summary>Le pas de la grille, en points ; 0 = l'interligne du style Corps.</summary>
+        public double BaselineStepPt;
+        /// <summary>La grille se voit à l'écran (jamais sur le papier).</summary>
+        public bool ShowBaselineGrid;
+        /// <summary>Une colonne plus étroite ne se compose pas : la gouttière cède d'abord.</summary>
+        public const double MinColumnPx = 60;
         public bool ShowMarginGuides = true; // « marges apparentes » — visibles par défaut
         public bool LineNumbers;          // printed output (phase 4)
         // SANS EFFET depuis la v36 (09/10) : la césure se règle par style
@@ -35,6 +51,55 @@ namespace Marabook.Model
         public double ContentWidthPx
         {
             get { return (PageWidthMm - MarginLeftMm - MarginRightMm) * PxPerMm; }
+        }
+
+        /// <summary>Le nombre de colonnes de texte, borné (1 à MaxColumns).</summary>
+        public int ColumnCount
+        {
+            get { return Columns < 1 ? 1 : Columns > MaxColumns ? MaxColumns : Columns; }
+        }
+
+        /// <summary>La gouttière en px — nulle à une colonne, réduite quand
+        /// elle ne laisserait pas MinColumnPx à chaque colonne.</summary>
+        public double ColumnGapPx
+        {
+            get
+            {
+                var n = ColumnCount;
+                if (n == 1) return 0;
+                var gap = System.Math.Max(0, ColumnGapMm) * PxPerMm;
+                var room = (ContentWidthPx - n * MinColumnPx) / (n - 1);
+                return System.Math.Max(0, System.Math.Min(gap, room));
+            }
+        }
+
+        /// <summary>La largeur d'UNE colonne de texte (lot D, 05/12) : la zone
+        /// de texte, gouttières ôtées, partagée. À une colonne, la zone entière.</summary>
+        public double ColumnWidthPx
+        {
+            get
+            {
+                var n = ColumnCount;
+                if (n == 1) return ContentWidthPx;
+                return System.Math.Max(1, (ContentWidthPx - (n - 1) * ColumnGapPx) / n);
+            }
+        }
+
+        /// <summary>L'abscisse d'une colonne depuis le bord gauche de la zone de texte.</summary>
+        public double ColumnXPx(int column)
+        {
+            return column <= 0 ? 0 : column * (ColumnWidthPx + ColumnGapPx);
+        }
+
+        /// <summary>La colonne qui porte une abscisse (depuis le bord gauche de
+        /// la zone de texte) : la gouttière se partage entre ses deux voisines.</summary>
+        public int ColumnAt(double x)
+        {
+            var n = ColumnCount;
+            if (n == 1) return 0;
+            var step = ColumnWidthPx + ColumnGapPx;
+            var column = (int)System.Math.Floor((x + ColumnGapPx / 2) / step);
+            return column < 0 ? 0 : column >= n ? n - 1 : column;
         }
 
         public PageSetup Clone()

@@ -9,6 +9,47 @@ namespace Marabook.Model
     {
         public byte[] Bytes;
         public string Extension = ".png"; // includes the dot
+
+        /// <summary>L'APERÇU basse qualité de l'image (05/12/2026) : un WebP de
+        /// quelques dizaines de pixels, d'un à deux Ko, que l'application
+        /// fabrique au premier décodage et que le .plot garde (« previews/ »).
+        /// Une page s'affiche avec lui, tout de suite, pendant que la vraie
+        /// image se décode en arrière-plan. null = pas encore fabriqué.</summary>
+        public byte[] Preview;
+
+        private AlphaPlane _alpha;
+        private bool _alphaTried;
+
+        /// <summary>LE TRACÉ de l'image (05/12/2026) : son canal alpha, réduit
+        /// à 512 px, calculé à la première demande et gardé en mémoire — null
+        /// pour une image opaque (un JPEG ne se décode même pas). L'ombre, la
+        /// bordure et l'habillage au contour d'une image détourée le suivent.</summary>
+        public AlphaPlane Alpha()
+        {
+            lock (this)
+            {
+                if (_alphaTried) return _alpha;
+                _alphaTried = true;
+                if (Bytes == null || !ImageHeader.MayHaveAlpha(Bytes)) return null;
+                try
+                {
+                    int width, height;
+                    byte[] alpha;
+                    var rgb = Platform.Images.ToRgb24Alpha(Bytes, AlphaSide, out width, out height, out alpha);
+                    if (rgb != null) _alpha = AlphaPlane.From(alpha, width, height, AlphaSide);
+                }
+                catch (Exception) { _alpha = null; }
+                return _alpha;
+            }
+        }
+
+        public const int AlphaSide = 512;
+
+        /// <summary>Pour les essais : pose le tracé sans décoder.</summary>
+        public void SetAlpha(AlphaPlane alpha)
+        {
+            lock (this) { _alpha = alpha; _alphaTried = true; }
+        }
     }
 
     /// <summary>A .plot project: metadata plus the Binder tree, whose four fixed
@@ -233,17 +274,47 @@ namespace Marabook.Model
         public Dictionary<string, ProjectImage> Images = new Dictionary<string, ProjectImage>();
         public List<BinderItem> Roots = new List<BinderItem>();
 
-        /// <summary>Registers image bytes in the store and returns their id.</summary>
+        /// <summary>Registers image bytes in the store and returns their id.
+        /// DÉDOUBLONNÉE PAR CONTENU (lot A des images, 05/12) : les mêmes
+        /// octets ne sont stockés qu'une fois — la même illustration posée dix
+        /// fois, ou réimportée, ne pèse qu'une image dans le .plot. Les images
+        /// du magasin ne sont jamais modifiées en place : partager un id est sûr.</summary>
         public string AddImage(byte[] bytes, string extension)
         {
+            var normalized = string.IsNullOrEmpty(extension) ? ".png" : extension.ToLowerInvariant();
+            var same = FindSameImage(bytes, normalized);
+            if (same != null) return same;
             var image = new ProjectImage
             {
                 Bytes = bytes,
-                Extension = string.IsNullOrEmpty(extension) ? ".png" : extension.ToLowerInvariant()
+                Extension = normalized
             };
             var id = Guid.NewGuid().ToString("N");
             Images[id] = image;
             return id;
+        }
+
+        /// <summary>L'id de l'image du magasin qui a exactement ces octets (et
+        /// cette extension), ou null. La longueur d'abord : rien n'est comparé
+        /// octet à octet tant que les tailles diffèrent.</summary>
+        public string FindSameImage(byte[] bytes, string extension)
+        {
+            if (bytes == null || bytes.Length == 0) return null;
+            foreach (var pair in Images)
+            {
+                var other = pair.Value == null ? null : pair.Value.Bytes;
+                if (other == null || other.Length != bytes.Length) continue;
+                if (!string.Equals(pair.Value.Extension, extension, StringComparison.OrdinalIgnoreCase)) continue;
+                if (ReferenceEquals(other, bytes) || SameBytes(other, bytes)) return pair.Key;
+            }
+            return null;
+        }
+
+        private static bool SameBytes(byte[] a, byte[] b)
+        {
+            for (var i = 0; i < a.Length; i++)
+                if (a[i] != b[i]) return false;
+            return true;
         }
 
         public ProjectImage FindImage(string id)

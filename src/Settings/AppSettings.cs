@@ -232,6 +232,28 @@ namespace Marabook.Settings
         public static string DefaultCollection = "";
         public static bool WhitePaperInDark; // keep white pages under the dark theme
         public static bool StatsExpanded;    // « Statistiques » accordion of the inspector
+
+        /// <summary>Les sections DÉPLIÉES du panneau « Image » du rail (05/12),
+        /// par leurs clés séparées de virgules : « Cadre » et « Légende et
+        /// description » d'office, le reste se déplie à la demande.</summary>
+        public static string ImageFolds = DefaultImageFolds;
+        public const string DefaultImageFolds = "frame,texts";
+
+        public static bool ImageFoldOpen(string key)
+        {
+            foreach (var open in (ImageFolds ?? "").Split(','))
+                if (open.Length > 0 && open == key) return true;
+            return false;
+        }
+
+        public static void SetImageFold(string key, bool open)
+        {
+            var keys = new List<string>();
+            foreach (var kept in (ImageFolds ?? "").Split(','))
+                if (kept.Length > 0 && kept != key && !keys.Contains(kept)) keys.Add(kept);
+            if (open) keys.Add(key);
+            ImageFolds = string.Join(",", keys.ToArray());
+        }
         public static bool ShowAnnotations = true; // teintes + bulles de révision
         /// <summary>Le nom sous lequel on rend ses relectures (2.0.0) : demandé à la première
         /// relecture ouverte, proposé aux suivantes.</summary>
@@ -769,6 +791,7 @@ namespace Marabook.Settings
                 PublishDefaults();
                 WhitePaperInDark = Json.AsBool(Json.Field(root, "whitePaperInDark"), false);
                 StatsExpanded = Json.AsBool(Json.Field(root, "statsExpanded"), false);
+                ImageFolds = Json.AsString(Json.Field(root, "imageFolds")) ?? DefaultImageFolds;
                 ShowAnnotations = Json.AsBool(Json.Field(root, "showAnnotations"), true);
                 ReviewerName = Json.AsString(Json.Field(root, "reviewerName")) ?? "";
                 ReviewLeftWidth = Json.AsDouble(Json.Field(root, "reviewLeftWidth"), 240);
@@ -1011,6 +1034,7 @@ namespace Marabook.Settings
                 PublishDefaults();
                 root["whitePaperInDark"] = WhitePaperInDark;
                 root["statsExpanded"] = StatsExpanded;
+                root["imageFolds"] = ImageFolds ?? "";
                 root["showAnnotations"] = ShowAnnotations;
                 if (!string.IsNullOrEmpty(ReviewerName)) root["reviewerName"] = ReviewerName;
                 root["reviewLeftWidth"] = ReviewLeftWidth;

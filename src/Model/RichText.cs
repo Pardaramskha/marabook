@@ -37,6 +37,12 @@ namespace Marabook.Model
                                     // au-dessus et en dessous)
         public bool IsRule;         // horizontal rule (its paragraph holds nothing else)
 
+        /// <summary>Un bloc de texte — exergue, encadré, chapô (lot D, 05/12).</summary>
+        public bool IsTextBlock { get { return ImageId == ImageLayout.BlockId; } }
+
+        /// <summary>Un emplacement d'image encore vide (lot D, 05/12).</summary>
+        public bool IsImageSlot { get { return ImageId == ImageLayout.SlotId; } }
+
         /// <summary>Le placement de l'image, créé au besoin (run image seulement).</summary>
         public ImageLayout EnsureImage()
         {

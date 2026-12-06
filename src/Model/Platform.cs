@@ -110,6 +110,19 @@ namespace Marabook.Model
         /// réduite et réencodée si elle est trop grande ; sinon, ou sans
         /// décodeur, les octets tels quels. newExtension = celle du résultat.</summary>
         byte[] Optimize(byte[] bytes, string extension, out string newExtension);
+
+        /// <summary>L'image FIDÈLE (lot A des images, 05/12) : celle d'un écrit
+        /// de livre ou de document entre telle quelle, octet pour octet — ni
+        /// réduite, ni réencodée. Seules exceptions : un format que l'écran ne
+        /// sait pas montrer (TIFF) est converti SANS PERTE en PNG, et un JPEG
+        /// couché par son appareil (orientation EXIF) est redressé.</summary>
+        byte[] Faithful(byte[] bytes, string extension, out string newExtension);
+
+        /// <summary>Les pixels RVB24 NON aplatis et, à part, le canal alpha
+        /// (null = image opaque) : la transparence vraie du PDF. L'image est
+        /// réduite à au plus <paramref name="maxWidthPx"/> de large (0 = tous
+        /// ses pixels) ; null = illisible.</summary>
+        byte[] ToRgb24Alpha(byte[] bytes, double maxWidthPx, out int width, out int height, out byte[] alpha);
     }
 
     /// <summary>Le codec sans interface : il lit les en-têtes, ne décode rien.</summary>
@@ -137,12 +150,47 @@ namespace Marabook.Model
             newExtension = extension;
             return bytes;
         }
+
+        public byte[] Faithful(byte[] bytes, string extension, out string newExtension)
+        {
+            newExtension = extension;
+            return bytes;
+        }
+
+        public byte[] ToRgb24Alpha(byte[] bytes, double maxWidthPx, out int width, out int height, out byte[] alpha)
+        {
+            width = 0;
+            height = 0;
+            alpha = null;
+            return null;
+        }
     }
 
     /// <summary>Les dimensions lues dans l'en-tête d'un PNG, GIF, BMP ou JPEG —
     /// sans décoder (l'ancien ImageCache.PixelWidthOf, hauteur en plus).</summary>
     public static class ImageHeader
     {
+        /// <summary>Ce fichier PEUT-il porter de la transparence ? Faux pour un
+        /// JPEG, un BMP, un PNG sans canal alpha ni palette : inutile de le
+        /// décoder pour chercher son tracé.</summary>
+        public static bool MayHaveAlpha(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length < 30) return false;
+            if (bytes[0] == 0xFF && bytes[1] == 0xD8) return false;                 // JPEG
+            if (bytes[0] == 'B' && bytes[1] == 'M') return false;                   // BMP
+            if (bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G')
+            {
+                var type = bytes[25];
+                if (type == 4 || type == 6) return true;                            // gris + alpha, RVB + alpha
+                // Sans canal alpha, la transparence passe par un bloc tRNS, placé avant les pixels.
+                var limit = Math.Min(bytes.Length - 4, 4096);
+                for (var i = 33; i < limit; i++)
+                    if (bytes[i] == 't' && bytes[i + 1] == 'R' && bytes[i + 2] == 'N' && bytes[i + 3] == 'S') return true;
+                return false;
+            }
+            return true;                                                            // WebP, GIF, TIFF : on regarde
+        }
+
         public static int PixelWidth(byte[] bytes)
         {
             int width, height;
@@ -177,6 +225,33 @@ namespace Marabook.Model
                         height = Math.Abs(b[22] | (b[23] << 8) | (b[24] << 16) | (b[25] << 24)); // négatif = de haut en bas
                     return width > 0;
                 }
+                // WebP (lot A, 05/12) : « RIFF....WEBP » puis VP8 (avec perte),
+                // VP8L (sans perte) ou VP8X (étendu) — chacun range ses dimensions à sa façon.
+                if (b.Length > 30 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                    && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P' && b[12] == 'V' && b[13] == 'P' && b[14] == '8')
+                {
+                    if (b[15] == 'X')
+                    {
+                        width = 1 + (b[24] | (b[25] << 8) | (b[26] << 16));
+                        height = 1 + (b[27] | (b[28] << 8) | (b[29] << 16));
+                    }
+                    else if (b[15] == 'L')
+                    {
+                        if (b[20] != 0x2F) return false;
+                        var bits = b[21] | (b[22] << 8) | (b[23] << 16) | (b[24] << 24);
+                        width = 1 + (bits & 0x3FFF);
+                        height = 1 + ((bits >> 14) & 0x3FFF);
+                    }
+                    else
+                    {
+                        if (b[23] != 0x9D || b[24] != 0x01 || b[25] != 0x2A) return false;
+                        width = (b[26] | (b[27] << 8)) & 0x3FFF;
+                        height = (b[28] | (b[29] << 8)) & 0x3FFF;
+                    }
+                    return width > 0;
+                }
+                // TIFF : les balises ImageWidth (256) et ImageLength (257) du premier répertoire.
+                if (Tiff.IsTiff(b)) return Tiff.TryReadSize(b, out width, out height);
                 if (b.Length > 4 && b[0] == 0xFF && b[1] == 0xD8)
                 {
                     var i = 2;
@@ -197,6 +272,101 @@ namespace Marabook.Model
             }
             catch (IndexOutOfRangeException) { }
             return false;
+        }
+
+        /// <summary>Ce que l'en-tête d'un JPEG dit de lui (lot A, 05/12), ou
+        /// null si ce n'en est pas un : de quoi décider s'il peut entrer TEL
+        /// QUEL dans un PDF (DCTDecode), et s'il faut le redresser à l'import.</summary>
+        public static JpegInfo ReadJpeg(byte[] b)
+        {
+            if (b == null || b.Length < 4 || b[0] != 0xFF || b[1] != 0xD8) return null;
+            var info = new JpegInfo();
+            try
+            {
+                var i = 2;
+                while (i + 4 <= b.Length)
+                {
+                    if (b[i] != 0xFF) return null;
+                    var marker = b[i + 1];
+                    if (marker == 0xFF) { i++; continue; }                      // bourrage
+                    if (marker == 0xD8 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) { i += 2; continue; }
+                    if (marker == 0xD9 || marker == 0xDA) break;                 // fin, ou début des données
+                    var length = (b[i + 2] << 8) | b[i + 3];
+                    if (length < 2 || i + 2 + length > b.Length) return null;
+                    var data = i + 4;
+                    if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC)
+                    {
+                        info.Precision = b[data];
+                        info.Height = (b[data + 1] << 8) | b[data + 2];
+                        info.Width = (b[data + 3] << 8) | b[data + 4];
+                        info.Components = b[data + 5];
+                        info.Progressive = marker == 0xC2;
+                        info.Baseline = marker == 0xC0 || marker == 0xC1 || marker == 0xC2;
+                    }
+                    else if (marker == 0xEE && length >= 14 && b[data] == 'A' && b[data + 1] == 'd' && b[data + 2] == 'o' && b[data + 3] == 'b' && b[data + 4] == 'e')
+                    {
+                        info.Adobe = true;
+                        info.AdobeTransform = b[data + 11];
+                    }
+                    else if (marker == 0xE1 && length >= 16 && b[data] == 'E' && b[data + 1] == 'x' && b[data + 2] == 'i' && b[data + 3] == 'f' && b[data + 4] == 0)
+                        info.Orientation = ExifOrientation(b, data + 6, i + 2 + length);
+                    i += 2 + length;
+                }
+            }
+            catch (IndexOutOfRangeException) { return null; }
+            return info.Width > 0 && info.Height > 0 ? info : null;
+        }
+
+        /// <summary>L'orientation EXIF (balise 0x0112 du premier répertoire), 1 par défaut.</summary>
+        private static int ExifOrientation(byte[] b, int tiff, int end)
+        {
+            if (tiff + 8 > end) return 1;
+            var little = b[tiff] == 'I';
+            Func<int, int> u16 = delegate(int o) { return little ? b[o] | (b[o + 1] << 8) : (b[o] << 8) | b[o + 1]; };
+            Func<int, int> u32 = delegate(int o) { return little ? b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24) : (b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]; };
+            if (u16(tiff + 2) != 42) return 1;
+            var ifd = tiff + u32(tiff + 4);
+            if (ifd < tiff || ifd + 2 > end) return 1;
+            var count = u16(ifd);
+            for (var k = 0; k < count; k++)
+            {
+                var entry = ifd + 2 + 12 * k;
+                if (entry + 12 > end) break;
+                if (u16(entry) != 0x0112) continue;
+                var value = u16(entry + 8);
+                return value >= 1 && value <= 8 ? value : 1;
+            }
+            return 1;
+        }
+    }
+
+    /// <summary>L'en-tête d'un JPEG, lu sans décoder.</summary>
+    public sealed class JpegInfo
+    {
+        public int Width, Height;
+        /// <summary>1 = gris, 3 = couleur (YCbCr ou RVB), 4 = CMJN (ou YCCK).</summary>
+        public int Components;
+        /// <summary>Bits par composante : 8 presque toujours.</summary>
+        public int Precision;
+        public bool Baseline, Progressive;
+        /// <summary>Marqueur « Adobe » : un JPEG CMJN qui le porte range ses encres INVERSÉES.</summary>
+        public bool Adobe;
+        public int AdobeTransform;
+        /// <summary>L'orientation EXIF, 1 à 8 ; 1 = à l'endroit.</summary>
+        public int Orientation = 1;
+
+        /// <summary>Les quarts de tour horaires qui redressent l'image
+        /// (orientations 3, 6 et 8 ; les orientations en miroir, rarissimes,
+        /// sont laissées telles quelles).</summary>
+        public int QuarterTurns
+        {
+            get { return Orientation == 6 ? 1 : Orientation == 3 ? 2 : Orientation == 8 ? 3 : 0; }
+        }
+
+        /// <summary>Ce JPEG peut-il entrer tel quel dans un PDF (DCTDecode) ?</summary>
+        public bool PdfReady
+        {
+            get { return Baseline && Precision == 8 && (Components == 1 || Components == 3 || Components == 4); }
         }
     }
 }

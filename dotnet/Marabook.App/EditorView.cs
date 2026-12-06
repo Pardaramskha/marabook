@@ -51,6 +51,9 @@ namespace Marabook.App
         /// folio affiché et parité des marges miroir de la composition.</summary>
         public int FolioOffset;
 
+        /// <summary>Les figures numérotées des écrits qui précèdent dans le livre (B3 bis, 05/12).</summary>
+        public int FigureOffset;
+
         /// <summary>Décor en-tête/pied du document (fixé par la coquille à
         /// l'ouverture, recalculé après édition via le menu Gabarit).</summary>
         public PageDecor Decor;
@@ -365,6 +368,7 @@ namespace Marabook.App
                 // ni décor, ni folio, ni guides — quel que soit l'axe choisi.
                 var plain = _draftView || _calm;
                 _composed.FolioOffset = plain ? 0 : FolioOffset;
+                _composed.FigureOffset = plain ? 0 : FigureOffset;
                 _composed.Decor = plain ? null : Decor;
                 _composed.Attach(_item, _styles.EffectiveFor(_item), // le séparateur du livre, s'il en a un (22/09)
                     _calm ? CalmSetup(_pageSetup) : _draftView ? DraftSetup(_pageSetup) : _pageSetup,
@@ -416,7 +420,9 @@ namespace Marabook.App
                     : Near(page.PageWidthMm, 148) ? 1
                     : Near(page.PageWidthMm, 216) && Near(page.PageHeightMm, 279) ? 2
                     : Near(page.PageWidthMm, 140) ? 3 : 4;
-                _columnsCombo.SelectedItem = Math.Max(1, Math.Min(3, page.Columns));
+                _columnsCombo.SelectedItem = page.ColumnCount;
+                SyncGutter(page);
+                SyncBaseline(page);
                 _guidesBtn.IsChecked = page.ShowMarginGuides;
                 _lineNumbersBtn.IsChecked = page.LineNumbers;
                 _folioBtn.IsChecked = page.FooterPageNumbers;
@@ -658,6 +664,25 @@ namespace Marabook.App
                 Ui.WithKeys("Commencer une nouvelle page au paragraphe du curseur", "page-break"));
             pageBreak.Click += delegate { InsertPageBreak(); };
             panel.Children.Add(pageBreak);
+            panel.Children.Add(VerticalRuleTall());
+
+            // LES BLOCS DE TEXTE (lot D, 05/12) : exergue, encadré, chapô — posés comme une image. Dans l'onglet
+            // Insertion : c'est du texte qu'on insère — l'onglet Image reste aux images.
+            var blocks = BigSquare("quotes", "Bloc de texte",
+                "Pose un bloc de texte au curseur — un exergue, un encadré ou un chapô — qui se place comme une image : on le glisse, on tire sa largeur, "
+                + "le texte courant le contourne. Son texte s'écrit dans le panneau de droite");
+            blocks.Tag = "image-block-insert";
+            var blocksMenu = new ContextMenu { Placement = PlacementMode.Bottom, PlacementTarget = blocks };
+            blocks.ContextMenu = blocksMenu;
+            foreach (var kind in TextBlocks.Kinds)
+            {
+                var chosen = kind;
+                var entry = new MenuItem { Header = TextBlocks.KindName(kind), Tag = "image-block-" + kind };
+                entry.Click += delegate { InsertTextBlock(chosen); };
+                blocksMenu.Items.Add(entry);
+            }
+            blocks.Click += delegate { Ui.ShowMenu(blocksMenu, blocks); };
+            panel.Children.Add(blocks);
             return panel;
         }
 
@@ -2389,6 +2414,9 @@ namespace Marabook.App
                 if (handler != null) handler();
             };
             _composed.ImageAnnotateRequested += CreateAnnotation; // menu contextuel de l'image
+            _composed.ImageReplaceRequested += ReplaceSelectedImage;
+            _composed.ImageActivated += delegate { var activated = ImageActivated; if (activated != null) activated(); };
+            _composed.ImageSlotActivated += ReplaceSelectedImage; // un emplacement vide : le double-clic choisit son image (lot D)
             _composed.ImageSaveRequested += delegate
             {
                 var handler = ImageSaveRequested;
@@ -2565,6 +2593,7 @@ namespace Marabook.App
         {
             if (_item == null || !ComposedActive) return;
             _composed.FolioOffset = FolioOffset;
+            _composed.FigureOffset = FigureOffset;
             _composed.Decor = Decor;
             _composed.Attach(_item, _styles.EffectiveFor(_item), _pageSetup, _project); // recompose, avec le séparateur du livre (28/09)
         }
@@ -2944,17 +2973,19 @@ namespace Marabook.App
             {
                 Title = "Insérer une image",
                 AllowMultiple = false,
-                FileTypeFilter = new[] { new FilePickerFileType("Images") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp" } } }
+                FileTypeFilter = new[] { new FilePickerFileType("Images") { Patterns = Exchange.ImportedImages.Patterns() } }
             });
             var fileName = picked == null || picked.Count == 0 ? null : picked[0].TryGetLocalPath();
             if (fileName == null || _item == null || _project == null) return;
             try
             {
                 var info = new System.IO.FileInfo(fileName);
-                if (info.Length > 20 * 1024 * 1024)
-                    throw new InvalidOperationException("image de plus de 20 Mo — réduisez-la d'abord.");
+                if (info.Length > Exchange.ImportedImages.MaxBytes)
+                    throw new InvalidOperationException("image de plus de 150 Mo — réduisez-la d'abord.");
                 var bytes = System.IO.File.ReadAllBytes(fileName);
-                var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(fileName)); // 1.0.6
+                if (ImageImport.IsUnreadableTiff(bytes)) throw new InvalidOperationException(ImageImport.UnreadableTiffAdvice);
+                // L'image d'un écrit entre FIDÈLE : à sa pleine définition (lot A des images, 05/12).
+                var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(fileName), true);
                 if (edited == null || _item == null || _project == null) return;
                 var id = _project.AddImage(edited.Bytes, edited.Extension);
                 if (!ComposedActive) return;

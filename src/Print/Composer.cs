@@ -30,6 +30,8 @@ namespace Marabook.Print
         /// posé par lui ; remis à null par le compositeur quand les avances
         /// changent (justification).</summary>
         public object NativeCache;
+        /// <summary>Une copie de la pièce (lot D) : la même, à décaler dans sa colonne.</summary>
+        public ComposedPiece Clone() { return (ComposedPiece)MemberwiseClone(); }
         public Pos Origin;           // line-relative (x, baseline shift)
         public double ScaleX = 1.0;  // glyph scaling (justification)
         public Ink Ink = Ink.Black;
@@ -107,6 +109,27 @@ namespace Marabook.Print
         public bool Loose;
         public double LooseRatio = 1.0;
         public const double LooseSpaceRatio = 2.0;
+
+        /// <summary>La même ligne, décalée de <paramref name="x"/> (lot D,
+        /// 05/12) : une ligne composée une fois, posée dans une colonne qui
+        /// n'est pas la première. Les pièces sont copiées — celles de la ligne
+        /// d'origine ne bougent pas.</summary>
+        public ComposedLine Shifted(double x)
+        {
+            var copy = (ComposedLine)MemberwiseClone();
+            copy.X = X + x;
+            copy.Pieces = new List<ComposedPiece>(Pieces.Count);
+            foreach (var piece in Pieces)
+            {
+                var twin = piece.Clone();
+                twin.NativeCache = null;
+                twin.Origin = new Pos(piece.Origin.X + x, piece.Origin.Y);
+                if (piece.IsRule)
+                    twin.Rect = new Box(piece.Rect.X + x, piece.Rect.Y, piece.Rect.Width, piece.Rect.Height);
+                copy.Pieces.Add(twin);
+            }
+            return copy;
+        }
     }
 
     /// <summary>A paragraph fully composed into lines (page-agnostic).</summary>
@@ -147,6 +170,9 @@ namespace Marabook.Print
         public int ParagraphIndex;
         public int LineIndex;
         public double Y;
+        /// <summary>La COLONNE de la page qui porte la ligne (lot D, 05/12) :
+        /// 0 à une colonne. Les abscisses de la ligne la comprennent déjà.</summary>
+        public int Column;
         /// <summary>La ligne elle-même (0.50.0) : celle du paragraphe composé
         /// pleine colonne, ou une ligne composée POUR CETTE PAGE autour des
         /// images (ComposedView, le rendu et le PDF lisent celle-ci, jamais
@@ -161,6 +187,10 @@ namespace Marabook.Print
         /// <summary>Les images posées sur cette page (0.50.0), en coordonnées
         /// de page — celles dont l'ancre est tombée ici.</summary>
         public List<PlacedImage> Images = new List<PlacedImage>();
+
+        /// <summary>Une page HORS-TEXTE (lot C, 05/12) : elle ne porte que son
+        /// image — ni texte, ni en-tête, ni folio (elle compte dans la pagination).</summary>
+        public bool IsPlate;
 
         // Bottom-of-page footnotes: which notes this page carries (marker
         // order), their placed lines (ParagraphIndex = index into
@@ -199,6 +229,14 @@ namespace Marabook.Print
         /// <summary>One layout per footnote marker, in document order — placed
         /// at the bottom of the page carrying the marker.</summary>
         public List<ComposedParagraphLayout> NoteParagraphs = new List<ComposedParagraphLayout>();
+
+        /// <summary>Le pas de la grille de lignes de base, en px (lot D,
+        /// 05/12) ; 0 = pas de grille. Posé par la pagination.</summary>
+        public double GridStepPx;
+
+        /// <summary>De combien la ligne de base du corps est sous le haut de sa
+        /// ligne : où la grille se dessine à l'écran (le texte y repose).</summary>
+        public double GridBaselinePx;
 
         /// <summary>Folio of page index i = i + 1 + FolioOffset. Documents of
         /// a book carry the pages of the preceding documents here, so their
@@ -360,6 +398,10 @@ namespace Marabook.Print
 
         /// <summary>Header/footer decor of the document. Applied at ComposeAll.</summary>
         public PageDecor DefaultDecor;
+
+        /// <summary>Les figures numérotées des écrits qui précèdent dans le
+        /// livre (B3 bis, 05/12) : la première d'ici porte le numéro suivant.</summary>
+        public int FigureOffset;
 
         /// <summary>metrics : la seule route du moteur vers les largeurs de
         /// caractères (batch 24) — WpfFontEngine dans l'app, StubGlyphMetrics
@@ -690,7 +732,26 @@ namespace Marabook.Print
             style.HyphenationEnabled = false;
             var paragraph = note.ToParagraph(StyleSheet.FootnoteId);
             paragraph.Runs.Insert(0, new TextRun { Text = prefix });
-            return ComposeWithStyle(paragraph, style, 0, 0);
+            return ComposeFullWidth(paragraph, style);
+        }
+
+        /// <summary>La largeur à laquelle les paragraphes se composent : celle
+        /// d'UNE colonne (lot D, 05/12) — la zone de texte entière à une colonne.</summary>
+        private double BodyWidth
+        {
+            get { return _widthOverride > 0 ? _widthOverride : _setup.ColumnWidthPx; }
+        }
+
+        private double _widthOverride = -1;
+
+        /// <summary>Compose à la largeur de TOUTE la zone de texte, quel que
+        /// soit le nombre de colonnes : les notes de bas de page, les légendes.</summary>
+        private ComposedParagraphLayout ComposeFullWidth(TextParagraph paragraph, ParagraphStyle style)
+        {
+            var before = _widthOverride;
+            _widthOverride = _setup.ContentWidthPx;
+            try { return ComposeWithStyle(paragraph, style, 0, 0); }
+            finally { _widthOverride = before; }
         }
 
         /// <summary>First page whose bottom notes reference a recomposed note
@@ -803,6 +864,8 @@ namespace Marabook.Print
             // L'ancre d'une image (0.50.0) : un offset plat, aucune largeur.
             public bool IsAnchor;
             public TextRun Run;
+            /// <summary>Image DANS LA LIGNE (lot C, 05/12) : l'ancre occupe Width × InlineHeight sur la ligne de base.</summary>
+            public double InlineHeight;
             public bool IsRule;
             public int SourceStart = -1;
             public int SourceLength;
@@ -871,7 +934,7 @@ namespace Marabook.Print
                 FlatLength = PivotEdit.FlatLength(paragraph)
             };
 
-            var contentWidth = _setup.ContentWidthPx;
+            var contentWidth = BodyWidth;
             var perfAtoms = Perf.Begin();
             var atoms = BuildAtoms(paragraph, style, listNumber, noteBase);
             Perf.End("paragraphe : atomes", perfAtoms);
@@ -984,7 +1047,16 @@ namespace Marabook.Print
                 {
                     // L'ancre (0.50.0) : l'image n'est plus un bloc dans la
                     // ligne — la pagination la pose sur la page de l'ancre.
-                    atoms.Add(new Atom { IsAnchor = true, Run = run, SourceStart = offset, SourceLength = 1 });
+                    var anchor = new Atom { IsAnchor = true, Run = run, SourceStart = offset, SourceLength = 1 };
+                    if (run.Image != null && run.Image.IsInline)
+                    {
+                        // Dans la ligne (lot C) : l'ancre a la taille de son image.
+                        double inlineWidth, inlineHeight;
+                        InlineSize(run, out inlineWidth, out inlineHeight);
+                        anchor.Width = inlineWidth;
+                        anchor.InlineHeight = inlineHeight;
+                    }
+                    atoms.Add(anchor);
                     offset++;
                     continue;
                 }
@@ -1297,12 +1369,34 @@ namespace Marabook.Print
         {
             var line = new ComposedLine { Start = cursor };
             double x = 0, ascent = 0, height = 0;
+            double inline = 0; // la plus haute image dans la ligne
             var contentPlaced = false;
 
             while (index < atoms.Count)
             {
                 var atom = atoms[index];
 
+                if (atom.IsAnchor && atom.Width > 0)
+                {
+                    // Une image DANS LA LIGNE (lot C, 05/12) : un caractère de la
+                    // taille de l'image, insécable, posé sur la ligne de base.
+                    if (contentPlaced && x + atom.Width > avail + 0.05) break;
+                    line.Pieces.Add(new ComposedPiece
+                    {
+                        Origin = new Pos(x, 0),
+                        SourceStart = atom.SourceStart,
+                        SourceLength = atom.SourceLength,
+                        IsAnchor = true,
+                        AnchorRun = atom.Run,
+                        Rect = new Box(0, 0, atom.Width, atom.InlineHeight)
+                    });
+                    contentPlaced = true;
+                    inline = Math.Max(inline, atom.InlineHeight);
+                    x += atom.Width;
+                    index++;
+                    cursor = Advance(cursor, atom);
+                    continue;
+                }
                 if (atom.IsHidden || atom.IsAnchor)
                 {
                     // Une ancre d'image suit le mot qui la SUIT (règle de
@@ -1443,6 +1537,7 @@ namespace Marabook.Print
                         line.Hyphenated = true;
                         consecutiveHyphens++;
                         cursor += cutLength;
+                        RaiseForInline(inline, ref ascent, ref height);
                         line.Ascent = ascent;
                         line.Height = height;
                         line.End = cursor;
@@ -1468,6 +1563,7 @@ namespace Marabook.Print
             }
 
             if (!line.Hyphenated) consecutiveHyphens = 0;
+            RaiseForInline(inline, ref ascent, ref height);
             line.Ascent = ascent;
             line.Height = height;
             line.End = cursor;
@@ -1512,6 +1608,16 @@ namespace Marabook.Print
         }
 
         private static int CutLength(int cut) { return cut < 0 ? -cut : cut; }
+
+        /// <summary>Une image dans la ligne la hausse : elle tient au-dessus de
+        /// la ligne de base, les jambages du texte gardent leur place dessous.</summary>
+        private static void RaiseForInline(double inline, ref double ascent, ref double height)
+        {
+            if (inline <= 0) return;
+            var descent = Math.Max(0, height - ascent);
+            if (inline > ascent) ascent = inline;
+            height = Math.Max(height, ascent + descent);
+        }
 
         private void UpdateMetrics(Atom atom, ref double ascent, ref double height)
         {
@@ -1915,6 +2021,14 @@ namespace Marabook.Print
             foreach (var piece in line.Pieces)
             {
                 if (piece.SourceStart < 0 || piece.SourceLength <= 0) continue;
+                if (piece.IsAnchor)
+                {
+                    // L'ancre d'une image : sans largeur, sauf l'image dans la ligne.
+                    var anchorRights = new double[piece.SourceLength];
+                    for (var k = 0; k < anchorRights.Length; k++) anchorRights[k] = piece.Rect.Width;
+                    piece.CharRights = anchorRights;
+                    continue;
+                }
                 if (piece.IsSpace)
                 {
                     // Trimmed trailing spaces keep their natural advance for
@@ -2055,7 +2169,8 @@ namespace Marabook.Print
             for (var i = 0; i < a.Count; i++)
                 if (!ReferenceEquals(a[i].Run, b[i].Run)
                     || Math.Abs(a[i].Rect.X - b[i].Rect.X) > 0.1 || Math.Abs(a[i].Rect.Y - b[i].Rect.Y) > 0.1
-                    || Math.Abs(a[i].Rect.Width - b[i].Rect.Width) > 0.1 || Math.Abs(a[i].Rect.Height - b[i].Rect.Height) > 0.1)
+                    || Math.Abs(a[i].Rect.Width - b[i].Rect.Width) > 0.1 || Math.Abs(a[i].Rect.Height - b[i].Rect.Height) > 0.1
+                    || a[i].Look != b[i].Look)
                     return true;
             return false;
         }

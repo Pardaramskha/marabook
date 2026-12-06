@@ -29,6 +29,7 @@ namespace Marabook.App
         public bool OpenAfter = true;
         /// <summary>Les pages du livre qui précèdent (export rapide d'un écrit : ses folios restent ceux du livre).</summary>
         public int FolioOffset;
+        public int FigureOffset; // les figures numérotées des écrits d'avant (B3 bis, 05/12)
     }
 
     /// <summary>LE GESTIONNAIRE D'EXPORT (2.0.0, 18/11/2026, Rémi) : une seule

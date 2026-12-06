@@ -1653,6 +1653,8 @@ namespace Marabook.App
                     null);
                 AddExtraEntry(menu, "Cartes et illustrations", ExtraPages.KindIllustrations,
                     null);
+                AddExtraEntry(menu, "Table des illustrations", ExtraPages.KindFigures,
+                    "La liste des images du livre qui ont une légende, avec leur numéro de figure et leur page — rebâtie d'après le livre");
             }
             Ui.ShowMenu(menu, anchor); // une cible, sinon Avalonia lève (28/09)
         }

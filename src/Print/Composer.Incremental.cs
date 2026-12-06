@@ -150,7 +150,7 @@ namespace Marabook.Print
         private ComposedParagraphLayout TryIncremental(ComposedParagraphLayout old, IncrementalState state, TextParagraph paragraph)
         {
             var style = _styles.Find(paragraph.StyleId);
-            var contentWidth = _setup.ContentWidthPx;
+            var contentWidth = BodyWidth;
             if (!ReferenceEquals(style, state.Style) || Math.Abs(contentWidth - state.ContentWidth) > 1e-9) return null;
             if (!ReferenceEquals(_hyphenExceptions, state.HyphenExceptions) || !ReferenceEquals(_hyphenExplicit, state.HyphenExplicit)) return null;
             if (!PivotEdit.SameShell(paragraph, state.Shell) || paragraph.Runs.Count != state.Formats.Count) return null;

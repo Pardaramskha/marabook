@@ -665,6 +665,83 @@ namespace Marabook.Exchange
             Warnings.Add(new ExportWarning { Level = level, Text = text, Detail = detail ?? "" });
         }
 
+        /// <summary>Une image d'un écrit sous le standard d'impression.</summary>
+        public class WeakImage
+        {
+            public BinderItem Text;
+            public string Name = "";
+            public double Ppi;
+            public int Level; // ImageQuality.Under ou Low
+        }
+
+        /// <summary>Les images des écrits du plan qui s'imprimeraient sous
+        /// 300 ppp, de la plus faible à la moins faible. La taille posée est
+        /// ESTIMÉE sans composer (ImageQuality.EstimatedWidthPx) : la taille
+        /// réglée par l'auteur, sinon l'image réduite à la zone de texte.</summary>
+        public List<WeakImage> WeakImages(Project project, ExportPreset preset)
+        {
+            var weak = new List<WeakImage>();
+            if (project == null) return weak;
+            foreach (var text in Texts)
+            {
+                PageSetup setup = null;
+                foreach (var paragraph in text.Document.Paragraphs)
+                    foreach (var run in paragraph.Runs)
+                    {
+                        if (run.ImageId == null) continue;
+                        var stored = project.FindImage(run.ImageId);
+                        int width, height;
+                        if (stored == null || stored.Bytes == null || !Platform.Images.TryGetSize(stored.Bytes, out width, out height)) continue;
+                        if (setup == null) setup = PageOf(text, project, preset);
+                        var contentHeight = (setup.PageHeightMm - setup.MarginTopMm - setup.MarginBottomMm) * PageSetup.PxPerMm;
+                        var shown = ImageQuality.EstimatedWidthPx(run.Image, width, height, setup.ContentWidthPx, contentHeight,
+                            setup.PageWidthPx, setup.PageHeightMm * PageSetup.PxPerMm);
+                        var ppi = ImageQuality.EffectivePpi(width, shown);
+                        var level = ImageQuality.Level(ppi);
+                        if (level == ImageQuality.Good) continue;
+                        weak.Add(new WeakImage { Text = text, Name = run.Image == null || string.IsNullOrEmpty(run.Image.Name) ? "image sans nom" : run.Image.Name, Ppi = ppi, Level = level });
+                    }
+            }
+            weak.Sort(delegate(WeakImage a, WeakImage b) { return a.Ppi.CompareTo(b.Ppi); });
+            return weak;
+        }
+
+        /// <summary>Les emplacements d'image restés vides (lot D, 05/12) : ils ne sortent dans aucun format.</summary>
+        private void RemarkEmptySlots()
+        {
+            var empty = 0;
+            BinderItem first = null;
+            foreach (var text in Texts)
+                foreach (var paragraph in text.Document.Paragraphs)
+                    foreach (var run in paragraph.Runs)
+                        if (run.IsImageSlot)
+                        {
+                            empty++;
+                            if (first == null) first = text;
+                        }
+            if (empty == 0) return;
+            Add(ExportWarning.Info, empty == 1 ? "1 emplacement d'image est resté vide : il ne sortira pas." : empty + " emplacements d'image sont restés vides : ils ne sortiront pas.",
+                "Le premier est dans « " + first.Title + " ». Déposez-y une image, ou supprimez l'emplacement s'il ne sert plus.");
+        }
+
+        private void RemarkImageQuality(Project project, ExportPreset preset)
+        {
+            var weak = WeakImages(project, preset);
+            if (weak.Count == 0) return;
+            var low = 0;
+            foreach (var image in weak) if (image.Level == ImageQuality.Low) low++;
+            var listed = new List<string>();
+            for (var i = 0; i < weak.Count && i < 4; i++)
+                listed.Add("« " + weak[i].Name + " » (" + ImageQuality.PpiLabel(weak[i].Ppi) + ", dans « " + weak[i].Text.Title + " »)");
+            var detail = string.Join(", ", listed.ToArray()) + (weak.Count > 4 ? "… et " + (weak.Count - 4) + (weak.Count - 4 > 1 ? " autres" : " autre") : "")
+                + ". Réduisez l'image sur la page, ou remplacez-la par un fichier plus grand : le panneau de l'image dit sa résolution.";
+            // Un fichier pour l'imprimeur (CMJN) : c'est un défaut ; ailleurs, une information.
+            var level = preset.Cmyk ? ExportWarning.Warn : ExportWarning.Info;
+            var text = weak.Count == 1 ? "1 image est sous les 300 ppp de l'impression" : weak.Count + " images sont sous les 300 ppp de l'impression";
+            if (low > 0) text += low == weak.Count ? (low > 1 ? ", toutes en basse définition (moins de 150 ppp)" : ", en basse définition (moins de 150 ppp)") : ", dont " + low + " en basse définition (moins de 150 ppp)";
+            Add(level, text + ".", detail);
+        }
+
         private static string Names(IList<BinderItem> items, int max)
         {
             var names = new List<string>();
@@ -780,6 +857,10 @@ namespace Marabook.Exchange
                             "PDF/X-1a l'admet pour FOGRA39, et la plupart des imprimeurs aussi. Réinstaller Marabook rend le profil.");
                 }
             }
+
+            // La résolution des images (lot A des images, 05/12) : le standard d'impression est 300 ppp.
+            if (format == ExportFormats.Pdf) RemarkImageQuality(project, preset);
+            RemarkEmptySlots();
 
             if (preset.MaxFontPt > 0 && Texts.Count > 0)
             {

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using Avalonia.Platform.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -25,6 +27,29 @@ namespace Marabook.App
         public string Extension;         // ".png"…
         public byte[] Bytes;
         public string Id;
+
+        // ---- lot B (05/12)
+        public TextRun Run;              // le run de l'image : le panneau sait si c'est toujours la même
+        public ImageLayout Layout;       // son placement (jamais null)
+        public double ContentWidthPx;    // la largeur à laquelle l'image ENTIÈRE est rendue (un cadre peut la rogner)
+        public double X, Y;              // le coin du cadre dans la zone de texte de sa page, en px
+        public bool Attached;            // elle suit sa ligne : son ordonnée ne se règle pas
+        public bool ContentMode;         // le recadrage est allumé
+        public bool ReadOnly;
+
+        // ---- lot C (05/12)
+        public int Count = 1;            // les images sélectionnées (Ctrl + clic en ajoute)
+        public bool Fixed;               // hors-texte, dans la ligne : la composition tient sa place
+        public int Figure;               // son numéro de figure (0 = non numérotée)
+        public double AreaLeft, AreaTop; // le coin de la zone de texte de sa page, en px de page
+        public double PageWidthPx, PageHeightPx;
+
+        // ---- lot D (05/12)
+        public int Columns = 1;          // les colonnes du texte qui porte l'image
+
+        /// <summary>Les ppp effectifs : ses pixels sur la taille à laquelle
+        /// elle s'imprime (lot A des images, 05/12) ; 0 = inconnue.</summary>
+        public double Ppi { get { return ImageQuality.EffectivePpi(PixelWidth, ContentWidthPx > 0 ? ContentWidthPx : WidthPx); } }
     }
 
     /// <summary>EditorView, partie « images » (0.50.0) : l'onglet Image du
@@ -81,11 +106,33 @@ namespace Marabook.App
         {
             var panel = TabPanel();
             var insert = BigSquare("image-square-bold", "Insérer une image",
-                "Insère une image du disque (PNG, JPEG, GIF, BMP) au curseur — réduite à la "
-                + "colonne si elle dépasse ; poignées pour la redimensionner (Maj : proportions libres), "
+                "Insère une image du disque (PNG, JPEG, TIFF, WebP, GIF, BMP) au curseur, gardée à sa pleine définition — "
+                + "affichée à la largeur de la colonne si elle dépasse ; poignées pour la redimensionner (Maj : proportions libres), "
                 + "glisser pour la déplacer");
             insert.Click += delegate { InsertImage(); };
             panel.Children.Add(insert);
+            // LA MOSAÏQUE (lot D, 05/12) : plusieurs fichiers d'un coup, rangés en rangées.
+            var mosaic = OneLine("grid", "Mosaïque",
+                "Insère plusieurs images d'un coup, rangées en mosaïque sous la ligne du curseur : chacune garde ses proportions, "
+                + "chaque rangée remplit la largeur de la zone de texte. Elles restent des images ordinaires, à reprendre une à une");
+            mosaic.Tag = "image-mosaic-insert";
+            mosaic.Click += delegate { InsertMosaic(); };
+            // LES EMPLACEMENTS (lot D, 05/12) : des cadres vides rangés selon un gabarit, à remplir ensuite.
+            var slots = OneLine("blueprint-bold", "Emplacements",
+                "Pose des emplacements d'image vides, rangés selon un gabarit, sous la ligne du curseur : la page se met en place avant les images. "
+                + "Déposez ensuite un fichier sur un emplacement, ou double-cliquez-le, pour le remplir ; un emplacement resté vide ne s'imprime pas");
+            slots.Tag = "image-slots-insert";
+            var slotsMenu = new ContextMenu { Placement = PlacementMode.Bottom, PlacementTarget = slots };
+            slots.ContextMenu = slotsMenu;
+            foreach (var preset in ImageMosaic.Presets)
+            {
+                var id = preset.Id;
+                var entry = new MenuItem { Header = preset.Name, Tag = "image-slots-" + id };
+                entry.Click += delegate { InsertImageSlots(id); };
+                slotsMenu.Items.Add(entry);
+            }
+            slots.Click += delegate { Ui.ShowMenu(slotsMenu, slots); };
+            panel.Children.Add(Stacked(mosaic, slots));
             panel.Children.Add(VerticalRuleTall());
 
             // Alignement : deux rangées de trois bascules.
@@ -182,7 +229,7 @@ namespace Marabook.App
             _imgTop.IsChecked = selected && vertical == "top";
             _imgMiddle.IsChecked = selected && vertical == "center";
             _imgBottom.IsChecked = selected && vertical == "bottom";
-            _imgExclude.IsChecked = selected && wrap != ImageLayout.WrapAround;
+            _imgExclude.IsChecked = selected && (wrap == null || wrap == ImageLayout.WrapExclude);
             _imgWrap.IsChecked = selected && wrap == ImageLayout.WrapAround;
             _imgFree.IsChecked = selected && free;
             _imgGrid.IsChecked = Settings.AppSettings.ImageGrid;
@@ -198,6 +245,7 @@ namespace Marabook.App
             var run = _composed.SelectedImage;
             if (placed == null || run == null) return null;
             var stored = _project == null ? null : _project.FindImage(run.ImageId);
+            var composition = _composed.CurrentComposition;
             var info = new SelectedImageInfo
             {
                 Name = run.Image == null ? null : run.Image.Name,
@@ -205,17 +253,183 @@ namespace Marabook.App
                 HeightPx = placed.Rect.Height,
                 Extension = stored == null ? null : stored.Extension,
                 Bytes = stored == null ? null : stored.Bytes,
-                Id = run.ImageId
+                Id = run.ImageId,
+                Run = run,
+                Layout = run.Image ?? new ImageLayout(),
+                ContentWidthPx = placed.ContentWidth,
+                X = composition == null ? 0 : placed.Rect.X - composition.LeftPxFor(pageIndex),
+                Y = composition == null ? 0 : placed.Rect.Y - composition.TopPx,
+                Attached = placed.Attached,
+                Count = _composed.SelectedImageCount,
+                Fixed = placed.Fixed,
+                Figure = placed.Figure,
+                AreaLeft = composition == null ? 0 : composition.LeftPxFor(pageIndex),
+                AreaTop = composition == null ? 0 : composition.TopPx,
+                PageWidthPx = composition == null ? 0 : composition.PageWidthPx,
+                Columns = composition == null ? 1 : composition.Setup.ColumnCount,
+                PageHeightPx = composition == null ? 0 : composition.PageHeightPx,
+                ContentMode = _composed.ImageContentMode,
+                ReadOnly = _composed.ReadOnly,
+                // Les VRAIES dimensions du fichier, lues par le compositeur dans son en-tête : rien
+                // n'est décodé ici (le panneau s'ouvre même pendant que l'image se charge).
+                PixelWidth = placed.PixelWidth,
+                PixelHeight = placed.PixelHeight
             };
-            var bitmap = placed.Readable ? ImageCache.For(placed.Stored) as Avalonia.Media.Imaging.Bitmap : null;
-            if (stored != null)
-            {
-                info.PixelWidth = ImageCache.PixelWidthOf(stored.Bytes);
-                if (info.PixelWidth <= 0 && bitmap != null) info.PixelWidth = bitmap.PixelSize.Width;
-                if (bitmap != null && bitmap.PixelSize.Width > 0)
-                    info.PixelHeight = (int)Math.Round((double)info.PixelWidth * bitmap.PixelSize.Height / bitmap.PixelSize.Width);
-            }
             return info;
+        }
+
+        // ---- lot B (05/12) : le panneau « Image » du rail agit par ici.
+
+        /// <summary>Double-clic sur une image, ou « Réglages de l'image… » : le rail ouvre son panneau.</summary>
+        public event Action ImageActivated;
+
+        /// <summary>Une image est sélectionnée dans l'écrit (l'onglet « Image » du rail est disponible).</summary>
+        public bool HasSelectedImage
+        {
+            get { return ComposedActive && _item != null && _composed.SelectedImage != null; }
+        }
+
+        public bool EditSelectedImage(Action<ImageLayout> change, string key = null)
+        {
+            return ComposedActive && _composed.EditSelectedImage(change, key);
+        }
+
+        public bool ImageContentMode
+        {
+            get { return ComposedActive && _composed.ImageContentMode; }
+            set { if (ComposedActive) _composed.ImageContentMode = value; }
+        }
+
+        public void SetSelectedImageWrap(string wrap)
+        {
+            if (ComposedActive) _composed.SetSelectedImageWrap(wrap);
+        }
+
+        public void SetSelectedImageFree(bool free)
+        {
+            if (ComposedActive) _composed.SetSelectedImageFree(free);
+        }
+
+        /// <summary>Aligne la sélection d'images (lot C) : seule, sur la zone de texte ; à plusieurs, entre elles.</summary>
+        public bool AlignImages(string edge)
+        {
+            return ComposedActive && _composed.AlignImages(edge);
+        }
+
+        /// <summary>Range les images sélectionnées en mosaïque (lot D) : « rows » ou « grid ».</summary>
+        public bool ArrangeMosaic(string mode)
+        {
+            return ComposedActive && _composed.ArrangeMosaic(mode);
+        }
+
+        /// <summary>Pose un bloc de texte au curseur (lot D) : attaché à sa ligne, à la
+        /// largeur de la zone de texte (de la colonne), son texte d'exemple à remplacer.</summary>
+        public bool InsertTextBlock(string kind)
+        {
+            if (_item == null || _project == null || !ComposedActive || _composed.ReadOnly) return false;
+            _composed.InsertImageAtCaret(new TextRun
+            {
+                ImageId = ImageLayout.BlockId,
+                Image = new ImageLayout { Framed = true, BlockKind = kind, Text = TextBlocks.Sample(kind), Name = TextBlocks.KindName(kind) }
+            });
+            _composed.FocusSurface();
+            var activated = ImageActivated;
+            if (activated != null) activated();
+            return true;
+        }
+
+        /// <summary>Pose les emplacements vides d'un gabarit au curseur (lot D).</summary>
+        public bool InsertImageSlots(string presetId)
+        {
+            if (_item == null || _project == null || !ComposedActive) return false;
+            var placed = _composed.InsertSlots(presetId) > 0;
+            if (placed) _composed.FocusSurface();
+            return placed;
+        }
+
+        /// <summary>« Mosaïque » du ruban : plusieurs fichiers choisis d'un coup, rangés au curseur.</summary>
+        public async void InsertMosaic()
+        {
+            if (_item == null || _project == null || !ComposedActive) return;
+            var top = TopLevel.GetTopLevel(this);
+            if (top == null) return;
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Insérer une mosaïque d'images",
+                AllowMultiple = true,
+                FileTypeFilter = new[] { new FilePickerFileType("Images") { Patterns = Exchange.ImportedImages.Patterns() } }
+            });
+            if (picked == null || picked.Count == 0 || _item == null || _project == null || !ComposedActive) return;
+            var files = new List<string>();
+            foreach (var file in picked)
+            {
+                var path = file.TryGetLocalPath();
+                if (path != null) files.Add(path);
+            }
+            try
+            {
+                var placed = _composed.InsertMosaic(files.ToArray());
+                if (placed == 0)
+                    MessageDialog.Show(Ui.OwnerOf(this), "Aucune de ces images n'a pu être lue.", "Marabook", MessageButtons.OK, MessageIcon.Warning);
+                _composed.FocusSurface();
+            }
+            catch (Exception error)
+            {
+                MessageDialog.Show(Ui.OwnerOf(this), "Impossible d'insérer la mosaïque : " + error.Message, "Marabook", MessageButtons.OK, MessageIcon.Warning);
+            }
+        }
+
+        /// <summary>Répartit trois images ou plus à intervalles égaux (lot C).</summary>
+        public bool DistributeImages(bool horizontal)
+        {
+            return ComposedActive && _composed.DistributeImages(horizontal);
+        }
+
+        /// <summary>« Remplacer l'image… » : un autre fichier prend la place de
+        /// l'image sélectionnée, qui garde son placement (cadre, rognage, légende).</summary>
+        public async void ReplaceSelectedImage()
+        {
+            if (_item == null || _project == null || !ComposedActive || _composed.SelectedImage == null || _composed.ReadOnly) return;
+            var top = TopLevel.GetTopLevel(this);
+            if (top == null) return;
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+            {
+                Title = "Remplacer l'image",
+                AllowMultiple = false,
+                FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Images") { Patterns = Exchange.ImportedImages.Patterns() } }
+            });
+            var fileName = picked == null || picked.Count == 0 ? null : Avalonia.Platform.Storage.StorageProviderExtensions.TryGetLocalPath(picked[0]);
+            if (fileName == null || _item == null || _project == null) return;
+            try
+            {
+                var file = new System.IO.FileInfo(fileName);
+                if (file.Length > Exchange.ImportedImages.MaxBytes)
+                    throw new InvalidOperationException("image de plus de 150 Mo — réduisez-la d'abord.");
+                ReplaceSelectedImageWith(System.IO.File.ReadAllBytes(fileName), System.IO.Path.GetExtension(fileName), System.IO.Path.GetFileName(fileName));
+            }
+            catch (Exception error)
+            {
+                MessageDialog.Show(Ui.OwnerOf(this), "Impossible de remplacer l'image :\n" + error.Message,
+                    "Marabook", MessageButtons.OK, MessageIcon.Warning);
+            }
+        }
+
+        /// <summary>Le remplacement lui-même (la sonde le joue sans sélecteur de fichier).</summary>
+        internal bool ReplaceSelectedImageWith(byte[] bytes, string extension, string name)
+        {
+            if (_project == null || !ComposedActive) return false;
+            if (ImageImport.IsUnreadableTiff(bytes)) throw new InvalidOperationException(ImageImport.UnreadableTiffAdvice);
+            var kept = ImageImport.Keep(bytes, extension);
+            int width, height;
+            if (kept == null || kept.Bytes == null || !Platform.Images.TryGetSize(kept.Bytes, out width, out height))
+                throw new InvalidOperationException("ce fichier n'est pas une image lisible.");
+            return _composed.ReplaceSelectedImage(_project.AddImage(kept.Bytes, kept.Extension), name);
+        }
+
+        /// <summary>Ramène l'image sélectionnée à 300 ppp (le bouton du rail).</summary>
+        public bool FitSelectedImageToPrint()
+        {
+            return ComposedActive && _composed.FitSelectedImageToPrint();
         }
 
         /// <summary>Renomme l'image sélectionnée (le champ du rail).</summary>

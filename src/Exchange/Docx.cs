@@ -82,6 +82,7 @@ namespace Marabook.Exchange
             PageSetup setup, string commentsAuthor, Project project, DocxExtras extras)
         {
             extras = extras ?? new DocxExtras();
+            document = TextBlocks.Flatten(document); // les blocs de texte rejoignent le texte (lot D)
             var sections = extras.Ordered(document.Paragraphs.Count);
             if (sections.Count > 0) setup = sections[sections.Count - 1].Setup ?? setup; // la dernière section clôt le corps
             var hasLists = false;
@@ -215,7 +216,9 @@ namespace Marabook.Exchange
             sb.Append("<wp:extent cx=\"").Append(cx).Append("\" cy=\"").Append(cy).Append("\"/>")
               .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
               .Append(layout.IsWrap ? "<wp:wrapSquare wrapText=\"bothSides\"/>" : "<wp:wrapTopAndBottom/>")
-              .Append("<wp:docPr id=\"").Append(image.Number).Append("\" name=\"").Append(name).Append("\"/>")
+              .Append("<wp:docPr id=\"").Append(image.Number).Append("\" name=\"").Append(name).Append("\"")
+              // Le texte alternatif (lot B, 05/12) : « descr », ce que Word lit aux lecteurs d'écran.
+              .Append(string.IsNullOrEmpty(layout.Alt) ? "" : " descr=\"" + Esc(layout.Alt) + "\"").Append("/>")
               .Append("<wp:cNvGraphicFramePr/>")
               .Append("<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">")
               .Append("<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">")
@@ -705,7 +708,8 @@ namespace Marabook.Exchange
               .Append("\" w:footer=\"").Append(TwipsFromMm(Math.Max(5, page.MarginBottomMm / 2)))
               .Append("\"/>");
             if (page.Columns > 1)
-                sb.Append("<w:cols w:num=\"").Append(page.Columns).Append("\" w:space=\"708\"/>");
+                sb.Append("<w:cols w:num=\"").Append(page.ColumnCount).Append("\" w:space=\"")
+                    .Append(TwipsFromMm(page.ColumnGapPx / PageSetup.PxPerMm)).Append("\"/>"); // la gouttière du document (lot D)
             if (page.LineNumbers)
                 sb.Append("<w:lnNumType w:countBy=\"1\" w:restart=\"continuous\"/>");
             sb.Append("</w:sectPr>");

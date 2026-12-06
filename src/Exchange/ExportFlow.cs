@@ -199,6 +199,8 @@ namespace Marabook.Exchange
                 seen += texts.Count;
                 var sheet = project.Styles.EffectiveFor(scope);
                 segment.Styles = ExportTypography.Styles(leveled ? ExportLevels.WithStyles(sheet) : sheet, preset);
+                // Les blocs de texte (lot D) : la page les compose dans leur cadre ; ailleurs, ils rejoignent le texte.
+                if (preset.Format != ExportFormats.Pdf) compiled = TextBlocks.Flatten(compiled);
                 segment.Document = ExportTypography.Document(StripLinks(compiled, targets, preset.Links ? segment.Links : null), preset);
                 if (preset.DropBlanks) ExportBlankPages.Apply(segment, g == 0 ? head : 0);
                 segments.Add(segment);
@@ -287,7 +289,9 @@ namespace Marabook.Exchange
         /// format, mêmes marges, mêmes colonnes.</summary>
         public static bool SamePage(PageSetup a, PageSetup b)
         {
-            return a != null && b != null && a.SameLayout(b) && a.Columns == b.Columns && a.LineNumbers == b.LineNumbers;
+            return a != null && b != null && a.SameLayout(b) && a.Columns == b.Columns && a.LineNumbers == b.LineNumbers
+                && (a.ColumnCount == 1 || Math.Abs(a.ColumnGapMm - b.ColumnGapMm) < 0.01)
+                && a.BaselineGrid == b.BaselineGrid && Math.Abs(a.BaselineStepPt - b.BaselineStepPt) < 0.01;
         }
 
         // ================================================================ les liens

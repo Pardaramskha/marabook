@@ -473,6 +473,9 @@ namespace Marabook.Persistence
                     Bytes = kv.Value.Bytes,
                     Level = packed ? CompressionLevel.NoCompression : CompressionLevel.Optimal
                 });
+                // L'aperçu basse qualité de l'image (05/12) : affiché pendant que la vraie se décode.
+                if (kv.Value.Preview != null && kv.Value.Preview.Length > 0)
+                    plan.Entries.Add(new SavePlan.Entry { Name = PreviewsFolder + kv.Key + ".webp", Bytes = kv.Value.Preview, Level = CompressionLevel.NoCompression });
             }
             foreach (var item in project.AllItems())
             {
@@ -524,6 +527,7 @@ namespace Marabook.Persistence
         }
 
         private const string ReviewsEntry = "reviews/reviews.json";
+        public const string PreviewsFolder = "previews/"; // les aperçus basse qualité des images (05/12)
         public const string FontsFolder = "fonts/"; // v48
 
         /// <summary>Un nom d'entrée de police sûr : un simple nom de fichier, sans chemin.</summary>
@@ -1106,6 +1110,11 @@ namespace Marabook.Persistence
             p["marginLeftMm"] = page.MarginLeftMm;
             p["marginRightMm"] = page.MarginRightMm;
             p["columns"] = (double)page.Columns;
+            // Lot D (05/12) : la gouttière n'est écrite que si elle n'est pas celle d'office.
+            if (Math.Abs(page.ColumnGapMm - PageSetup.DefaultColumnGapMm) > 0.001) p["columnGapMm"] = page.ColumnGapMm;
+            if (page.BaselineGrid) p["baselineGrid"] = true;
+            if (page.BaselineStepPt > 0) p["baselineStepPt"] = page.BaselineStepPt;
+            if (page.ShowBaselineGrid) p["showBaselineGrid"] = true;
             p["showMargins"] = page.ShowMarginGuides;
             p["lineNumbers"] = page.LineNumbers;
             p["hyphenation"] = page.Hyphenation;
@@ -1863,6 +1872,17 @@ namespace Marabook.Persistence
                 var page = Json.AsObject(Json.Field(manifest, "page"));
                 if (page != null) project.Page = ReadPageSetup(page);
 
+                // Les aperçus basse qualité (05/12) : rattachés à leur image une fois toutes lues.
+                var previews = new Dictionary<string, byte[]>();
+                foreach (var entry in archive.Entries)
+                {
+                    if (!entry.FullName.StartsWith(PreviewsFolder, StringComparison.Ordinal) || entry.Length <= 0 || entry.Length > 256 * 1024) continue;
+                    var file = entry.FullName.Substring(PreviewsFolder.Length);
+                    var dot = file.IndexOf('.');
+                    if (dot <= 0) continue;
+                    try { previews[file.Substring(0, dot)] = ReadBytes(entry, index); }
+                    catch (Exception) { } // un aperçu illisible se refabrique : rien à signaler
+                }
                 foreach (var entry in archive.Entries)
                 {
                     if (!entry.FullName.StartsWith("images/", StringComparison.Ordinal)) continue;
@@ -1877,6 +1897,8 @@ namespace Marabook.Persistence
                             Bytes = ReadBytes(entry, index),
                             Extension = dot < 0 ? "" : file.Substring(dot)
                         };
+                        byte[] preview;
+                        if (previews.TryGetValue(id, out preview)) project.Images[id].Preview = preview;
                     }
                     catch (Exception error)
                     {
@@ -2083,7 +2105,14 @@ namespace Marabook.Persistence
             page.MarginRightMm = Json.AsDouble(Json.Field(p, "marginRightMm"), 25);
             page.Columns = (int)Json.AsDouble(Json.Field(p, "columns"), 1);
             if (page.Columns < 1) page.Columns = 1;
-            if (page.Columns > 3) page.Columns = 3;
+            if (page.Columns > PageSetup.MaxColumns) page.Columns = PageSetup.MaxColumns;
+            page.ColumnGapMm = Json.AsDouble(Json.Field(p, "columnGapMm"), PageSetup.DefaultColumnGapMm);
+            if (page.ColumnGapMm < 0) page.ColumnGapMm = 0;
+            if (page.ColumnGapMm > 50) page.ColumnGapMm = 50;
+            page.BaselineGrid = Json.AsBool(Json.Field(p, "baselineGrid"), false);
+            page.BaselineStepPt = Json.AsDouble(Json.Field(p, "baselineStepPt"), 0);
+            if (page.BaselineStepPt < 0 || page.BaselineStepPt > 200) page.BaselineStepPt = 0;
+            page.ShowBaselineGrid = Json.AsBool(Json.Field(p, "showBaselineGrid"), false);
             page.ShowMarginGuides = Json.AsBool(Json.Field(p, "showMargins"), true);
             page.LineNumbers = Json.AsBool(Json.Field(p, "lineNumbers"), false);
             page.Hyphenation = Json.AsBool(Json.Field(p, "hyphenation"), true); // sans effet depuis la v36 (césure par style)
@@ -2730,9 +2759,47 @@ namespace Marabook.Persistence
             if (layout.Height > 0) r["ih"] = Math.Round(layout.Height, 2);
             if (layout.X.HasValue) r["ix"] = Math.Round(layout.X.Value, 2);
             if (layout.Y.HasValue) r["iy"] = Math.Round(layout.Y.Value, 2);
-            if (layout.Wrap == ImageLayout.WrapAround) r["iwrap"] = layout.Wrap;
+            if (layout.Wrap == ImageLayout.WrapAround || layout.Wrap == ImageLayout.WrapBehind || layout.Wrap == ImageLayout.WrapFront || layout.Wrap == ImageLayout.WrapContour) r["iwrap"] = layout.Wrap;
+            // B3 bis et lot C (05/12) : numérotation, hors-texte, ancrages.
+            if (layout.Numbered) r["inum"] = true;
+            if (layout.Plate == ImageLayout.PlateArea || layout.Plate == ImageLayout.PlatePage || layout.Plate == ImageLayout.PlateSpread) r["iplate"] = layout.Plate;
+            if (layout.PinV == ImageLayout.PinTop || layout.PinV == ImageLayout.PinBottom || layout.PinV == ImageLayout.PinLine) r["ipv"] = layout.PinV;
+            if (layout.PinH == ImageLayout.PinOuter || layout.PinH == ImageLayout.PinInner || layout.PinH == ImageLayout.PinMargin) r["iph"] = layout.PinH;
+            if (layout.ColumnSpan > 1) r["ispan"] = (double)layout.ColumnSpan; // lot D : cadre sur N colonnes
             if (layout.Free) r["ifree"] = true;
+            // Lot B des images (05/12) : texte alternatif, légende, crédit ; puis le cadre
+            // (mode avancé). Rien n'est écrit pour les défauts — un .plot sans cadre ne change pas.
+            if (!string.IsNullOrEmpty(layout.Text)) r["itext"] = layout.Text; // lot D : bloc de texte
+            if (layout.BlockKind == ImageLayout.BlockBox || layout.BlockKind == ImageLayout.BlockLead) r["ikind"] = layout.BlockKind;
+            if (!string.IsNullOrEmpty(layout.Alt)) r["ialt"] = layout.Alt;
+            if (!string.IsNullOrEmpty(layout.Caption)) r["icap"] = layout.Caption;
+            if (!string.IsNullOrEmpty(layout.Credit)) r["icred"] = layout.Credit;
+            if (layout.Framed) r["iframe"] = true;
+            if (layout.Fit == ImageLayout.FitWhole) r["ifit"] = layout.Fit;
+            if (Math.Abs(layout.Zoom - 1) > 0.0005) r["izoom"] = Math.Round(layout.Zoom, 4);
+            if (Math.Abs(layout.PanX - 0.5) > 0.00005) r["ipx"] = Math.Round(layout.PanX, 5);
+            if (Math.Abs(layout.PanY - 0.5) > 0.00005) r["ipy"] = Math.Round(layout.PanY, 5);
+            if (Math.Abs(layout.Rotation) > 0.005) r["irot"] = Math.Round(layout.Rotation, 2);
+            if (layout.FlipH) r["ifh"] = true;
+            if (layout.FlipV) r["ifv"] = true;
+            if (layout.Locked) r["ilock"] = true;
+            if (layout.GapLeft.HasValue) r["igl"] = Math.Round(layout.GapLeft.Value, 2);
+            if (layout.GapTop.HasValue) r["igt"] = Math.Round(layout.GapTop.Value, 2);
+            if (layout.GapRight.HasValue) r["igr"] = Math.Round(layout.GapRight.Value, 2);
+            if (layout.GapBottom.HasValue) r["igb"] = Math.Round(layout.GapBottom.Value, 2);
+            if (layout.BorderWidth > 0) r["ibw"] = Math.Round(layout.BorderWidth, 2);
+            if (!string.IsNullOrEmpty(layout.BorderColor)) r["ibc"] = layout.BorderColor;
+            if (layout.Corner > 0) r["icorner"] = Math.Round(layout.Corner, 2);
+            if (layout.Shadow > 0) r["ishadow"] = Math.Round(layout.Shadow, 3);
+            if (layout.Opacity < 0.9995) r["iop"] = Math.Round(layout.Opacity, 3);
         }
+
+        private static readonly string[] FrameKeys =
+        {
+            "ialt", "icap", "icred", "iframe", "ifit", "izoom", "ipx", "ipy", "irot", "ifh", "ifv", "ilock",
+            "igl", "igt", "igr", "igb", "ibw", "ibc", "icorner", "ishadow", "iop",
+            "inum", "iplate", "ipv", "iph", "ispan", "itext", "ikind"
+        };
 
         private static ImageLayout ReadImageLayout(Dictionary<string, object> r)
         {
@@ -2743,14 +2810,50 @@ namespace Marabook.Persistence
             var y = Json.Field(r, "iy");
             var wrap = Json.AsString(Json.Field(r, "iwrap"));
             var free = Json.AsBool(Json.Field(r, "ifree"), false);
-            if (name == null && width == null && height == null && x == null && y == null && wrap == null && !free)
+            var framed = false;
+            foreach (var key in FrameKeys) if (r.ContainsKey(key)) { framed = true; break; }
+            if (name == null && width == null && height == null && x == null && y == null && wrap == null && !free && !framed)
                 return null;
             var layout = new ImageLayout { Name = name, Free = free };
             if (width is double) layout.Width = (double)width;
             if (height is double) layout.Height = (double)height;
             if (x is double) layout.X = (double)x;
             if (y is double) layout.Y = (double)y;
-            if (wrap == ImageLayout.WrapAround) layout.Wrap = wrap;
+            if (wrap == ImageLayout.WrapAround || wrap == ImageLayout.WrapBehind || wrap == ImageLayout.WrapFront || wrap == ImageLayout.WrapContour) layout.Wrap = wrap;
+            if (!framed) return layout;
+            layout.Numbered = Json.AsBool(Json.Field(r, "inum"), false);
+            var plate = Json.AsString(Json.Field(r, "iplate"));
+            if (plate == ImageLayout.PlateArea || plate == ImageLayout.PlatePage || plate == ImageLayout.PlateSpread) layout.Plate = plate;
+            var pinV = Json.AsString(Json.Field(r, "ipv"));
+            if (pinV == ImageLayout.PinTop || pinV == ImageLayout.PinBottom || pinV == ImageLayout.PinLine) layout.PinV = pinV;
+            layout.ColumnSpan = (int)Json.AsDouble(Json.Field(r, "ispan"), 0);
+            if (layout.ColumnSpan < 0 || layout.ColumnSpan > PageSetup.MaxColumns) layout.ColumnSpan = 0;
+            var pinH = Json.AsString(Json.Field(r, "iph"));
+            if (pinH == ImageLayout.PinOuter || pinH == ImageLayout.PinInner || pinH == ImageLayout.PinMargin) layout.PinH = pinH;
+            layout.Text = Json.AsString(Json.Field(r, "itext"));
+            var blockKind = Json.AsString(Json.Field(r, "ikind"));
+            if (blockKind == ImageLayout.BlockBox || blockKind == ImageLayout.BlockLead) layout.BlockKind = blockKind;
+            layout.Alt = Json.AsString(Json.Field(r, "ialt"));
+            layout.Caption = Json.AsString(Json.Field(r, "icap"));
+            layout.Credit = Json.AsString(Json.Field(r, "icred"));
+            layout.Framed = Json.AsBool(Json.Field(r, "iframe"), false);
+            if (Json.AsString(Json.Field(r, "ifit")) == ImageLayout.FitWhole) layout.Fit = ImageLayout.FitWhole;
+            layout.Zoom = Math.Max(1, Math.Min(ImageFrame.MaxZoom, Json.AsDouble(Json.Field(r, "izoom"), 1)));
+            layout.PanX = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "ipx"), 0.5)));
+            layout.PanY = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "ipy"), 0.5)));
+            layout.Rotation = ImageFrame.Normalize(Json.AsDouble(Json.Field(r, "irot"), 0));
+            layout.FlipH = Json.AsBool(Json.Field(r, "ifh"), false);
+            layout.FlipV = Json.AsBool(Json.Field(r, "ifv"), false);
+            layout.Locked = Json.AsBool(Json.Field(r, "ilock"), false);
+            if (Json.Field(r, "igl") is double) layout.GapLeft = Math.Max(0, (double)Json.Field(r, "igl"));
+            if (Json.Field(r, "igt") is double) layout.GapTop = Math.Max(0, (double)Json.Field(r, "igt"));
+            if (Json.Field(r, "igr") is double) layout.GapRight = Math.Max(0, (double)Json.Field(r, "igr"));
+            if (Json.Field(r, "igb") is double) layout.GapBottom = Math.Max(0, (double)Json.Field(r, "igb"));
+            layout.BorderWidth = Math.Max(0, Json.AsDouble(Json.Field(r, "ibw"), 0));
+            layout.BorderColor = Json.AsString(Json.Field(r, "ibc"));
+            layout.Corner = Math.Max(0, Json.AsDouble(Json.Field(r, "icorner"), 0));
+            layout.Shadow = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "ishadow"), 0)));
+            layout.Opacity = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "iop"), 1)));
             return layout;
         }
 

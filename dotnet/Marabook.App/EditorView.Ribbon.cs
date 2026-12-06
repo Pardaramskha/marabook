@@ -859,8 +859,80 @@ namespace Marabook.App
 
         // ============================================================= « Mise en page » tab
 
-        private ComboBox _marginsCombo, _sizeComboPage, _columnsCombo;
-        private ToggleButton _guidesBtn, _lineNumbersBtn, _looseBtn, _folioBtn;
+        private ComboBox _marginsCombo, _sizeComboPage, _columnsCombo, _gutterCombo;
+
+        internal ComboBox ColumnsComboForProbe { get { return _columnsCombo; } }
+        internal ComboBox GutterComboForProbe { get { return _gutterCombo; } }
+
+        /// <summary>Les gouttières offertes au ruban, en mm (lot D, 05/12).</summary>
+        private static readonly double[] GutterChoices = { 3, 4, 5, 6, 8, 10, 12 };
+
+        private static string GutterLabel(double mm)
+        {
+            return mm.ToString("0.#", System.Globalization.CultureInfo.CurrentCulture) + " mm";
+        }
+
+        /// <summary>Cale la liste des gouttières sur la mise en page : une
+        /// valeur hors liste (venue d'un fichier) y entre, à sa place.</summary>
+        private void SyncGutter(PageSetup page)
+        {
+            if (_gutterCombo == null) return;
+            _gutterCombo.IsEnabled = page.ColumnCount > 1;
+            // La valeur est déjà dans la liste (le cas d'un choix fait ici même) : rien
+            // n'est rebâti — vider la liste depuis son propre évènement de sélection la casse.
+            for (var i = 0; i < _gutterCombo.Items.Count; i++)
+            {
+                var item = _gutterCombo.Items[i] as ComboBoxItem;
+                if (item == null || !(item.Tag is double) || Math.Abs((double)item.Tag - page.ColumnGapMm) >= 0.01) continue;
+                if (_gutterCombo.SelectedIndex != i) _gutterCombo.SelectedIndex = i;
+                return;
+            }
+            var values = new List<double>(GutterChoices);
+            if (!values.Exists(delegate(double v) { return Math.Abs(v - page.ColumnGapMm) < 0.01; })) values.Add(page.ColumnGapMm);
+            values.Sort();
+            _gutterCombo.Items.Clear();
+            foreach (var value in values) _gutterCombo.Items.Add(new ComboBoxItem { Content = GutterLabel(value), Tag = value });
+            for (var i = 0; i < values.Count; i++)
+                if (Math.Abs(values[i] - page.ColumnGapMm) < 0.01) _gutterCombo.SelectedIndex = i;
+        }
+        private ToggleButton _guidesBtn, _lineNumbersBtn, _looseBtn, _folioBtn, _baselineBtn, _baselineShowBtn;
+        private ComboBox _baselineStepCombo;
+
+        internal ToggleButton BaselineToggleForProbe { get { return _baselineBtn; } }
+        internal ToggleButton BaselineShowToggleForProbe { get { return _baselineShowBtn; } }
+        internal ComboBox BaselineStepComboForProbe { get { return _baselineStepCombo; } }
+
+        /// <summary>Les pas de grille offerts au ruban, en points (0 = l'interligne du style Corps).</summary>
+        private static readonly double[] BaselineSteps = { 0, 11, 12, 13, 14, 15, 16, 18, 20 };
+
+        private static string BaselineStepLabel(double pt)
+        {
+            return pt <= 0 ? "Pas : auto" : pt.ToString("0.#", System.Globalization.CultureInfo.CurrentCulture) + " pt";
+        }
+
+        /// <summary>Cale les réglages de la grille de lignes de base sur la mise en page.</summary>
+        private void SyncBaseline(PageSetup page)
+        {
+            if (_baselineBtn == null) return;
+            _baselineBtn.IsChecked = page.BaselineGrid;
+            _baselineShowBtn.IsChecked = page.ShowBaselineGrid;
+            _baselineShowBtn.IsEnabled = page.BaselineGrid;
+            _baselineStepCombo.IsEnabled = page.BaselineGrid;
+            for (var i = 0; i < _baselineStepCombo.Items.Count; i++)
+            {
+                var item = _baselineStepCombo.Items[i] as ComboBoxItem;
+                if (item == null || !(item.Tag is double) || Math.Abs((double)item.Tag - page.BaselineStepPt) >= 0.01) continue;
+                if (_baselineStepCombo.SelectedIndex != i) _baselineStepCombo.SelectedIndex = i;
+                return;
+            }
+            // Un pas hors liste (venu d'un fichier) y entre, à sa place.
+            var values = new List<double>(BaselineSteps) { page.BaselineStepPt };
+            values.Sort();
+            _baselineStepCombo.Items.Clear();
+            foreach (var value in values) _baselineStepCombo.Items.Add(new ComboBoxItem { Content = BaselineStepLabel(value), Tag = value });
+            for (var i = 0; i < values.Count; i++)
+                if (Math.Abs(values[i] - page.BaselineStepPt) < 0.01) _baselineStepCombo.SelectedIndex = i;
+        }
         private ToggleButton _widowsBtn;              // Mise en page › Veuves/Orphelines : l'affichage des marqueurs (29/10)
         private Grid _pageGrid;                        // Marges et Taille — grisés pour un écrit de livre (29/10)
         private TabItem _decorTab;                     // Gabarit — grisé pour un écrit de livre (29/10)
@@ -955,6 +1027,7 @@ namespace Marabook.App
             _columnsCombo.Items.Add(1);
             _columnsCombo.Items.Add(2);
             _columnsCombo.Items.Add(3);
+            _columnsCombo.Items.Add(4);
             _columnsCombo.SelectionChanged += delegate
             {
                 if (_syncingPage || _project == null || _columnsCombo.SelectedItem == null) return;
@@ -962,6 +1035,25 @@ namespace Marabook.App
                 AfterPageSetupEdit();
             };
             setup.Children.Add(_columnsCombo);
+            // La GOUTTIÈRE (lot D, 05/12) : l'espace entre deux colonnes.
+            _gutterCombo = new ComboBox
+            {
+                Width = 78,
+                Height = Buttons.Compact,
+                Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                IsEnabled = false,
+                [ToolTip.TipProperty] = "Gouttière : l'espace entre deux colonnes"
+            };
+            _gutterCombo.SelectionChanged += delegate
+            {
+                var chosen = _gutterCombo.SelectedItem as ComboBoxItem;
+                if (_syncingPage || _project == null || chosen == null || !(chosen.Tag is double)) return;
+                if (Math.Abs(_pageSetup.ColumnGapMm - (double)chosen.Tag) < 0.01) return;
+                _pageSetup.ColumnGapMm = (double)chosen.Tag;
+                AfterPageSetupEdit();
+            };
+            setup.Children.Add(_gutterCombo);
 
             panel.Children.Add(VerticalRuleTall());
             _guidesBtn = OneLineToggle("margins", "Marges", null);
@@ -979,6 +1071,46 @@ namespace Marabook.App
                 AfterPageSetupEdit();
             };
             panel.Children.Add(Stacked(_guidesBtn, _lineNumbersBtn));
+
+            // LA GRILLE DE LIGNES DE BASE (lot D, 05/12) : la poser, la voir, régler son pas.
+            _baselineBtn = OneLineToggle("text-align-justify-bold", "Grille de lignes",
+                "Pose chaque ligne du texte sur une grille régulière : les lignes de deux colonnes voisines, et celles du recto et du verso, tombent à la même hauteur");
+            _baselineBtn.Click += delegate
+            {
+                if (_project == null) return;
+                _pageSetup.BaselineGrid = _baselineBtn.IsChecked == true;
+                AfterPageSetupEdit();
+            };
+            _baselineShowBtn = OneLineToggle("grid", "Voir la grille",
+                "Montre la grille de lignes de base sur la page — à l'écran seulement, jamais à l'impression");
+            _baselineShowBtn.IsEnabled = false;
+            _baselineShowBtn.Click += delegate
+            {
+                if (_project == null) return;
+                _pageSetup.ShowBaselineGrid = _baselineShowBtn.IsChecked == true;
+                AfterPageSetupEdit();
+            };
+            panel.Children.Add(Stacked(_baselineBtn, _baselineShowBtn));
+            _baselineStepCombo = new ComboBox
+            {
+                Width = 104,
+                Height = Buttons.Compact,
+                Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                IsEnabled = false,
+                [ToolTip.TipProperty] = "Le pas de la grille de lignes : l'interligne du style Corps (auto), ou une valeur en points"
+            };
+            foreach (var value in BaselineSteps) _baselineStepCombo.Items.Add(new ComboBoxItem { Content = BaselineStepLabel(value), Tag = value });
+            _baselineStepCombo.SelectedIndex = 0;
+            _baselineStepCombo.SelectionChanged += delegate
+            {
+                var chosen = _baselineStepCombo.SelectedItem as ComboBoxItem;
+                if (_syncingPage || _project == null || chosen == null || !(chosen.Tag is double)) return;
+                if (Math.Abs(_pageSetup.BaselineStepPt - (double)chosen.Tag) < 0.01) return;
+                _pageSetup.BaselineStepPt = (double)chosen.Tag;
+                AfterPageSetupEdit();
+            };
+            panel.Children.Add(_baselineStepCombo);
 
             panel.Children.Add(VerticalRuleTall());
             // Les lignes lâches vivent dans Formatage depuis le 29/10 (Rémi),

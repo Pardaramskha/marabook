@@ -614,7 +614,7 @@ namespace Marabook.Tests
         {
             t.Equal("inspector,search,pinned,notebook", Join(RightPanels.Offered(ItemKind.Timeline)), "sans demande : pas d'onglet Calculateur");
             t.Equal("inspector,search,pinned,notebook,calculator", Join(RightPanels.Offered(ItemKind.Timeline, false, false, false, true)), "demandé : le Calculateur suit le Carnet");
-            t.Equal("inspector,correction,search,versions,pinned,lexicon,notebook,calculator,style-report", Join(RightPanels.Offered(ItemKind.Text, false, true, true, true)), "avec tout le monde : Lexique, Carnet, Calculateur, Bilan");
+            t.Equal("inspector,image,correction,search,versions,pinned,lexicon,notebook,calculator,style-report", Join(RightPanels.Offered(ItemKind.Text, false, true, true, true)), "avec tout le monde : Lexique, Carnet, Calculateur, Bilan");
             t.Check(ReferenceEquals(RightPanels.Offered(ItemKind.Sheet, false, true, false, true), RightPanels.Offered(ItemKind.Sheet, false, true, false, true)), "des instances fixes (le rail compare par référence)");
             t.Check(!RightPanels.Available(RightPanel.Calculator, false, true, ItemKind.Timeline), "Calculateur ni épinglé ni demandé : indisponible");
             t.Check(RightPanels.Available(RightPanel.Calculator, false, true, ItemKind.Timeline, false, false, false, false, true) && RightPanels.Available(RightPanel.Calculator, false, true, null, false, false, false, false, true),

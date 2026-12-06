@@ -174,12 +174,22 @@ namespace Marabook.Print
             public bool EmulateItalic;
         }
 
+        /// <summary>Une image du fichier, PRÊTE À ÉCRIRE (lot A des images,
+        /// 05/12) : ses octets sont déjà ceux du flux — le JPEG d'origine tel
+        /// quel (DCTDecode), ou des pixels compressés (FlateDecode) — pour ne
+        /// pas garder en mémoire les pixels bruts de tout un livre illustré.</summary>
         private sealed class ImageEntry
         {
             public string Res;                       // /Im1
             public int Id;
             public int W, H;                         // pixels
-            public byte[] Rgb;                       // raw RGB24
+            public string Space;                     // /DeviceRGB, /DeviceGray, /DeviceCMYK
+            public string Decode = "";               // « /Decode [...] » d'un JPEG CMJN d'Adobe (encres inversées)
+            public bool Dct;                         // vrai : Data est un JPEG, écrit tel quel
+            public byte[] Data;                      // le flux, déjà encodé
+            public byte[] Mask;                      // le canal alpha compressé (masque doux), ou null
+            public int MaskId;
+            public int MaskW, MaskH;                 // la taille du masque si elle n'est pas celle de l'image (un aplat d'un pixel, dosé par son masque)
         }
 
         // PIÈGE : GlyphTypeface.Equals compare le FICHIER de police — pour une
@@ -193,6 +203,13 @@ namespace Marabook.Print
         private readonly Dictionary<ProjectImage, ImageEntry> _imageMap =
             new Dictionary<ProjectImage, ImageEntry>();
         private readonly List<ImageEntry> _images = new List<ImageEntry>();
+        /// <summary>La plus grande largeur (px) à laquelle chaque image du
+        /// projet est posée dans le fichier : une image posée deux fois est
+        /// incorporée UNE fois, à la définition que demande sa plus grande pose.</summary>
+        private readonly Dictionary<ProjectImage, double> _widestUse = new Dictionary<ProjectImage, double>();
+        /// <summary>La séparation CMJN des images par le profil ICC (null : la formule).</summary>
+        private IccCmyk _separation;
+        private bool _separationTried;
 
         /// <summary>Le moteur de polices de la composition (P0) : faces,
         /// glyphes, fichiers à embarquer, repli rastérisé.</summary>
@@ -239,6 +256,19 @@ namespace Marabook.Print
             foreach (var part in _parts)
                 foreach (var mark in part.Marks)
                     if (mark.Name != null) _knownTargets.Add(mark.Name);
+            foreach (var part in _parts)
+            {
+                if (part.IsImage) continue;
+                foreach (var page in part.Composition.Pages)
+                    foreach (var image in page.Images)
+                    {
+                        if (image.Stored == null) continue;
+                        double widest;
+                        // La largeur du CONTENU (lot B) : un cadre peut ne montrer qu'une part d'une image rendue plus large.
+                        if (!_widestUse.TryGetValue(image.Stored, out widest) || image.ContentWidth > widest)
+                            _widestUse[image.Stored] = image.ContentWidth;
+                    }
+            }
             Enter(_parts[0]);
         }
 
@@ -327,7 +357,11 @@ namespace Marabook.Print
             // Ids: 1 catalog, 2 pages, 3 resources, then page/content pairs,
             // then images, fonts, info, outline.
             var next = 4 + 2 * pageCount;
-            foreach (var image in _images) image.Id = next++;
+            foreach (var image in _images)
+            {
+                image.Id = next++;
+                if (image.Mask != null) image.MaskId = next++;
+            }
             foreach (var font in _fontList)
             {
                 font.Type0Id = next++;
@@ -378,7 +412,7 @@ namespace Marabook.Print
 
             // 3 — shared resources
             offsets[3] = output.Position;
-            var resources = new StringBuilder("3 0 obj\n<< /ProcSet [/PDF /Text /ImageC]");
+            var resources = new StringBuilder("3 0 obj\n<< /ProcSet [/PDF /Text /ImageB /ImageC]");
             // La couleur de repérage (20/11) : les traits de coupe sortent sur TOUTES les plaques.
             if (_options.Cmyk && _cropMarks)
                 resources.Append(" /ColorSpace << /Reg [/Separation /All /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 1 1 1] /N 1 >>] >>");
@@ -388,6 +422,17 @@ namespace Marabook.Print
                 foreach (var font in _fontList)
                     resources.Append(" /").Append(font.Res).Append(" ")
                         .Append(font.Type0Id).Append(" 0 R");
+                resources.Append(" >>");
+            }
+            if (_alphaStates.Count > 0)
+            {
+                // Les opacités des cadres d'image (lot B) : un état graphique chacune.
+                resources.Append(" /ExtGState <<");
+                foreach (var state in _alphaStates)
+                {
+                    var value = (state.Key / 100.0).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                    resources.Append(" /").Append(state.Value).Append(" << /Type /ExtGState /ca ").Append(value).Append(" /CA ").Append(value).Append(" >>");
+                }
                 resources.Append(" >>");
             }
             if (_images.Count > 0)
@@ -416,29 +461,20 @@ namespace Marabook.Print
             foreach (var image in _images)
             {
                 offsets[image.Id] = output.Position;
-                var pixels = image.Rgb;
-                var space = "/DeviceRGB";
-                if (_options.Cmyk)
-                {
-                    space = "/DeviceCMYK";
-                    pixels = new byte[image.W * image.H * 4];
-                    var o = 0;
-                    for (var i = 0; i < image.Rgb.Length; i += 3)
-                    {
-                        double c, m, y, k;
-                        RgbToCmyk(image.Rgb[i] / 255.0, image.Rgb[i + 1] / 255.0,
-                            image.Rgb[i + 2] / 255.0, out c, out m, out y, out k);
-                        pixels[o++] = (byte)Math.Round(c * 255);
-                        pixels[o++] = (byte)Math.Round(m * 255);
-                        pixels[o++] = (byte)Math.Round(y * 255);
-                        pixels[o++] = (byte)Math.Round(k * 255);
-                    }
-                }
-                WriteStream(output, image.Id,
+                WriteEncoded(output, image.Id,
                     " /Type /XObject /Subtype /Image /Width " + image.W
                     + " /Height " + image.H
-                    + " /ColorSpace " + space + " /BitsPerComponent 8",
-                    pixels);
+                    + " /ColorSpace " + image.Space + " /BitsPerComponent 8" + image.Decode
+                    + (image.MaskId > 0 ? " /SMask " + image.MaskId + " 0 R" : ""),
+                    image.Dct ? "/DCTDecode" : "/FlateDecode", image.Data);
+                if (image.MaskId > 0)
+                {
+                    // Le masque doux : le canal alpha, une image en niveaux de gris à part.
+                    offsets[image.MaskId] = output.Position;
+                    WriteEncoded(output, image.MaskId,
+                        " /Type /XObject /Subtype /Image /Width " + (image.MaskW > 0 ? image.MaskW : image.W) + " /Height " + (image.MaskH > 0 ? image.MaskH : image.H)
+                        + " /ColorSpace /DeviceGray /BitsPerComponent 8", "/FlateDecode", image.Mask);
+                }
             }
 
             foreach (var font in _fontList)
@@ -634,17 +670,15 @@ namespace Marabook.Print
             if (_cropMarks) EmitCropMarks(ops);
             if (_bleedGuides) EmitBleedGuides(ops);
 
-            // Les images de la page (0.50.0), sous le texte.
+            // Les images de la page (0.50.0), sous le texte — sauf celles qu'un cadre
+            // place « devant le texte » (lot B, 05/12), dessinées après lui.
             foreach (var image in page.Images)
-            {
-                if (!image.Readable || image.Stored == null) continue;
-                var entry = RegisterImage(image.Stored, image.Rect.Width);
-                if (entry != null)
-                    EmitImage(ops, entry, image.Rect.X, image.Rect.Y, image.Rect.Width, image.Rect.Height);
-            }
+                if (!image.Front) EmitPlacedImage(ops, image);
 
             foreach (var placed in page.Lines)
                 EmitLine(ops, placed.Line, left, placed.Y);
+            foreach (var image in page.Images)
+                if (image.Front) EmitPlacedImage(ops, image);
             if (part != null && part.Links.Count > 0) EmitLinks(ops, part, index, left);
 
             if (page.NoteLines.Count > 0)
@@ -1040,6 +1074,390 @@ namespace Marabook.Print
                 .Append(" cm /").Append(image.Res).Append(" Do Q\n");
         }
 
+        // ============================================================ le cadre d'une image (lot B, 05/12)
+
+        private readonly Dictionary<int, string> _alphaStates = new Dictionary<int, string>();
+        private readonly Dictionary<string, ImageEntry> _shadows = new Dictionary<string, ImageEntry>();
+        private readonly Dictionary<string, ImageEntry> _faded = new Dictionary<string, ImageEntry>();
+
+        /// <summary>Une image posée : simple, elle va d'un trait dans son
+        /// rectangle, comme toujours. En cadre : son ombre, puis — tourné avec
+        /// lui — le contenu rogné au cadre (coins arrondis compris), miroirs
+        /// appliqués, à son opacité ; la bordure par-dessus ; la légende dessous.</summary>
+        private void EmitPlacedImage(StringBuilder ops, PlacedImage image)
+        {
+            var frame = image.Frame ?? ImageFrame.Of(null, image.Rect, 0, 0);
+            // FOND PERDU (lot C, 05/12) : une image qui dépasse la page finie
+            // s'arrête au bord du fond perdu de l'export (au bord de la page
+            // s'il n'y en a pas) — jamais dans les traits de coupe, ni sur la
+            // page voisine d'un cahier.
+            var pageWidthPx = _composition.Setup.PageWidthPx;
+            var spills = image.Hold.X < -0.01 || image.Hold.Y < -0.01
+                || image.Hold.Right > pageWidthPx + 0.01 || image.Hold.Bottom > _pageHPx + 0.01;
+            if (spills)
+            {
+                var bleedPx = _bleedPt / PxToPt;
+                ops.Append("q ").Append(N(XPt(-bleedPx))).Append(" ").Append(N(YPt(_pageHPx + bleedPx))).Append(" ")
+                    .Append(N((pageWidthPx + 2 * bleedPx) * PxToPt)).Append(" ").Append(N((_pageHPx + 2 * bleedPx) * PxToPt))
+                    .Append(" re W n\n");
+            }
+            if (image.Readable && image.Stored != null)
+            {
+                // Une image DÉTOURÉE (05/12) : son ombre et sa bordure suivent son tracé, pas le cadre.
+                var traced = !frame.IsPlain && frame.Framed && (frame.Shadow > 0.001 || frame.BorderWidth > 0.01) ? image.Stored.Alpha() : null;
+                if (traced != null && _x) EmitTracedFlat(ops, image.Stored, frame);
+                else
+                {
+                    var fadedInX = _x && frame.Framed && frame.Opacity < 0.999; // PDF/X-1a : pas de transparence, l'image est éclaircie sur blanc
+                    var entry = fadedInX ? RegisterFaded(image.Stored, image.ContentWidth, frame.Opacity) : RegisterImage(image.Stored, image.ContentWidth);
+                    if (entry != null)
+                    {
+                        if (frame.IsPlain) EmitImage(ops, entry, image.Rect.X, image.Rect.Y, image.Rect.Width, image.Rect.Height);
+                        else if (traced != null) EmitTraced(ops, entry, frame, traced);
+                        else EmitFramed(ops, entry, frame, fadedInX);
+                    }
+                }
+            }
+            if (spills)
+            {
+                ops.Append("Q\n");
+                _fill = Sentinel;
+                _stroke = Sentinel;
+            }
+            // Un bloc de texte (lot D) : son décor, puis ses lignes (elles sont dans CaptionLines).
+            if (image.Block == ImageLayout.BlockBox)
+                EmitRect(ops, image.Rect.X, image.Rect.Y, image.Rect.Width, image.Rect.Height, Ink.Parse(CompositionEngine.BlockBoxFill));
+            else if (image.Block == ImageLayout.BlockPull)
+            {
+                EmitRect(ops, image.Rect.X, image.Rect.Y, image.Rect.Width, CompositionEngine.BlockRulePx, Ink.Black);
+                EmitRect(ops, image.Rect.X, image.Rect.Bottom - CompositionEngine.BlockRulePx, image.Rect.Width, CompositionEngine.BlockRulePx, Ink.Black);
+            }
+            if (image.CaptionLines != null)
+                foreach (var placed in image.CaptionLines)
+                    EmitLine(ops, placed.Line, image.CaptionLeft, placed.Y);
+        }
+
+        /// <summary>Le repère de la page en pixels d'écran, l'ordonnée vers le bas : tout le cadre s'y écrit tel qu'il se calcule.</summary>
+        private void PushPixelSpace(StringBuilder ops)
+        {
+            ops.Append("q ").Append(N(PxToPt)).Append(" 0 0 ").Append(N(-PxToPt)).Append(" ")
+                .Append(N(_margin)).Append(" ").Append(N(_margin + _pageHPx * PxToPt)).Append(" cm\n");
+        }
+
+        private static void AppendRotation(StringBuilder ops, Box frame, double degrees)
+        {
+            if (Math.Abs(degrees) < 0.01) return;
+            var radians = degrees * Math.PI / 180;
+            var cos = Math.Cos(radians);
+            var sin = Math.Sin(radians);
+            var cx = frame.X + frame.Width / 2;
+            var cy = frame.Y + frame.Height / 2;
+            ops.Append(N4(cos)).Append(" ").Append(N4(sin)).Append(" ").Append(N4(-sin)).Append(" ").Append(N4(cos)).Append(" ")
+                .Append(N(cx - cos * cx + sin * cy)).Append(" ").Append(N(cy - sin * cx - cos * cy)).Append(" cm\n");
+        }
+
+        private static string N4(double value)
+        {
+            return value.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Le tracé d'un rectangle aux coins arrondis (ou droit), sans le peindre.</summary>
+        private static void AppendRoundedPath(StringBuilder ops, double x, double y, double w, double h, double r)
+        {
+            r = Math.Max(0, Math.Min(r, Math.Min(w, h) / 2));
+            if (r < 0.05)
+            {
+                ops.Append(N(x)).Append(" ").Append(N(y)).Append(" ").Append(N(w)).Append(" ").Append(N(h)).Append(" re\n");
+                return;
+            }
+            const double k = 0.5522847498; // l'arc de cercle en courbe de Bézier
+            var c = r * k;
+            ops.Append(N(x + r)).Append(" ").Append(N(y)).Append(" m ")
+                .Append(N(x + w - r)).Append(" ").Append(N(y)).Append(" l ")
+                .Append(N(x + w - r + c)).Append(" ").Append(N(y)).Append(" ").Append(N(x + w)).Append(" ").Append(N(y + r - c)).Append(" ").Append(N(x + w)).Append(" ").Append(N(y + r)).Append(" c ")
+                .Append(N(x + w)).Append(" ").Append(N(y + h - r)).Append(" l ")
+                .Append(N(x + w)).Append(" ").Append(N(y + h - r + c)).Append(" ").Append(N(x + w - r + c)).Append(" ").Append(N(y + h)).Append(" ").Append(N(x + w - r)).Append(" ").Append(N(y + h)).Append(" c ")
+                .Append(N(x + r)).Append(" ").Append(N(y + h)).Append(" l ")
+                .Append(N(x + r - c)).Append(" ").Append(N(y + h)).Append(" ").Append(N(x)).Append(" ").Append(N(y + h - r + c)).Append(" ").Append(N(x)).Append(" ").Append(N(y + h - r)).Append(" c ")
+                .Append(N(x)).Append(" ").Append(N(y + r)).Append(" l ")
+                .Append(N(x)).Append(" ").Append(N(y + r - c)).Append(" ").Append(N(x + r - c)).Append(" ").Append(N(y)).Append(" ").Append(N(x + r)).Append(" ").Append(N(y)).Append(" c h\n");
+        }
+
+        private void EmitFramed(StringBuilder ops, ImageEntry entry, ImageFrame frame, bool alreadyFaded)
+        {
+            var box = frame.Frame;
+            // — l'ombre portée, sous le cadre : tournée avec lui, décalée vers le bas de la page.
+            if (frame.Shadow > 0.001)
+            {
+                int pad;
+                var shadow = ShadowEntry(box.Width, box.Height, frame.Corner, frame.Shadow, out pad);
+                if (shadow != null)
+                {
+                    PushPixelSpace(ops);
+                    ops.Append("1 0 0 1 0 ").Append(N(ImageFrame.ShadowOffsetY)).Append(" cm\n");
+                    AppendRotation(ops, box, frame.Rotation);
+                    ops.Append(N(shadow.W)).Append(" 0 0 ").Append(N(-shadow.H)).Append(" ")
+                        .Append(N(box.X - pad)).Append(" ").Append(N(box.Y - pad + shadow.H)).Append(" cm /").Append(shadow.Res).Append(" Do Q\n");
+                }
+            }
+            // — le contenu, rogné au cadre.
+            PushPixelSpace(ops);
+            if (frame.Opacity < 0.999 && !alreadyFaded && !_x) ops.Append("/").Append(AlphaState(frame.Opacity)).Append(" gs\n");
+            AppendRotation(ops, box, frame.Rotation);
+            AppendRoundedPath(ops, box.X, box.Y, box.Width, box.Height, frame.Corner);
+            ops.Append("W n\n");
+            var content = frame.Content;
+            ops.Append(N(frame.FlipH ? -content.Width : content.Width)).Append(" 0 0 ")
+                .Append(N(frame.FlipV ? content.Height : -content.Height)).Append(" ")
+                .Append(N(frame.FlipH ? content.Right : content.X)).Append(" ")
+                .Append(N(frame.FlipV ? content.Y : content.Bottom)).Append(" cm /").Append(entry.Res).Append(" Do Q\n");
+            // — la bordure, par-dessus, tout entière dans le cadre.
+            if (frame.BorderWidth > 0.01)
+            {
+                PushPixelSpace(ops);
+                AppendRotation(ops, box, frame.Rotation);
+                var half = frame.BorderWidth / 2;
+                ops.Append(ColorOps(Ink.Parse(frame.BorderColor), true)).Append(N(frame.BorderWidth)).Append(" w\n");
+                AppendRoundedPath(ops, box.X + half, box.Y + half, box.Width - frame.BorderWidth, box.Height - frame.BorderWidth, Math.Max(0, frame.Corner - half));
+                ops.Append("S Q\n");
+            }
+        }
+
+        // ---- l'image détourée : ombre et bordure au tracé (05/12)
+
+        private const int TraceMaxPixels = 4000000;
+
+        private static double TraceScale(ImageFrame frame, double padPx, double wanted)
+        {
+            var area = (frame.Frame.Width + 2 * padPx) * (frame.Frame.Height + 2 * padPx);
+            if (area <= 0) return wanted;
+            return Math.Max(0.25, Math.Min(wanted, Math.Sqrt(TraceMaxPixels / area)));
+        }
+
+        private static double TracePad(ImageFrame frame)
+        {
+            return Math.Max(frame.Shadow > 0.001 ? ImageFrame.ShadowBlur * 2 + ImageFrame.ShadowOffsetY + 2 : 0, frame.BorderWidth + 2);
+        }
+
+        /// <summary>Un raster du repère du cadre posé sur la page : le cadre tourné, la marge du raster autour.</summary>
+        private void EmitTraceRaster(StringBuilder ops, ImageEntry entry, ImageFrame frame, ImageSilhouette shape, double offsetY)
+        {
+            var box = frame.Frame;
+            var width = shape.Width / shape.Scale;
+            var height = shape.Height / shape.Scale;
+            PushPixelSpace(ops);
+            if (Math.Abs(offsetY) > 0.001) ops.Append("1 0 0 1 0 ").Append(N(offsetY)).Append(" cm\n");
+            AppendRotation(ops, box, frame.Rotation);
+            ops.Append(N(width)).Append(" 0 0 ").Append(N(-height)).Append(" ")
+                .Append(N(box.X - shape.PadPx)).Append(" ").Append(N(box.Y - shape.PadPx + height)).Append(" cm /").Append(entry.Res).Append(" Do Q\n");
+        }
+
+        /// <summary>Un aplat (un seul pixel de couleur) que son masque doux dessine.</summary>
+        private ImageEntry FlatEntry(Ink color, byte[] mask, int width, int height)
+        {
+            var entry = new ImageEntry { W = 1, H = 1, MaskW = width, MaskH = height, Mask = Zlib(mask) };
+            if (color.R == color.G && color.G == color.B)
+            {
+                entry.Space = "/DeviceGray";
+                entry.Data = Zlib(new[] { color.R });
+            }
+            else if (!_options.Cmyk)
+            {
+                entry.Space = "/DeviceRGB";
+                entry.Data = Zlib(new[] { color.R, color.G, color.B });
+            }
+            else
+            {
+                double c, m, y, k;
+                RgbToCmyk(color.R / 255.0, color.G / 255.0, color.B / 255.0, out c, out m, out y, out k);
+                entry.Space = "/DeviceCMYK";
+                entry.Data = Zlib(new[] { (byte)Math.Round(c * 255), (byte)Math.Round(m * 255), (byte)Math.Round(y * 255), (byte)Math.Round(k * 255) });
+            }
+            entry.Res = "Im" + (_images.Count + 1);
+            _images.Add(entry);
+            return entry;
+        }
+
+        /// <summary>L'image détourée dans un PDF qui admet la transparence :
+        /// l'ombre (un noir dosé par le tracé flouté), l'image rognée au cadre,
+        /// puis la bordure (un aplat dosé par le liseré du tracé).</summary>
+        private void EmitTraced(StringBuilder ops, ImageEntry entry, ImageFrame frame, AlphaPlane traced)
+        {
+            var box = frame.Frame;
+            var pad = TracePad(frame);
+            if (frame.Shadow > 0.001)
+            {
+                var soft = ImageSilhouette.Of(traced, frame, TraceScale(frame, pad, 1.5), pad);
+                var shadow = soft.Shadow(ImageFrame.ShadowBlur);
+                var force = ImageFrame.ShadowDarkness * Math.Max(0, Math.Min(1, frame.Shadow));
+                for (var i = 0; i < shadow.Length; i++) shadow[i] = (byte)Math.Round(shadow[i] * force);
+                EmitTraceRaster(ops, FlatEntry(Ink.Black, shadow, soft.Width, soft.Height), frame, soft, ImageFrame.ShadowOffsetY);
+            }
+            PushPixelSpace(ops);
+            if (frame.Opacity < 0.999) ops.Append("/").Append(AlphaState(frame.Opacity)).Append(" gs\n");
+            AppendRotation(ops, box, frame.Rotation);
+            AppendRoundedPath(ops, box.X, box.Y, box.Width, box.Height, frame.Corner);
+            ops.Append("W n\n");
+            var content = frame.Content;
+            ops.Append(N(frame.FlipH ? -content.Width : content.Width)).Append(" 0 0 ")
+                .Append(N(frame.FlipV ? content.Height : -content.Height)).Append(" ")
+                .Append(N(frame.FlipH ? content.Right : content.X)).Append(" ")
+                .Append(N(frame.FlipV ? content.Y : content.Bottom)).Append(" cm /").Append(entry.Res).Append(" Do Q\n");
+            if (frame.BorderWidth > 0.01)
+            {
+                var sharp = ImageSilhouette.Of(traced, frame, TraceScale(frame, pad, 4), pad);
+                EmitTraceRaster(ops, FlatEntry(_options.Skin == null ? Ink.Parse(frame.BorderColor) : _options.Skin.Map(Ink.Parse(frame.BorderColor)), sharp.Ring(frame.BorderWidth), sharp.Width, sharp.Height), frame, sharp, 0);
+            }
+        }
+
+        /// <summary>L'image détourée en PDF/X-1a, qui interdit la transparence :
+        /// l'ombre, la bordure et l'image fondues ensemble sur le blanc du
+        /// papier, en un seul raster à 300 ppp au plus.</summary>
+        private void EmitTracedFlat(StringBuilder ops, ProjectImage stored, ImageFrame frame)
+        {
+            var pad = TracePad(frame);
+            var scale = TraceScale(frame, pad, ImageQuality.PrintPpi / ImageQuality.ScreenDpi);
+            int width, height;
+            byte[] alpha;
+            var rgb = Platform.Images.ToRgb24Alpha(stored.Bytes, Math.Ceiling(frame.Content.Width * scale), out width, out height, out alpha);
+            if (rgb == null || width <= 0 || height <= 0 || rgb.Length < width * height * 3) return;
+            var full = alpha != null && alpha.Length >= width * height ? new AlphaPlane { Width = width, Height = height, Alpha = alpha } : null;
+            var shape = ImageSilhouette.Of(full, frame, scale, pad);
+            var shadow = frame.Shadow > 0.001 ? shape.Shadow(ImageFrame.ShadowBlur) : null;
+            var ring = frame.BorderWidth > 0.01 ? shape.Ring(frame.BorderWidth) : null;
+            var force = ImageFrame.ShadowDarkness * Math.Max(0, Math.Min(1, frame.Shadow));
+            var border = Ink.Parse(frame.BorderColor);
+            // L'ombre tombe vers le bas de la PAGE : dans le repère du cadre tourné, c'est un décalage oblique.
+            var radians = -frame.Rotation * Math.PI / 180;
+            var shiftX = (int)Math.Round(-Math.Sin(radians) * ImageFrame.ShadowOffsetY * scale);
+            var shiftY = (int)Math.Round(Math.Cos(radians) * ImageFrame.ShadowOffsetY * scale);
+            var box = frame.Frame;
+            var content = frame.Content;
+            var flat = new byte[shape.Width * shape.Height * 3];
+            for (var y = 0; y < shape.Height; y++)
+                for (var x = 0; x < shape.Width; x++)
+                {
+                    var i = y * shape.Width + x;
+                    double r = 255, g = 255, b = 255;
+                    if (shadow != null)
+                    {
+                        var sx = x - shiftX;
+                        var sy = y - shiftY;
+                        if (sx >= 0 && sy >= 0 && sx < shape.Width && sy < shape.Height)
+                        {
+                            var dark = shadow[sy * shape.Width + sx] * force / 255.0;
+                            r = g = b = 255 * (1 - dark);
+                        }
+                    }
+                    if (ring != null && ring[i] > 0)
+                    {
+                        var a = ring[i] / 255.0;
+                        r = r * (1 - a) + border.R * a;
+                        g = g * (1 - a) + border.G * a;
+                        b = b * (1 - a) + border.B * a;
+                    }
+                    if (shape.Mask[i] > 0)
+                    {
+                        var u = (box.X + (x - shape.Pad + 0.5) / scale - content.X) / content.Width;
+                        var v = (box.Y + (y - shape.Pad + 0.5) / scale - content.Y) / content.Height;
+                        if (frame.FlipH) u = 1 - u;
+                        if (frame.FlipV) v = 1 - v;
+                        var px = Math.Max(0, Math.Min(width - 1, (int)(u * width)));
+                        var py = Math.Max(0, Math.Min(height - 1, (int)(v * height)));
+                        var o = (py * width + px) * 3;
+                        var a = shape.Mask[i] / 255.0 * frame.Opacity;
+                        r = r * (1 - a) + rgb[o] * a;
+                        g = g * (1 - a) + rgb[o + 1] * a;
+                        b = b * (1 - a) + rgb[o + 2] * a;
+                    }
+                    flat[i * 3] = (byte)Math.Round(r);
+                    flat[i * 3 + 1] = (byte)Math.Round(g);
+                    flat[i * 3 + 2] = (byte)Math.Round(b);
+                }
+            var entry = Encode(flat, shape.Width, shape.Height, true);
+            entry.Res = "Im" + (_images.Count + 1);
+            _images.Add(entry);
+            EmitTraceRaster(ops, entry, frame, shape, 0);
+        }
+
+        /// <summary>L'état graphique d'une opacité (au centième), déclaré une fois dans les ressources.</summary>
+        private string AlphaState(double opacity)
+        {
+            var percent = (int)Math.Round(Math.Max(0, Math.Min(1, opacity)) * 100);
+            string name;
+            if (!_alphaStates.TryGetValue(percent, out name))
+            {
+                name = "GSa" + percent;
+                _alphaStates[percent] = name;
+            }
+            return name;
+        }
+
+        /// <summary>L'ombre d'un cadre : une image noire que son alpha floute
+        /// (masque doux). En PDF/X-1a, qui interdit la transparence, un gris
+        /// déjà fondu dans le blanc du papier.</summary>
+        private ImageEntry ShadowEntry(double width, double height, double corner, double strength, out int pad)
+        {
+            int w, h;
+            var alpha = ImageFrame.ShadowAlpha(width, height, corner, ImageFrame.ShadowBlur, out w, out h, out pad);
+            var key = w + "x" + h + "/" + Math.Round(corner, 1).ToString(System.Globalization.CultureInfo.InvariantCulture) + "/" + (int)Math.Round(strength * 100);
+            ImageEntry entry;
+            if (_shadows.TryGetValue(key, out entry)) return entry;
+            var force = ImageFrame.ShadowDarkness * Math.Max(0, Math.Min(1, strength));
+            var plane = new byte[w * h];
+            entry = new ImageEntry { W = w, H = h, Space = "/DeviceGray" };
+            if (_x)
+            {
+                for (var i = 0; i < plane.Length; i++) plane[i] = (byte)(255 - (int)Math.Round(alpha[i] * force));
+                entry.Data = Zlib(plane);
+            }
+            else
+            {
+                entry.Data = Zlib(plane); // du noir, que le masque dose
+                for (var i = 0; i < plane.Length; i++) plane[i] = (byte)Math.Round(alpha[i] * force);
+                entry.Mask = Zlib(plane);
+            }
+            entry.Res = "Im" + (_images.Count + 1);
+            _images.Add(entry);
+            _shadows[key] = entry;
+            return entry;
+        }
+
+        /// <summary>PDF/X-1a et image à demi opaque : ses pixels fondus dans le
+        /// blanc du papier, à la place d'une transparence que la norme interdit.</summary>
+        private ImageEntry RegisterFaded(ProjectImage stored, double targetWidthPx, double opacity)
+        {
+            var percent = (int)Math.Round(Math.Max(0, Math.Min(1, opacity)) * 100);
+            string id = null;
+            foreach (var kv in _imageIds) if (ReferenceEquals(kv.Key, stored)) { id = kv.Value; break; }
+            if (id == null) { id = "i" + _imageIds.Count; _imageIds.Add(new KeyValuePair<ProjectImage, string>(stored, id)); }
+            var key = id + "/" + percent;
+            ImageEntry entry;
+            if (_faded.TryGetValue(key, out entry)) return entry;
+            double widest;
+            if (_widestUse.TryGetValue(stored, out widest) && widest > targetWidthPx) targetWidthPx = widest;
+            int pixelWidth, pixelHeight;
+            double maxWidthPx = 0;
+            if (Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight)
+                && ImageQuality.EffectivePpi(pixelWidth, targetWidthPx) > ImageQuality.ResampleAbovePpi)
+                maxWidthPx = targetWidthPx * ImageQuality.PrintPpi / ImageQuality.ScreenDpi;
+            int width, height;
+            byte[] alpha;
+            var rgb = Platform.Images.ToRgb24Alpha(stored.Bytes, maxWidthPx, out width, out height, out alpha);
+            if (rgb == null || width <= 0 || height <= 0 || rgb.Length < width * height * 3) return null;
+            var faded = new byte[width * height];
+            for (var i = 0; i < faded.Length; i++)
+                faded[i] = (byte)Math.Round((alpha != null && i < alpha.Length ? alpha[i] : 255) * percent / 100.0);
+            OverWhite(rgb, faded);
+            entry = Encode(rgb, width, height, true);
+            entry.Res = "Im" + (_images.Count + 1);
+            _images.Add(entry);
+            _faded[key] = entry;
+            return entry;
+        }
+
+        private readonly List<KeyValuePair<ProjectImage, string>> _imageIds = new List<KeyValuePair<ProjectImage, string>>();
+
         private void EmitCropMarks(StringBuilder ops)
         {
             var gap = _options.BleedMm * MmToPt + 2;
@@ -1321,31 +1739,156 @@ namespace Marabook.Print
 
         // ============================================================ images
 
+        /// <summary>UNE IMAGE DU PROJET DANS LE FICHIER (refait au lot A des
+        /// images, 05/12). Trois règles, dans l'ordre :
+        /// — un JPEG entre TEL QUEL (DCTDecode) : ni décodé, ni recompressé,
+        ///   la photo du fichier est celle de l'auteur, octet pour octet. Seule
+        ///   exception, un JPEG en couleurs RVB dans un PDF en CMJN, qu'il faut
+        ///   bien séparer ;
+        /// — toute autre image est décodée et écrite SANS PERTE (FlateDecode),
+        ///   avec tous ses pixels jusqu'à 450 ppp ; au-delà, ramenée aux
+        ///   300 ppp de l'impression (des pixels que le papier ne montre pas) ;
+        /// — sa transparence devient un masque doux, sauf en PDF/X-1a qui
+        ///   l'interdit (elle est alors aplatie sur le blanc du papier) ; une
+        ///   image toute en gris part en DeviceGray : sur le noir seul en CMJN.
+        /// En CMJN, les couleurs sont séparées par le profil ICC de la
+        /// condition d'impression (IccCmyk), la formule en dernier recours.</summary>
         private ImageEntry RegisterImage(ProjectImage stored, double targetWidthPx)
         {
             ImageEntry entry;
             if (_imageMap.TryGetValue(stored, out entry)) return entry;
-            // Cap the embedded resolution at ~3× the placed size (≈ 290 dpi) :
-            // le codec de la plate-forme décode, réduit et aplatit sur blanc.
+            double widest;
+            if (_widestUse.TryGetValue(stored, out widest) && widest > targetWidthPx) targetWidthPx = widest;
+
+            var jpeg = ImageHeader.ReadJpeg(stored.Bytes);
+            if (jpeg != null && jpeg.PdfReady && !(_options.Cmyk && jpeg.Components == 3))
+            {
+                entry = new ImageEntry
+                {
+                    W = jpeg.Width,
+                    H = jpeg.Height,
+                    Dct = true,
+                    Data = stored.Bytes,
+                    Space = jpeg.Components == 1 ? "/DeviceGray" : jpeg.Components == 3 ? "/DeviceRGB" : "/DeviceCMYK",
+                    // Un JPEG CMJN marqué « Adobe » range ses encres à l'envers.
+                    Decode = jpeg.Components == 4 && jpeg.Adobe ? " /Decode [1 0 1 0 1 0 1 0]" : ""
+                };
+                return Keep(stored, entry);
+            }
+
+            int pixelWidth, pixelHeight;
+            double maxWidthPx = 0;
+            if (Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight)
+                && ImageQuality.EffectivePpi(pixelWidth, targetWidthPx) > ImageQuality.ResampleAbovePpi)
+                maxWidthPx = targetWidthPx * ImageQuality.PrintPpi / ImageQuality.ScreenDpi;
             int width, height;
-            var rgb = Platform.Images.ToRgb24(stored.Bytes, targetWidthPx * 3.0, out width, out height);
-            if (rgb == null) return null;
-            entry = AddImage(rgb, width, height);
-            if (entry != null) _imageMap[stored] = entry;
+            byte[] alpha;
+            var rgb = Platform.Images.ToRgb24Alpha(stored.Bytes, maxWidthPx, out width, out height, out alpha);
+            if (rgb == null || width <= 0 || height <= 0 || rgb.Length < width * height * 3) return null;
+            if (alpha != null && (_x || alpha.Length < width * height))
+            {
+                OverWhite(rgb, alpha);
+                alpha = null;
+            }
+            entry = Encode(rgb, width, height, true);
+            if (alpha != null) entry.Mask = Zlib(alpha);
+            return Keep(stored, entry);
+        }
+
+        private ImageEntry Keep(ProjectImage stored, ImageEntry entry)
+        {
+            entry.Res = "Im" + (_images.Count + 1);
+            _images.Add(entry);
+            _imageMap[stored] = entry;
             return entry;
         }
 
-        /// <summary>RGB24 over white (paper), Flate-compressed at write time.</summary>
+        /// <summary>Aplatit des pixels RVB sur le blanc du papier, d'après leur alpha.</summary>
+        private static void OverWhite(byte[] rgb, byte[] alpha)
+        {
+            var count = Math.Min(alpha.Length, rgb.Length / 3);
+            for (var i = 0; i < count; i++)
+            {
+                var a = alpha[i];
+                if (a == 255) continue;
+                var o = i * 3;
+                rgb[o] = (byte)((rgb[o] * a + 255 * (255 - a) + 127) / 255);
+                rgb[o + 1] = (byte)((rgb[o + 1] * a + 255 * (255 - a) + 127) / 255);
+                rgb[o + 2] = (byte)((rgb[o + 2] * a + 255 * (255 - a) + 127) / 255);
+            }
+        }
+
+        /// <summary>Des pixels RVB24 vers le flux d'une image : gris si tous
+        /// les pixels le sont, CMJN si le fichier l'est, RVB sinon — compressés
+        /// aussitôt. separated : une image de l'auteur, séparée par le profil
+        /// ICC ; faux : un rendu de Marabook (page-image, texte rastérisé), dont
+        /// le noir doit rester sur le noir seul — la formule.</summary>
+        private ImageEntry Encode(byte[] rgb, int width, int height, bool separated)
+        {
+            var count = width * height;
+            var entry = new ImageEntry { W = width, H = height };
+            var gray = separated;
+            for (var i = 0; gray && i < count; i++)
+                if (rgb[i * 3] != rgb[i * 3 + 1] || rgb[i * 3] != rgb[i * 3 + 2]) gray = false;
+            if (gray)
+            {
+                var levels = new byte[count];
+                for (var i = 0; i < count; i++) levels[i] = rgb[i * 3];
+                entry.Space = "/DeviceGray";
+                entry.Data = Zlib(levels);
+                return entry;
+            }
+            if (!_options.Cmyk)
+            {
+                entry.Space = "/DeviceRGB";
+                entry.Data = Zlib(rgb, count * 3);
+                return entry;
+            }
+            entry.Space = "/DeviceCMYK";
+            var separation = separated ? Separation() : null;
+            byte[] pixels;
+            if (separation != null) pixels = separation.Convert(rgb);
+            else
+            {
+                pixels = new byte[count * 4];
+                var o = 0;
+                for (var i = 0; i < count * 3; i += 3)
+                {
+                    double c, m, y, k;
+                    RgbToCmyk(rgb[i] / 255.0, rgb[i + 1] / 255.0, rgb[i + 2] / 255.0, out c, out m, out y, out k);
+                    pixels[o++] = (byte)Math.Round(c * 255);
+                    pixels[o++] = (byte)Math.Round(m * 255);
+                    pixels[o++] = (byte)Math.Round(y * 255);
+                    pixels[o++] = (byte)Math.Round(k * 255);
+                }
+            }
+            entry.Data = Zlib(pixels);
+            return entry;
+        }
+
+        /// <summary>Le séparateur ICC du fichier : le profil des options, à
+        /// défaut celui de la condition FOGRA39 que le fichier déclare.</summary>
+        private IccCmyk Separation()
+        {
+            if (_separationTried) return _separation;
+            _separationTried = true;
+            var profile = _options.IccProfile;
+            if (profile == null)
+            {
+                var found = IccProfiles.FindFogra39();
+                profile = found == null ? null : found.Bytes;
+            }
+            _separation = IccCmyk.For(profile);
+            return _separation;
+        }
+
+        /// <summary>Un rendu de Marabook (page-image, texte rastérisé, texture
+        /// d'un skin) : RVB24 sur blanc, compressé aussitôt.</summary>
         private ImageEntry AddImage(byte[] rgb, int width, int height)
         {
             if (rgb == null || width <= 0 || height <= 0 || rgb.Length < width * height * 3) return null;
-            var entry = new ImageEntry
-            {
-                Res = "Im" + (_images.Count + 1),
-                W = width,
-                H = height,
-                Rgb = rgb
-            };
+            var entry = Encode(rgb, width, height, false);
+            entry.Res = "Im" + (_images.Count + 1);
             _images.Add(entry);
             return entry;
         }
@@ -1403,19 +1946,32 @@ namespace Marabook.Print
             WriteRaw(output, "\nendstream\nendobj\n");
         }
 
+        /// <summary>Un flux DÉJÀ encodé (une image prête : JPEG tel quel, ou
+        /// pixels compressés à l'enregistrement).</summary>
+        private static void WriteEncoded(MemoryStream output, int id, string extraDict, string filter, byte[] data)
+        {
+            WriteRaw(output, id + " 0 obj\n<<" + extraDict + " /Filter " + filter + " /Length "
+                + data.Length + " >>\nstream\n");
+            output.Write(data, 0, data.Length);
+            WriteRaw(output, "\nendstream\nendobj\n");
+        }
+
+        private static byte[] Zlib(byte[] data) { return Zlib(data, data.Length); }
+
         /// <summary>zlib envelope around .NET's raw deflate (PDF FlateDecode
         /// wants the header and the Adler-32 trailer).</summary>
-        private static byte[] Zlib(byte[] data)
+        private static byte[] Zlib(byte[] data, int length)
         {
             using (var buffer = new MemoryStream())
             {
                 buffer.WriteByte(0x78);
                 buffer.WriteByte(0x9C);
                 using (var deflate = new DeflateStream(buffer, CompressionMode.Compress, true))
-                    deflate.Write(data, 0, data.Length);
+                    deflate.Write(data, 0, length);
                 uint a = 1, b = 0;
-                foreach (var value in data)
+                for (var i = 0; i < length; i++)
                 {
+                    var value = data[i];
                     a = (a + value) % 65521;
                     b = (b + a) % 65521;
                 }

@@ -735,7 +735,7 @@ namespace Marabook.Exchange
 
             private string Chapter(BinderItem item, int number, string title, List<string> partTitles, bool narrative)
             {
-                var document = Links.Strip(item.Document ?? new TextDocument());
+                var document = Links.Strip(TextBlocks.Flatten(item.Document ?? new TextDocument())); // les blocs de texte rejoignent le texte (lot D)
                 var sb = new StringBuilder();
                 Head(sb, title);
                 // Le type suit la PLACE de l'écrit (02/12) : liminaire, corps du texte, page de fin ou annexe.
@@ -818,7 +818,8 @@ namespace Marabook.Exchange
                     if (run.ImageId != null)
                     {
                         var image = ImageFor(run.ImageId, null);
-                        if (image != null) { sb.Append("<img src=\"").Append(image.Name).Append("\" alt=\"\"/>"); any = true; }
+                        // Le texte alternatif saisi au panneau « Image » (lot B, 05/12) : lu par les liseuses.
+                        if (image != null) { sb.Append("<img src=\"").Append(image.Name).Append("\" alt=\"").Append(Esc(run.Image == null ? null : run.Image.Alt)).Append("\"/>"); any = true; }
                         continue;
                     }
                     if (run.FootnoteId != null)

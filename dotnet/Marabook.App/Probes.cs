@@ -196,6 +196,7 @@ namespace Marabook.App
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "polices") { await ProbeFonts(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "import-plot") { await ProbePlotImport(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot0412") { await ProbeBatch0412(shell); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "images") { await ProbeImages(shell); await ProbeImagesFrame(shell); await ProbeImagesPage(shell); await ProbeImagesRevue(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "retouches") { await ProbeRetouches(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "acces") { await ProbeAccessibility(shell); throw new OperationCanceledException(); }
                 // — La coquille sur le projet d'exemple.
@@ -1624,7 +1625,9 @@ namespace Marabook.App
                         // 1.0.5-b : une image du magasin insérée dans le corps —
                         // « ![nom](image:ID) » seule sur sa ligne, gardée par la
                         // sauvegarde, rendue en vraie image par le miroir.
-                        var imageId = shell.Project.AddImage(ProbePng(), ".png");
+                        var probePng = ProbePng();
+                        var imageWasThere = shell.Project.FindSameImage(probePng, ".png") != null; // le magasin dédoublonne (lot A des images, 05/12) : ne retirer que ce que la sonde y met
+                        var imageId = shell.Project.AddImage(probePng, ".png");
                         sheetView.BodyBox.Text = "Avant";
                         Ui.Select(sheetView.BodyBox, 5, 0);
                         sheetView.InsertStoredImage(imageId, "Le phare");
@@ -1647,7 +1650,7 @@ namespace Marabook.App
                                 }
                             }
                         Check(pictures == 1, "…et le rendu Markdown la montre en vraie image (" + pictures + ")");
-                        shell.Project.Images.Remove(imageId);
+                        if (!imageWasThere) shell.Project.Images.Remove(imageId);
                         sheetView.BodyBox.Text = kept;
                         await Settle();
                     }
@@ -2785,6 +2788,10 @@ namespace Marabook.App
                 await ProbeLauncher(shell); // fenêtre de lancement du 04/12 : l'image, l'anneau, « dev-launcher » (2.0.0)
                 await ProbeFonts(shell); // polices incorporées du 04/12 : la police du projet avant celle du poste (2.0.0)
                 await ProbePlotImport(shell); // import depuis un .plot du 04/12 (2.0.0)
+                await ProbeImagesPage(shell); // images, correctifs du B, B2 bis, B3 bis et lot C du 05/12 : tracé, rotation, légendes, placement dans la page (2.0.0)
+                await ProbeImagesRevue(shell); // images, lot D du 05/12 : colonnes du compositeur, image sur N colonnes (2.0.0)
+                await ProbeImagesFrame(shell); // images, lot B du 05/12 : simple ou en cadre, onglet « Image » du rail, chargement différé (2.0.0)
+                await ProbeImages(shell); // images, lot A du 05/12 : originaux gardés, 300 ppp, TIFF, collage, PDF (2.0.0)
                 await ProbeBatch0412(shell); // mini-features du 04/12 : Trimmer, recherche, Journal, objectif, Tailles (2.0.0)
                 await ProbeBatch0212(shell);  // lot du 02/12 : annotations contextuelles, raccourcis changés, recherche désignée, retour en haut, place retrouvée (2.0.0)
                 await ProbeProofing(shell);   // la relecture : clic droit trié, synonymes par nature, « ignorer » annulables, Ctrl+Z qui dit ce qu'il rend (2.0.0, 30/11)

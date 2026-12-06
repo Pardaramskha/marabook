@@ -18,7 +18,20 @@ namespace Marabook.Exchange
     public sealed class ImportedImages
     {
         /// <summary>Les extensions que le compositeur sait afficher (MediaView.TryImage).</summary>
-        public static readonly string[] Supported = { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff" };
+        public static readonly string[] Supported = { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp" };
+
+        /// <summary>Le filtre d'un sélecteur de fichiers : « *.png », « *.jpg »… (lot A des images, 05/12).</summary>
+        public static string[] Patterns()
+        {
+            var patterns = new string[Supported.Length];
+            for (var i = 0; i < Supported.Length; i++) patterns[i] = "*" + Supported[i];
+            return patterns;
+        }
+
+        /// <summary>Le poids au-delà duquel une image n'entre pas dans un
+        /// projet : 150 Mo. (20 Mo avant le lot A : c'était moins qu'un scan
+        /// de pleine page à 300 ppp en PNG ou en TIFF.)</summary>
+        public const long MaxBytes = 150L * 1024 * 1024;
 
         private readonly Project _project;
         private readonly ZipArchive _zip;
@@ -100,9 +113,17 @@ namespace Marabook.Exchange
                 _byEntry[entryName] = null;
                 return null;
             }
-            // Optimisée à l'import (1.0.6) : réduite et réencodée si le codec le peut.
+            // FIDÈLE (lot A des images, 05/12) : l'image d'un document importé
+            // devient celle d'un écrit — gardée telle quelle, à sa pleine définition.
             string stored;
-            bytes = Platform.Images.Optimize(bytes, extension, out stored);
+            bytes = Platform.Images.Faithful(bytes, extension, out stored);
+            if (bytes == null || bytes.Length == 0)
+            {
+                ReportSkipped(entryName);
+                Skipped++;
+                _byEntry[entryName] = null;
+                return null;
+            }
             id = _project.AddImage(bytes, stored);
             _byEntry[entryName] = id;
             Stored++;

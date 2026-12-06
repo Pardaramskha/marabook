@@ -28,6 +28,7 @@ namespace Marabook.App
         public MainWindow(Launch launch) : this()
         {
             _launch = launch ?? new Launch();
+            ImageCache.Synchronous = _launch.Probe || _launch.CapturePath != null; // sondes et captures photographient la page : rien n'y est différé (05/12)
             if (_mapView != null) _mapView.AnimateSky = !_launch.Probe; // en sonde, le ciel du globe ne bouge pas tout seul (lot 13)
             if (_launch.AnimateGlobe) StartGlobeDemo();
             Sounds.Muted = _launch.Isolated; // la sonde et les captures en silence (31/10 : l'essai sonore est terminé)

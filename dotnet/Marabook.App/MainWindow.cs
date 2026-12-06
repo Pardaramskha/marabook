@@ -856,7 +856,8 @@ namespace Marabook.App
 
             _editor = new EditorView { IsVisible = false };
             _editor.Edited += OnEditorEdited;
-            _editor.ImageSelectionChanged += UpdateInspectorForImage; // le Général montre l'image (0.50.0)
+            _editor.ImageSelectionChanged += UpdateInspectorForImage; // l'onglet « Image » du rail (05/12 ; avant, le Général)
+            _editor.ImageActivated += OpenImagePanel;                 // double-clic sur l'image, « Réglages de l'image… »
             _editor.ImageChanged += RefreshInspectorImageSize;        // …et suit sa taille en direct
             _editor.ImageSaveRequested += delegate                    // menu contextuel de l'image
             {
@@ -1326,6 +1327,7 @@ namespace Marabook.App
             BuildCalculatorPanel(grid); // le Calculateur de dates (14/11) : à la demande, épinglable
             BuildMapPanels(grid);       // les deux onglets d'une carte ouverte (lot 12)
             BuildStyleReportPanel(grid); // le Bilan de style au rail (09/10)
+            BuildImagePanelHost(grid);   // l'image sélectionnée dans l'écrit (05/12)
             _pinTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
             _pinTimer.Tick += delegate { _pinTimer.Stop(); RefreshSidePin(); };
             _binder.IsSidePinned = delegate(BinderItem item) { return item != null && item == _sidePin; };
@@ -3726,6 +3728,7 @@ namespace Marabook.App
                 // header/footer decor (menu Gabarit ou gabarit de pages).
                 if (ExtraPages.IsDynamic(item)) RegenerateDynamic(item); // table des matières, index, notes, glossaire à jour
                 _editor.FolioOffset = ComputeFolioOffset(item);
+                _editor.FigureOffset = ComputeFigureOffset(item);
                 _editor.Decor = PageDecor.For(item, _project);
                 _editor.ApplyPageSetup(item.Page ?? _project.Page);
                 _editor.LoadItem(item);
@@ -5038,6 +5041,64 @@ namespace Marabook.App
         internal int ChapterOddEndForProbe(BinderItem text) { return ChapterOddEnd(text); }
         internal bool UndoForProbe() { if (!_history.CanUndo) return false; _history.Undo(); return true; }
 
+        /// <summary>LES ILLUSTRATIONS D'UN LIVRE (B3 bis, 05/12) : chaque image
+        /// à légende ou numérotée de ses écrits, dans l'ordre du texte, avec
+        /// le folio de la page où la composition la pose. Les figures se
+        /// numérotent à la suite d'un écrit à l'autre (ImageFigures).</summary>
+        private List<ExtraPages.FigureEntry> CollectFigures(BinderItem book)
+        {
+            var entries = new List<ExtraPages.FigureEntry>();
+            var texts = new List<BinderItem>();
+            BookFlow.Texts(book, texts);
+            var figure = 0;
+            foreach (var text in texts)
+            {
+                if (text.Document == null || ExtraPages.IsDynamic(text)) continue;
+                var any = false;
+                foreach (var paragraph in text.Document.Paragraphs)
+                    foreach (var run in paragraph.Runs)
+                        if (run.ImageId != null && run.Image != null && run.Image.HasCaption) any = true;
+                if (!any) continue;
+                try
+                {
+                    var engine = new Print.CompositionEngine(Links.Strip(text.Document), _project.Styles.EffectiveFor(text),
+                        BookInfo.CountingPageFor(text, _project), _project, true, new AvaloniaFontEngine());
+                    engine.FigureOffset = figure;
+                    engine.ComposeAll();
+                    var folioOffset = text.OffPagination ? -1 : ComputeFolioOffset(text);
+                    var seen = new HashSet<TextRun>();
+                    for (var k = 0; k < engine.Current.Pages.Count; k++)
+                        foreach (var image in engine.Current.Pages[k].Images)
+                        {
+                            var layout = image.Run.Image;
+                            if (layout == null || !layout.HasCaption || !seen.Add(image.Run)) continue;
+                            var label = layout.CaptionText(image.Figure);
+                            if (label.Length == 0) continue; // un crédit seul n'entre pas dans la table
+                            entries.Add(new ExtraPages.FigureEntry
+                            {
+                                Label = label,
+                                Credit = layout.Credit,
+                                Folio = folioOffset < 0 ? 0 : folioOffset + k + 1
+                            });
+                        }
+                }
+                catch { }
+                figure += ImageFigures.Count(text.Document);
+            }
+            return entries;
+        }
+
+        internal List<ExtraPages.FigureEntry> CollectFiguresForProbe(BinderItem book) { return CollectFigures(book); }
+
+        /// <summary>Les figures numérotées des écrits qui précèdent celui-ci dans son livre.</summary>
+        private int ComputeFigureOffset(BinderItem item)
+        {
+            if (item == null) return 0;
+            var book = item.EnclosingBook();
+            if (book == null || book.Book == null || book == item) return 0;
+            return ImageFigures.Offset(book, item);
+        }
+
         private int PageCountOf(BinderItem text)
         {
             int pages;
@@ -5342,6 +5403,10 @@ namespace Marabook.App
                     if (entry.Folios.Count > 0) entries.Add(entry);
                 }
                 ExtraPages.FillIndex(page.Document, entries, lines);
+            }
+            else if (page.ExtraKind == ExtraPages.KindFigures)
+            {
+                ExtraPages.FillFigures(page.Document, CollectFigures(book), lines);
             }
             else if (page.ExtraKind == ExtraPages.KindEndnotes)
             {
@@ -6149,8 +6214,8 @@ namespace Marabook.App
         /// la colonne (il ne déborde pas pendant la course).</summary>
         private void ShowRightHost(RightPanel shown)
         {
-            var hosts = new[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost };
-            var panels = new[] { RightPanel.Inspector, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned, RightPanel.Lexicon, RightPanel.Notebook, RightPanel.Calculator, RightPanel.StyleReport, RightPanel.MapSky, RightPanel.MapShapes, RightPanel.MapNavigation };
+            var hosts = new[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost, _imageHost };
+            var panels = new[] { RightPanel.Inspector, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned, RightPanel.Lexicon, RightPanel.Notebook, RightPanel.Calculator, RightPanel.StyleReport, RightPanel.MapSky, RightPanel.MapShapes, RightPanel.MapNavigation, RightPanel.Image };
             for (var i = 0; i < hosts.Length; i++)
             {
                 if (hosts[i] == null) continue;
@@ -6216,7 +6281,7 @@ namespace Marabook.App
         /// de la course) ou libre (NaN).</summary>
         private void FreezeRightHosts(double width)
         {
-            var hosts = new Control[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost };
+            var hosts = new Control[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost, _imageHost };
             foreach (var host in hosts)
             {
                 if (host == null) continue;
@@ -6228,6 +6293,9 @@ namespace Marabook.App
         /// <summary>Le panneau à montrer : l'actif s'il est disponible, sinon rien.</summary>
         private RightPanel ShownRightPanel()
         {
+            // L'onglet « Image » ne survit pas à son image (05/12) : écrit quitté, image effacée — l'onglet d'avant revient.
+            if (AppSettings.RightPanel == RightPanel.Image && !HasImagePanel)
+                AppSettings.RightPanel = _panelBeforeImage == RightPanel.Image ? RightPanel.Inspector : _panelBeforeImage;
             return IsPanelAvailable(AppSettings.RightPanel) ? AppSettings.RightPanel : RightPanel.None;
         }
 
@@ -6248,7 +6316,7 @@ namespace Marabook.App
 
         private bool IsPanelAvailable(RightPanel panel)
         {
-            return RightPanels.Available(panel, _calmMode, _project != null, PanelKind(), PanelHomeRoot(), _sidePin != null, HasLexiconPanel, HasStyleReport, HasCalculatorPanel);
+            return RightPanels.Available(panel, _calmMode, _project != null, PanelKind(), PanelHomeRoot(), _sidePin != null, HasLexiconPanel, HasStyleReport, HasCalculatorPanel, HasImagePanel);
         }
 
         /// <summary>La nature qui décide du panneau de droite (30/09) : la
@@ -6508,6 +6576,8 @@ namespace Marabook.App
                     icon = "carte-reperes"; name = "Zones et repères de la carte"; break;
                 case RightPanel.MapNavigation:
                     icon = "carte-navigation"; name = "Repères de navigation de la carte"; break;
+                case RightPanel.Image: // l'icône d'« Insérer une image » (05/12, Rémi)
+                    icon = "image-square-bold"; name = "Image — les réglages de l'image sélectionnée dans l'écrit"; break;
                 default:
                     icon = "book-open-text-bold"; name = "Publication du livre"; break;
             }

@@ -207,6 +207,68 @@ namespace Marabook.App
             return result.Bytes;
         }
 
+        /// <summary>L'image d'un écrit : telle quelle (lot A des images, 05/12).
+        /// Null = un TIFF que Marabook ne lit pas.</summary>
+        public byte[] Faithful(byte[] bytes, string extension, out string newExtension)
+        {
+            var result = ImageImport.Keep(bytes, extension);
+            newExtension = result == null ? extension : result.Extension;
+            return result == null ? null : result.Bytes;
+        }
+
+        /// <summary>Les pixels RVB24 et l'alpha à part (la transparence vraie
+        /// du PDF), ramenés en sRVB quand l'image porte un autre profil
+        /// (Adobe RVB, Display P3) ; réduite à maxWidthPx si elle est plus large.</summary>
+        public byte[] ToRgb24Alpha(byte[] bytes, double maxWidthPx, out int width, out int height, out byte[] alpha)
+        {
+            width = 0;
+            height = 0;
+            alpha = null;
+            if (bytes == null) return null;
+            try
+            {
+                using (var decoded = ImageImport.DecodeAny(bytes))
+                {
+                    if (decoded == null || decoded.Width <= 0 || decoded.Height <= 0) return null;
+                    var source = decoded;
+                    var target = maxWidthPx > 0 ? (int)Math.Round(maxWidthPx) : 0;
+                    if (target > 0 && decoded.Width > target) source = ImageImport.ResizeToWidth(decoded, target);
+                    try
+                    {
+                        width = source.Width;
+                        height = source.Height;
+                        var info = new SkiaSharp.SKImageInfo(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul, SkiaSharp.SKColorSpace.CreateSrgb());
+                        var rgba = new byte[width * height * 4];
+                        var pin = GCHandle.Alloc(rgba, GCHandleType.Pinned);
+                        try
+                        {
+                            using (var pixmap = source.PeekPixels())
+                                if (pixmap == null || !pixmap.ReadPixels(info, pin.AddrOfPinnedObject(), width * 4)) return null;
+                        }
+                        finally { pin.Free(); }
+                        var count = width * height;
+                        var rgb = new byte[count * 3];
+                        var opaque = true;
+                        for (int i = 0, o = 0; i < count; i++)
+                        {
+                            rgb[o++] = rgba[i * 4];
+                            rgb[o++] = rgba[i * 4 + 1];
+                            rgb[o++] = rgba[i * 4 + 2];
+                            if (rgba[i * 4 + 3] != 255) opaque = false;
+                        }
+                        if (!opaque)
+                        {
+                            alpha = new byte[count];
+                            for (var i = 0; i < count; i++) alpha[i] = rgba[i * 4 + 3];
+                        }
+                        return rgb;
+                    }
+                    finally { if (!ReferenceEquals(source, decoded)) source.Dispose(); }
+                }
+            }
+            catch { width = 0; height = 0; alpha = null; return null; }
+        }
+
         public byte[] ToPng(byte[] bytes)
         {
             if (bytes == null) return null;

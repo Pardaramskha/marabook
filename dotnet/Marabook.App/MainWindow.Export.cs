@@ -205,6 +205,7 @@ namespace Marabook.App
             };
             // Un écrit d'un livre garde les folios du livre.
             if (_current.Kind == ItemKind.Text) request.FolioOffset = ComputeFolioOffset(_current);
+            if (_current.Kind == ItemKind.Text) request.FigureOffset = ComputeFigureOffset(_current);
             await RunExport(request);
         }
 
@@ -372,6 +373,7 @@ namespace Marabook.App
                     single.ItemIds.Add(file.Item.Id);
                     // Un écrit d'un livre garde le folio qu'il a dans son livre.
                     if (format == ExportFormats.Pdf && file.Item.Kind == ItemKind.Text && request.Preset.Pages != ExportPages.A4) single.FolioOffset = ComputeFolioOffset(file.Item);
+                    if (file.Item.Kind == ItemKind.Text) single.FigureOffset = ComputeFigureOffset(file.Item);
                     foreach (var note in WriteExport(single, file.Plan, path))
                         if (!notes.Contains(note)) notes.Add(note);
                     written++;
@@ -577,6 +579,7 @@ namespace Marabook.App
             var fonts = new AvaloniaFontEngine();
             var parts = new List<Print.PdfPart>();
             var folio = request.FolioOffset;
+            var figures = request.FigureOffset; // les figures se numérotent à la suite, d'un segment à l'autre (B3 bis)
             var failed = new List<string>();
             foreach (var segment in segments)
             {
@@ -590,8 +593,10 @@ namespace Marabook.App
                 {
                     var engine = new Print.CompositionEngine(segment.Document, segment.Styles, segment.Setup, _project, true, fonts);
                     engine.FolioOffset = folio;
+                    engine.FigureOffset = figures;
                     engine.ComposeAll();
                     folio += engine.Current.Pages.Count;
+                    figures += ImageFigures.Count(segment.Document);
                     part = new Print.PdfPart { Composition = engine.Current };
                     foreach (var link in segment.Links)
                         part.Links.Add(new Print.PdfLink { Paragraph = link.Paragraph, Start = link.Start, Length = link.Length, Target = link.Target });

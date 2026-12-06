@@ -25,7 +25,7 @@ namespace Marabook.Exchange
             Project project = null)
         {
             if (Exporter == null) throw new NotSupportedException("Aucun convertisseur RTF n'est branché (Exchange.Rtf.Exporter).");
-            Exporter(document, styles, path, project);
+            Exporter(TextBlocks.Flatten(document), styles, path, project); // les blocs de texte rejoignent le texte (lot D)
         }
 
         /// <summary>project (0.50.0) : les images du RTF (\pict) entrent dans

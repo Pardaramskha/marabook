@@ -268,6 +268,8 @@ namespace Marabook.App
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
+            ImageCache.Ready -= OnImagesReady;
+            ImageCache.Ready += OnImagesReady; // chargement différé des images (05/12)
             _caretWindow = TopLevel.GetTopLevel(this) as Window;
             if (_caretWindow == null) return;
             _caretWindow.Activated += OnCaretWindowActivity;
@@ -276,6 +278,7 @@ namespace Marabook.App
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
+            ImageCache.Ready -= OnImagesReady;
             if (_caretWindow != null)
             {
                 _caretWindow.Activated -= OnCaretWindowActivity;
@@ -296,6 +299,9 @@ namespace Marabook.App
         /// folio affiché, parité des marges miroir. Pris en compte à l'Attach
         /// et au RefreshComposition.</summary>
         public int FolioOffset;
+
+        /// <summary>Les figures numérotées des écrits qui précèdent dans le livre (B3 bis, 05/12).</summary>
+        public int FigureOffset;
 
         /// <summary>Décor en-tête/pied du document (menu Gabarit, gabarit de
         /// pages appliqué). Pris en compte à l'Attach et au Refresh.</summary>
@@ -484,6 +490,10 @@ namespace Marabook.App
         internal void PlaceCaretForProbe(int paragraph, int offset) { _caretParagraph = paragraph; _caretOffset = offset; ClearSelection(); ClampCaret(); UpdateCaretVisual(); }
         internal void SetSelectionForProbe(int anchorParagraph, int anchorOffset, int paragraph, int offset) { _anchorParagraph = anchorParagraph; _anchorOffset = anchorOffset; _caretParagraph = paragraph; _caretOffset = offset; UpdateCaretVisual(); }
         internal void ClearSelectionForProbe() { ClearSelection(); UpdateCaretVisual(); }
+        // Lot D (05/12) : le pointage et les flèches d'une colonne à l'autre.
+        internal bool HitTestForProbe(Point point, out int paragraph, out int offset) { return HitTestAt(point, out paragraph, out offset); }
+        internal void MoveVerticalForProbe(int direction) { MoveVertical(direction); UpdateCaretVisual(); }
+        internal int CaretOffsetForProbe { get { return _caretOffset; } }
         public bool CanRedo { get { return _redo.Count > 0; } }
 
         // ============================================================ lifecycle
@@ -508,6 +518,7 @@ namespace Marabook.App
             _engine = new CompositionEngine(item.Document, styles, setup, project, true,
                 new AvaloniaFontEngine());
             _engine.FolioOffset = FolioOffset;
+            _engine.FigureOffset = FigureOffset;
             _engine.DefaultDecor = Decor;
             var perf = Perf.Begin();
             _engine.ComposeAll();
@@ -603,6 +614,7 @@ namespace Marabook.App
         {
             if (_engine == null) return;
             _engine.FolioOffset = FolioOffset;
+            _engine.FigureOffset = FigureOffset;
             _engine.DefaultDecor = Decor;
             _engine.ComposeAll();
             RebuildPages();
@@ -2016,27 +2028,48 @@ namespace Marabook.App
             // La ligne sous le point : la première à sa hauteur — et, quand
             // plusieurs lignes partagent une ordonnée (de part et d'autre
             // d'une image, 0.50.0), celle dont la colonne contient l'abscisse.
-            var chosen = page.Lines[page.Lines.Count - 1];
+            // Texte en COLONNES (lot D, 05/12) : seules comptent les lignes de
+            // la colonne sous le point (chaque colonne repart du haut de la page).
+            var lines = ColumnLinesAt(composition, pageIndex, point.X);
+            var chosen = lines[lines.Count - 1];
             var found = false;
-            for (var i = 0; i < page.Lines.Count; i++)
+            for (var i = 0; i < lines.Count; i++)
             {
-                var placed = page.Lines[i];
+                var placed = lines[i];
                 var line = placed.Line;
                 if (yInPage < placed.Y) { chosen = placed; found = true; break; }
                 chosen = placed;
                 if (yInPage <= placed.Y + line.Height)
                 {
                     found = true;
-                    for (var j = i; j < page.Lines.Count && Math.Abs(page.Lines[j].Y - placed.Y) < 0.5; j++)
-                        if (ContainsX(page.Lines[j].Line, point.X, composition.LeftPxFor(pageIndex)))
-                        { chosen = page.Lines[j]; break; }
+                    for (var j = i; j < lines.Count && Math.Abs(lines[j].Y - placed.Y) < 0.5; j++)
+                        if (ContainsX(lines[j].Line, point.X, composition.LeftPxFor(pageIndex)))
+                        { chosen = lines[j]; break; }
                     break;
                 }
             }
-            if (!found) chosen = page.Lines[page.Lines.Count - 1];
+            if (!found) chosen = lines[lines.Count - 1];
             paragraph = chosen.ParagraphIndex;
             offset = OffsetFromX(chosen.Line, point.X, composition.LeftPxFor(pageIndex));
             return true;
+        }
+
+        /// <summary>Les lignes de la page où chercher un point (lot D, 05/12) :
+        /// toutes à une colonne ; dans un texte en colonnes, celles de la
+        /// colonne sous l'abscisse — ou de la plus proche qui en porte.</summary>
+        private static List<PlacedLine> ColumnLinesAt(Composition composition, int pageIndex, double x)
+        {
+            var page = composition.Pages[pageIndex];
+            var setup = composition.Setup;
+            if (setup.ColumnCount <= 1) return page.Lines;
+            var wanted = setup.ColumnAt(x - composition.LeftPxFor(pageIndex));
+            var best = -1;
+            foreach (var placed in page.Lines)
+                if (best < 0 || Math.Abs(placed.Column - wanted) < Math.Abs(best - wanted)) best = placed.Column;
+            var lines = new List<PlacedLine>();
+            foreach (var placed in page.Lines)
+                if (placed.Column == best) lines.Add(placed);
+            return lines.Count > 0 ? lines : page.Lines;
         }
 
         /// <summary>L'abscisse tombe-t-elle dans l'empreinte horizontale de
@@ -2754,7 +2787,9 @@ namespace Marabook.App
             var composition = _engine.Current;
             // Column memory is COLUMN-relative: with mirrored margins the
             // absolute x of the same column differs between recto and verso.
-            if (_caretDesiredX < 0)
+            // Texte en colonnes (lot D) : relative à la colonne de la ligne.
+            var freshX = _caretDesiredX < 0;
+            if (freshX)
                 _caretDesiredX = CaretX(line, _caretOffset, composition.LeftPxFor(pageIndex))
                     - composition.LeftPxFor(pageIndex);
 
@@ -2772,6 +2807,7 @@ namespace Marabook.App
                     && ReferenceEquals(candidate, line)) { current = i; break; }
             }
             if (current < 0) return;
+            if (freshX) _caretDesiredX -= composition.Setup.ColumnXPx(flat[current].Column);
             // Des lignes de part et d'autre d'une image partagent une
             // ordonnée (0.50.0) : haut/bas sautent à l'ordonnée suivante.
             var next = current;
@@ -2783,7 +2819,7 @@ namespace Marabook.App
             var targetLine = targetPlaced.Line;
             _caretParagraph = targetPlaced.ParagraphIndex;
             var targetLeft = composition.LeftPxFor(pageOf[next]);
-            _caretOffset = OffsetFromX(targetLine, targetLeft + _caretDesiredX, targetLeft);
+            _caretOffset = OffsetFromX(targetLine, targetLeft + composition.Setup.ColumnXPx(targetPlaced.Column) + _caretDesiredX, targetLeft);
         }
 
         private void MoveHomeEnd(bool home, bool extend, bool document)
@@ -3116,7 +3152,16 @@ namespace Marabook.App
         {
             // Les paragraphes d'un point d'annulation sont partagés entre points (21/11) : ils sont
             // RECOPIÉS dans le document vivant. Les annotations reviennent avec le reste.
+            // L'image sélectionnée le RESTE (lot B, 05/12) : ses runs sont remplacés, on la retrouve à sa
+            // place — défaire un réglage du panneau « Image » ne fait plus lâcher l'image qu'on règle.
+            int imageParagraph = -1, imageOffset = 0;
+            var hadImage = _selectedImage != null && LocateRun(_selectedImage, out imageParagraph, out imageOffset);
             PivotEdit.RestoreFrom(_item.Document, snapshot.Document);
+            if (_selectedImage != null)
+            {
+                _selectedImage = hadImage ? ImageRunAt(imageParagraph, imageOffset) : null;
+                _imageDrag = null;
+            }
             // La feuille de styles d'avant (28/09) : la fenêtre la repose sur
             // le projet et recharge l'éditeur (Attach garde la pile) ; le
             // caret et la composition sont refaits juste après.
@@ -3142,6 +3187,7 @@ namespace Marabook.App
                 Offset = new Vector(Offset.X, snapshot.ScrollY);
             }
             else UpdateCaretVisual();
+            if (hadImage) RaiseImageSelection(); // le panneau de l'image suit (ou se ferme si elle a disparu)
             var handler = Edited;
             if (handler != null) handler();
         }
@@ -3434,7 +3480,9 @@ namespace Marabook.App
 
         /// <summary>Coller (Ctrl+V) : ce que porte le presse-papiers — le
         /// fragment mis en forme de Marabook quand il y en a un, sinon le
-        /// texte plat (venu d'ailleurs, ou copié sans mise en forme).</summary>
+        /// texte plat (venu d'ailleurs, ou copié sans mise en forme), sinon
+        /// une IMAGE (lot A des images, 05/12) : copiée dans une autre
+        /// application, capturée à l'écran, ou un fichier image copié.</summary>
         private async void Paste() { await PasteAsync(); }
 
         private static string _lastCopiedText, _lastCopiedJson; // la dernière copie mise en forme (secours mac, 01/10)
@@ -3457,7 +3505,13 @@ namespace Marabook.App
                 if (package != null && package.Document.Paragraphs.Count > 0) { PasteFragment(package); return; }
             }
             var text = await ClipboardText();
-            if (string.IsNullOrEmpty(text)) return;
+            if (string.IsNullOrEmpty(text))
+            {
+                // Pas de texte : une image, peut-être (le texte d'abord — un tableur
+                // copie ses cellules en texte ET en image, et c'est le texte qu'on veut).
+                if (_project != null) PasteImages(await ClipboardImages.Read(TopLevel.GetTopLevel(this)));
+                return;
+            }
             PushUndo(false);
             DeleteSelectionIfAny();
             var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
