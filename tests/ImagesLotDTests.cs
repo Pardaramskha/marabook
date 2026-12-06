@@ -31,6 +31,80 @@ namespace Marabook.Tests
             Slots(t);
             Blocks(t);
             Persistence(t);
+            Fixes0612(t);
+        }
+
+        // ------------------------------------------------------------ correctifs du 06/12
+
+        private static void Fixes0612(Harness t)
+        {
+            var project = Project.CreateNew();
+            var setup = new PageSetup();
+            const string sentence = "Une phrase assez longue pour tenir sur plusieurs lignes quand le bloc est étroit, et sur une seule quand il est large.";
+
+            // Le bloc de texte se tire en hauteur : il n'attend plus son texte.
+            var pull = Block(ImageLayout.BlockPull, sentence);
+            pull.Image.Width = 220;
+            var document = Document(10, pull, 1);
+            var auto = BlockOn(Compose(project, document, setup), pull);
+            var autoHeight = auto.Rect.Height;
+            var autoLines = auto.CaptionLines.Count;
+            pull.Image.BlockHeight = autoHeight + 80;
+            var engine = Compose(project, document, setup);
+            var tall = BlockOn(engine, pull);
+            t.Check(Near(tall.Rect.Height, autoHeight + 80) && tall.CaptionLines.Count == autoLines && !tall.BlockOverset && Whole(engine) && Overlaps(engine, 0, tall) == 0,
+                "un bloc de texte tiré plus haut que son texte garde cette hauteur (" + tall.Rect.Height.ToString("0.#") + " px contre " + autoHeight.ToString("0.#") + " d'office), le texte courant le contourne");
+            var above = tall.CaptionLines[0].Y - tall.Rect.Y;
+            var last = tall.CaptionLines[tall.CaptionLines.Count - 1];
+            var below = tall.Rect.Bottom - (last.Y + last.Line.Height);
+            t.Check(Math.Abs(above - below) < 1.5 && above > 30, "…un exergue s'y centre entre ses deux filets");
+            pull.Image.BlockKind = ImageLayout.BlockBox;
+            var box = BlockOn(Compose(project, document, setup), pull);
+            t.Check(Near(box.Rect.Height, autoHeight + 80) && box.CaptionLines[0].Y - box.Rect.Y < 12, "…un encadré garde son texte en tête");
+            pull.Image.BlockKind = null;
+            pull.Image.BlockHeight = 40;
+            engine = Compose(project, document, setup);
+            var low = BlockOn(engine, pull);
+            t.Check(Near(low.Rect.Height, 40) && low.BlockOverset && low.CaptionLines.Count < autoLines && Inside(low) && Whole(engine),
+                "tiré plus bas que son texte, il garde sa hauteur : les lignes qui n'y tiennent pas ne se posent pas, et il se signale en excès");
+            pull.Image.BlockHeight = 5;
+            t.Check(Near(BlockOn(Compose(project, document, setup), pull).Rect.Height, CompositionEngine.BlockMinHeightPx), "…jamais plus bas que " + CompositionEngine.BlockMinHeightPx + " px");
+            pull.Image.BlockHeight = 0;
+            var again = BlockOn(Compose(project, document, setup), pull);
+            t.Check(Near(again.Rect.Height, autoHeight) && !again.BlockOverset && again.CaptionLines.Count == autoLines, "remise à zéro, la hauteur suit de nouveau le texte");
+            t.Check(!new ImageLayout { BlockHeight = 50 }.SameAs(new ImageLayout()), "la hauteur fixée compte dans le placement");
+
+            // Le pas « auto » de la grille se lit, grille posée ou non.
+            var styles = StyleSheet.CreateDefault();
+            var body = styles.Find("body");
+            var step = (body.LineHeight > 1 ? body.LineHeight : body.FontSize * Math.Max(100, body.AutoLeadingPercent) / 100.0);
+            t.Check(Near(Compose(project, Uneven(20), new PageSetup()).AutoGridStepPx(), step)
+                && Near(Compose(project, Uneven(20), new PageSetup { BaselineGrid = true, BaselineStepPt = 18 }).AutoGridStepPx(), step),
+                "le pas « auto » de la grille se lit sans la grille, et sous un pas choisi (" + step.ToString("0.##") + " px)");
+
+            // Le fond perdu affiché et la hauteur du bloc s'enregistrent.
+            var dir = Path.Combine(Path.GetTempPath(), "marabook-c104b-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var saved = Project.CreateNew();
+                var text = saved.Category(Project.KeyWritings).Children[0];
+                text.Document = TextDocument.FromPlainText("Bloc :");
+                var fixedBlock = Block(ImageLayout.BlockBox, "Titre\nTexte");
+                fixedBlock.Image.BlockHeight = 123.5;
+                text.Document.Paragraphs[0].Runs.Add(fixedBlock);
+                text.Document.Paragraphs[0].Runs.Add(Block(ImageLayout.BlockPull, "Libre"));
+                text.Page = new PageSetup { ShowBleed = true };
+                var path = Path.Combine(dir, "correctifs.plot");
+                Marabook.Persistence.PlotFile.Save(saved, path);
+                var item = Marabook.Persistence.PlotFile.Load(path).Category(Project.KeyWritings).Children[0];
+                var blocks = new List<ImageLayout>();
+                foreach (var run in item.Document.Paragraphs[0].Runs) if (run.IsTextBlock) blocks.Add(run.Image);
+                t.Check(item.Page != null && item.Page.ShowBleed && blocks.Count == 2 && Near(blocks[0].BlockHeight, 123.5) && Near(blocks[1].BlockHeight, 0),
+                    "le .plot rend le fond perdu affiché et la hauteur fixée d'un bloc");
+                t.Check(!new PageSetup().ShowBleed, "le fond perdu ne se montre pas d'office");
+            }
+            finally { try { Directory.Delete(dir, true); } catch { } }
         }
 
         // ------------------------------------------------------------ aides
@@ -512,6 +586,37 @@ namespace Marabook.Tests
             return count;
         }
 
+        /// <summary>Les veuves et les orphelines : une colonne qui finit sur la
+        /// première ligne d'un paragraphe qui en a d'autres, ou qui commence
+        /// par la dernière d'un paragraphe entamé avant elle.</summary>
+        private static int Lonely(CompositionEngine engine)
+        {
+            var groups = new List<List<PlacedLine>>();
+            foreach (var page in engine.Current.Pages)
+            {
+                var byColumn = new SortedDictionary<int, List<PlacedLine>>();
+                foreach (var placed in page.Lines)
+                {
+                    if (placed.ParagraphIndex < 0) continue;
+                    List<PlacedLine> list;
+                    if (!byColumn.TryGetValue(placed.Column, out list)) byColumn[placed.Column] = list = new List<PlacedLine>();
+                    list.Add(placed);
+                }
+                foreach (var pair in byColumn) groups.Add(pair.Value);
+            }
+            var count = 0;
+            for (var g = 0; g + 1 < groups.Count; g++)
+            {
+                var last = groups[g][groups[g].Count - 1];
+                var first = groups[g + 1][0];
+                var lastCount = engine.Current.Paragraphs[last.ParagraphIndex].Lines.Count;
+                var firstCount = engine.Current.Paragraphs[first.ParagraphIndex].Lines.Count;
+                if (last.LineIndex == 0 && lastCount >= 2 && groups[g].Count > 1) count++;
+                if (first.LineIndex > 0 && first.LineIndex == firstCount - 1 && groups[g].Count > 1) count++;
+            }
+            return count;
+        }
+
         private static void BaselineGrid(Harness t)
         {
             var project = Project.CreateNew();
@@ -565,6 +670,35 @@ namespace Marabook.Tests
             var placedImage = First(withImage, out page0);
             t.Check(placedImage != null && OffGrid(withImage, step) == 0 && Overlaps(withImage, page0, placedImage) == 0 && Whole(withImage),
                 "le long d'une image habillée, les lignes restent sur la grille sans mordre sur elle");
+
+            // Veuves et orphelines (06/12) : la grille ne défait pas leur correction, à aucun pas.
+            var lonely = 0;
+            var marks = 0;
+            var strayMarks = 0;
+            foreach (var columns in new[] { 1, 2 })
+                foreach (var stepPt in new[] { 0.0, 11, 13, 16, 20 })
+                {
+                    var varied = new TextDocument();
+                    for (var i = 0; i < 90; i++)
+                    {
+                        var paragraph = new TextParagraph { StyleId = i % 11 == 0 ? "title2" : "body" };
+                        var text = i % 11 == 0 ? "Un intertitre" : "";
+                        for (var k = 0; i % 11 != 0 && k <= (i * 7) % 5; k++) text += Filler;
+                        paragraph.Runs.Add(new TextRun { Text = text });
+                        varied.Paragraphs.Add(paragraph);
+                    }
+                    var gridded = Compose(project, varied, new PageSetup { Columns = columns, BaselineGrid = true, BaselineStepPt = stepPt });
+                    lonely += Lonely(gridded);
+                    foreach (var page in gridded.Current.Pages)
+                        foreach (var mark in page.WidowMarks)
+                        {
+                            marks++;
+                            var steps = (mark.Y - gridded.Current.TopPx) / gridded.Current.GridStepPx;
+                            if (mark.Y < gridded.Current.TopPx - 0.5 || mark.Y > gridded.Current.PageHeightPx - gridded.Current.BottomPx) strayMarks++;
+                        }
+                }
+            t.Equal(0, lonely, "avec la grille, à une ou deux colonnes et à tous les pas : ni veuve ni orpheline (" + marks + " corrections marquées)");
+            t.Check(marks > 0 && strayMarks == 0, "…et chaque marqueur de correction reste dans la zone de texte");
 
             // La frappe garde la grille.
             var document = Uneven(30);

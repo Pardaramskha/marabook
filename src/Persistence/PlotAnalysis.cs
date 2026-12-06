@@ -136,6 +136,12 @@ namespace Marabook.Persistence
                         if (!imageOwner.TryGetValue(Stem(name.Substring("images/".Length)), out owner)) owner = Writings;
                         report.Find(owner).Add(owner == Sheets ? "Illustrations des fiches" : "Images", size);
                     }
+                    else if (name.StartsWith(PlotFile.OriginalsFolder, StringComparison.Ordinal))
+                    {
+                        string owner;
+                        if (!imageOwner.TryGetValue(Stem(name.Substring(PlotFile.OriginalsFolder.Length)), out owner)) owner = Writings;
+                        report.Find(owner).Add("Originaux d'imprimeur (TIFF CMJN)", size);
+                    }
                     else if (name.StartsWith("research/", StringComparison.Ordinal))
                     {
                         string section;

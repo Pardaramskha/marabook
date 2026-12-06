@@ -433,7 +433,7 @@ namespace Marabook.App
         /// l'enregistrement que si l'export la retient (UsedImageIds).</summary>
         private async Task PickCover()
         {
-            var path = await Ui.PickOpenFile(this, "La couverture de l'Encyclopédie", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp");
+            var path = await Ui.PickOpenFile(this, "La couverture de l'Encyclopédie", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.heic;*.heif;*.avif)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.heic;*.heif;*.avif");
             if (path == null || _project == null) return;
             try
             {
@@ -442,7 +442,7 @@ namespace Marabook.App
                 var bytes = System.IO.File.ReadAllBytes(path);
                 var edited = await ImageEditDialog.Show(this, bytes, System.IO.Path.GetExtension(path));
                 if (edited == null) return;
-                SetCover(_project.AddImage(edited.Bytes, edited.Extension));
+                SetCover(_project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension));
             }
             catch (Exception error)
             {

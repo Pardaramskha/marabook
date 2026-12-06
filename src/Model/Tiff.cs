@@ -16,6 +16,10 @@ namespace Marabook.Model
         public bool WasCmyk;
         /// <summary>Elle portait 16 bits par composante (ramenés à 8).</summary>
         public bool Was16Bit;
+        /// <summary>LES ENCRES D'ORIGINE d'un TIFF CMJN (A8, 06/12) : quatre
+        /// octets par pixel — cyan, magenta, jaune, noir, 255 = aplat —, tels
+        /// que le fichier les porte. Rempli par DecodeInks seulement.</summary>
+        public byte[] Cmyk;
     }
 
     /// <summary>LE DÉCODEUR TIFF (lot A des images, 05/12/2026). Le TIFF est le
@@ -58,7 +62,48 @@ namespace Marabook.Model
         public static TiffImage Decode(byte[] b)
         {
             if (!IsTiff(b)) return null;
-            try { return DecodeCore(b); }
+            try { return DecodeCore(b, false); }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>Un TIFF CMJN décodé AVEC ses encres d'origine (A8, 06/12) :
+        /// le PDF pour l'imprimeur les écrit telles quelles, au lieu de
+        /// séparer une seconde fois le RVB que l'écran montre. Null pour tout
+        /// autre TIFF, ou une variante non lue.</summary>
+        public static TiffImage DecodeInks(byte[] b)
+        {
+            if (!IsCmyk(b)) return null;
+            try { return DecodeCore(b, true); }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>Ce TIFF est-il en CMJN (encres séparées) ?</summary>
+        public static bool IsCmyk(byte[] b)
+        {
+            if (!IsTiff(b)) return false;
+            try
+            {
+                var reader = new Reader(b);
+                var tags = reader.ReadDirectory();
+                return tags != null && reader.First(tags, 262, 1) == 5 && reader.First(tags, 277, 1) >= 4;
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>Le profil ICC que le TIFF porte (balise 34675), ou null.</summary>
+        public static byte[] ReadIccProfile(byte[] b)
+        {
+            if (!IsTiff(b)) return null;
+            try
+            {
+                var reader = new Reader(b);
+                var tags = reader.ReadDirectory();
+                Entry entry;
+                if (tags == null || !tags.TryGetValue(34675, out entry) || entry.Count < 132 || entry.Count > 16 * 1024 * 1024) return null;
+                var profile = new byte[entry.Count];
+                Buffer.BlockCopy(b, entry.ValueOffset, profile, 0, profile.Length);
+                return profile;
+            }
             catch (Exception) { return null; }
         }
 
@@ -135,7 +180,7 @@ namespace Marabook.Model
             }
         }
 
-        private static TiffImage DecodeCore(byte[] b)
+        private static TiffImage DecodeCore(byte[] b, bool keepInks)
         {
             var reader = new Reader(b);
             var tags = reader.ReadDirectory();
@@ -184,6 +229,7 @@ namespace Marabook.Model
                 WasCmyk = photometric == 5,
                 Was16Bit = bits == 16
             };
+            if (keepInks && photometric == 5) image.Cmyk = new byte[width * height * 4];
 
             // Bandes ou tuiles : des blocs de (blockW × blockH) pixels, rangés de gauche à droite puis de haut en bas.
             var tiled = tags.ContainsKey(322);
@@ -230,7 +276,7 @@ namespace Marabook.Model
                         var targetX = originX + x;
                         if (targetX >= width) break;
                         Convert(data, (y * blockW + x) * pixelBytes, bytesPerSample, reader.Little, photometric, colors,
-                            hasAlpha, premultiplied, palette, image.Rgba, (targetY * width + targetX) * 4);
+                            hasAlpha, premultiplied, palette, image.Rgba, (targetY * width + targetX) * 4, image.Cmyk);
                     }
                 }
             }
@@ -245,7 +291,7 @@ namespace Marabook.Model
         }
 
         private static void Convert(byte[] data, int at, int bytesPerSample, bool little, int photometric, int colors,
-            bool hasAlpha, bool premultiplied, long[] palette, byte[] rgba, int o)
+            bool hasAlpha, bool premultiplied, long[] palette, byte[] rgba, int o, byte[] inks = null)
         {
             int r, g, bl;
             var first = Sample(data, at, bytesPerSample, little);
@@ -265,6 +311,7 @@ namespace Marabook.Model
                         var m = Sample(data, at + bytesPerSample, bytesPerSample, little);
                         var y = Sample(data, at + 2 * bytesPerSample, bytesPerSample, little);
                         var k = Sample(data, at + 3 * bytesPerSample, bytesPerSample, little);
+                        if (inks != null) { inks[o] = (byte)c; inks[o + 1] = (byte)m; inks[o + 2] = (byte)y; inks[o + 3] = (byte)k; }
                         r = (255 - c) * (255 - k) / 255;
                         g = (255 - m) * (255 - k) / 255;
                         bl = (255 - y) * (255 - k) / 255;

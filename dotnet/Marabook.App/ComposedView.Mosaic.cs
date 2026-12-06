@@ -45,7 +45,7 @@ namespace Marabook.App
                 var kept = ImageImport.Keep(bytes, System.IO.Path.GetExtension(file));
                 int width, height;
                 if (kept == null || kept.Bytes == null || !Platform.Images.TryGetSize(kept.Bytes, out width, out height) || width <= 0 || height <= 0) continue;
-                ids.Add(_project.AddImage(kept.Bytes, kept.Extension));
+                ids.Add(_project.AddImage(kept.Bytes, kept.Extension, kept.Original, kept.OriginalExtension));
                 names.Add(System.IO.Path.GetFileName(file));
                 ratios.Add((double)width / height);
             }
@@ -161,7 +161,7 @@ namespace Marabook.App
                 if (kept == null || kept.Bytes == null || !Platform.Images.TryGetSize(kept.Bytes, out width, out height) || width <= 0 || height <= 0) continue;
                 if (filled.Count == 0) PushUndo(false);
                 var run = slots[filled.Count].Run;
-                run.ImageId = _project.AddImage(kept.Bytes, kept.Extension);
+                run.ImageId = _project.AddImage(kept.Bytes, kept.Extension, kept.Original, kept.OriginalExtension);
                 var layout = run.EnsureImage();
                 layout.Name = System.IO.Path.GetFileName(file);
                 // Le cadre garde sa forme : l'image le remplit, centrée.

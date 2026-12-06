@@ -138,6 +138,7 @@ namespace Marabook.Tests
                 ImagesLotATests.Run,       // C101 — 2.0.0 : images, lot A — 300 ppp, originaux gardés, TIFF, ICC, PDF (05/12)
                 ImagesLotBTests.Run,       // C102 — 2.0.0 : images, lot B — simple ou en cadre, rognage, rotation, légende, rail (05/12)
                 ImagesLotCTests.Run,       // C103 — 2.0.0 : images — tracé des PNG détourés, légendes numérotées, lot C (05/12)
+                ImagesLotA2Tests.Run,      // C105 — 2.0.0 : images, restes du lot A — profils ICC, encres CMJN d'origine, images lues à la demande (06/12)
                 ImagesLotDTests.Run,       // C104 — 2.0.0 : images, lot D — colonnes, image sur N colonnes, grille de lignes, mosaïque (05/12)
                 ModulesTests.Run,        // C33 — modules (DLC, 22/09)
                 StyleScopeTests.Run,     // C34 — styles à portée, séparateur, styles globaux (22/09)

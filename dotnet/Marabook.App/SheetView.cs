@@ -2376,7 +2376,7 @@ namespace Marabook.App
         private async void ChoosePortrait()
         {
             if (_item == null || _project == null) return;
-            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff");
+            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff;*.heic;*.heif;*.avif;*.svg)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff;*.heic;*.heif;*.avif;*.svg");
             if (dialogPath == null) return;
             try
             {
@@ -2387,7 +2387,7 @@ namespace Marabook.App
                 // Recadrage, rotation, optimisation (1.0.6) ; null = l'utilisateur a renoncé.
                 var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(dialogPath));
                 if (edited == null || _item == null || _project == null) return;
-                SetPortrait(_project.AddImage(edited.Bytes, edited.Extension));
+                SetPortrait(_project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension));
             }
             catch (Exception error)
             {
@@ -2546,7 +2546,7 @@ namespace Marabook.App
                 var bytes = System.IO.File.ReadAllBytes(fileName);
                 var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(fileName)); // 1.0.6
                 if (edited == null || _item == null || _project == null) return;
-                InsertStoredImage(_project.AddImage(edited.Bytes, edited.Extension),
+                InsertStoredImage(_project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension),
                     System.IO.Path.GetFileNameWithoutExtension(fileName));
             }
             catch (Exception error)

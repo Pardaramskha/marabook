@@ -193,7 +193,7 @@ namespace Marabook.App
                 int headerWidth, headerHeight;
                 var known = TryGetSize(bytes, out headerWidth, out headerHeight);
                 var target = maxWidthPx > 0 && known && headerWidth > maxWidthPx ? (int)Math.Round(maxWidthPx) : 0;
-                using (var stream = new MemoryStream(bytes))
+                using (var stream = new MemoryStream(ImageImport.ScreenBytes(bytes)))
                 using (var bitmap = target > 0 ? Bitmap.DecodeToWidth(stream, target) : new Bitmap(stream))
                     return AvaloniaFontEngine.Rgb24OverWhite(bitmap, out width, out height);
             }
@@ -227,7 +227,9 @@ namespace Marabook.App
             if (bytes == null) return null;
             try
             {
-                using (var decoded = ImageImport.DecodeAny(bytes))
+                // Un SVG n'a pas de pixels : il est DESSINÉ à la largeur demandée, plus grand ou plus petit (A5 bis, 06/12).
+                var vector = maxWidthPx > 0 && VectorImage.IsSvg(bytes);
+                using (var decoded = vector ? SvgImage.Render(bytes, (int)Math.Round(maxWidthPx)) : ImageImport.DecodeAny(bytes))
                 {
                     if (decoded == null || decoded.Width <= 0 || decoded.Height <= 0) return null;
                     var source = decoded;
@@ -272,6 +274,7 @@ namespace Marabook.App
         public byte[] ToPng(byte[] bytes)
         {
             if (bytes == null) return null;
+            if (VectorImage.IsSvg(bytes)) return SvgImage.ScreenPng(bytes);
             try
             {
                 using (var stream = new MemoryStream(bytes))

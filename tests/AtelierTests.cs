@@ -246,11 +246,11 @@ namespace Marabook.Tests
                 "polices : la composite incorporée et la Type 3 sont bonnes ; Times (page 1) et Arial, cachée dans un dessin réutilisé de la page 2, sont signalées (" + (fonts == null ? "-" : fonts.Text) + ")");
 
             // On ne vérifie que ce qui est coché.
-            var only = PdfPrintCheck.Inspect(readingBytes, new PrintCheckOptions { Bleed = false, Size = false, Consistency = false, Fonts = true });
+            var only = PdfPrintCheck.Inspect(readingBytes, new PrintCheckOptions { Bleed = false, Size = false, Consistency = false, Fonts = true, Images = false });
             var others = false;
             foreach (var line in only.Lines) if (line.Check != PdfPrintCheck.CheckFonts) others = true;
             t.Check(!others && only.Lines.Count == 1, "une seule case cochée : une seule vérification dans le rapport");
-            var nothing = PdfPrintCheck.Inspect(readingBytes, new PrintCheckOptions { Bleed = false, Size = false, Consistency = false, Fonts = false });
+            var nothing = PdfPrintCheck.Inspect(readingBytes, new PrintCheckOptions { Bleed = false, Size = false, Consistency = false, Fonts = false, Images = false });
             t.Check(nothing.Problems == 0 && nothing.Lines.Count == 1 && nothing.Lines[0].Text.Contains("Rien n'est coché"), "rien de coché : le rapport dit que rien n'a été vérifié");
 
             // Une rotation de page : la taille se lit tournée.
@@ -281,6 +281,72 @@ namespace Marabook.Tests
             t.Check(oursReport.Readable && oursReport.Pages >= 1 && Line(oursReport, PdfPrintCheck.CheckBleed, PrintCheckLine.Problem) == null, "un PDF écrit par Marabook avec 5 mm de fond perdu passe le contrôle des fonds perdus (" + oursReport.ToText().Replace("\r", "").Replace("\n", " | ") + ")");
             var plain = PdfPrintCheck.Inspect(PdfWriter.Build(FineTypographyTests.PartsForTests("Un texte d'essai."), new PdfExportOptions { Title = "Essai" }), new PrintCheckOptions());
             t.Check(plain.Readable && Line(plain, PdfPrintCheck.CheckBleed, PrintCheckLine.Problem) != null, "…le même sans fond perdu est signalé");
+            ImageResolution(t);
+        }
+
+        /// <summary>Un PDF d'une ou deux pages A5 dont chaque page pose des images : « content » est le flux de la page.</summary>
+        private static byte[] ImagePdf(params string[] contents)
+        {
+            var pdf = new Pdf("1.4");
+            pdf.Object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+            var kids = new StringBuilder();
+            for (var i = 0; i < contents.Length; i++) kids.Append(10 + 2 * i).Append(" 0 R ");
+            pdf.Object(2, "<< /Type /Pages /Count " + contents.Length + " /Kids [" + kids + "] >>");
+            var objects = "/Big 30 0 R /Small 31 0 R /Dot 32 0 R /Line 33 0 R /Black 34 0 R /Half 35 0 R";
+            for (var i = 0; i < contents.Length; i++)
+            {
+                pdf.Object(10 + 2 * i, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 419.528 595.276] /Resources << /XObject << " + objects + " >> >> /Contents " + (11 + 2 * i) + " 0 R >>");
+                pdf.Stream(11 + 2 * i, "/Filter /FlateDecode", Zlib(contents[i]));
+            }
+            var noise = new byte[64];
+            for (var i = 0; i < noise.Length; i++) noise[i] = (byte)(i * 37);
+            pdf.Stream(30, "/Type /XObject /Subtype /Image /Width 900 /Height 600 /ColorSpace /DeviceRGB /BitsPerComponent 8", noise);
+            pdf.Stream(31, "/Type /XObject /Subtype /Image /Width 300 /Height 200 /ColorSpace /DeviceRGB /BitsPerComponent 8", noise);
+            pdf.Stream(32, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", new byte[] { 0 });
+            pdf.Stream(33, "/Type /XObject /Subtype /Image /Width 400 /Height 400 /ImageMask true /BitsPerComponent 1", noise);
+            // Une ombre : 200 × 200 px de noir, que son masque doserait.
+            pdf.Stream(34, "/Type /XObject /Subtype /Image /Width 200 /Height 200 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", Zlib(new string('\0', 40000)));
+            // Un dessin réutilisé, posé à moitié de sa taille, qui pose lui-même la grande image sur 6 × 4 pouces.
+            pdf.Stream(35, "/Type /XObject /Subtype /Form /BBox [0 0 432 288] /Matrix [0.5 0 0 0.5 0 0] /Resources << /XObject << /Big 30 0 R >> >> /Filter /FlateDecode", Zlib("q 432 0 0 288 0 0 cm /Big Do Q"));
+            return pdf.End("/Root 1 0 R /Size 40");
+        }
+
+        private static void ImageResolution(Harness t)
+        {
+            var only = new PrintCheckOptions { Bleed = false, Size = false, Consistency = false, Fonts = false };
+            // 900 × 600 px sur 3 × 2 pouces (216 × 144 pt) : 300 ppp pile.
+            var good = PdfPrintCheck.Inspect(ImagePdf("q 216 0 0 144 50 400 cm /Big Do Q"), only);
+            var line = Line(good, PdfPrintCheck.CheckImages, PrintCheckLine.Ok);
+            t.Check(good.Problems == 0 && line != null && line.Text.Contains("300 ppp"), "contrôle d'impression, images : 900 px posés sur 3 pouces font 300 ppp, rien à signaler (" + good.ToText().Replace("\r", "").Replace("\n", " | ") + ")");
+
+            // La même image posée deux fois plus grande tombe à 150 ppp ; une petite image à 100 ppp en page 2.
+            var low = PdfPrintCheck.Inspect(ImagePdf("q 216 0 0 144 50 400 cm /Big Do Q q 432 0 0 288 0 0 cm /Big Do Q", "q 216 0 0 144 50 400 cm /Small Do Q"), only);
+            line = Line(low, PdfPrintCheck.CheckImages, PrintCheckLine.Problem);
+            t.Check(line != null && line.Text.Contains("2 images sur 3") && line.Text.Contains("pages 1, 2") && line.Text.Contains("100 ppp, page 2") && line.Text.Contains("une image est sous la moitié"),
+                "…la résolution est celle de la taille POSÉE : la même image agrandie passe sous le seuil, la plus basse est nommée avec sa page (" + (line == null ? "-" : line.Text) + ")");
+            t.Check(PdfPrintCheck.Inspect(ImagePdf("q 432 0 0 288 0 0 cm /Big Do Q"), new PrintCheckOptions { Bleed = false, Size = false, Consistency = false, Fonts = false, MinPpi = 150 }).Problems == 0, "…le seuil se règle : 150 ppp demandés, 150 ppp trouvés, rien à signaler");
+
+            // Une image tournée de 30° garde sa résolution ; les matrices s'empilent (q, cm, Q) et un dessin réutilisé applique la sienne.
+            var cos = Math.Cos(Math.PI / 6).ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+            var turned = PdfPrintCheck.Inspect(ImagePdf("q 1 0 0 1 100 100 cm q " + cos + " 0.5 -0.5 " + cos + " 0 0 cm 216 0 0 144 0 0 cm /Big Do Q Q"), only);
+            t.Check(turned.Problems == 0 && Line(turned, PdfPrintCheck.CheckImages, PrintCheckLine.Ok) != null && Line(turned, PdfPrintCheck.CheckImages, PrintCheckLine.Ok).Text.Contains("300 ppp"), "…une image tournée se mesure sur ses côtés, pas sur son emprise");
+            var nested = PdfPrintCheck.Inspect(ImagePdf("q 1 0 0 1 20 20 cm /Half Do Q"), only);
+            t.Check(nested.Problems == 0 && Line(nested, PdfPrintCheck.CheckImages, PrintCheckLine.Ok) != null && Line(nested, PdfPrintCheck.CheckImages, PrintCheckLine.Ok).Text.Contains("300 ppp"), "…une image posée dans un dessin réutilisé suit la matrice du dessin (6 pouces réduits de moitié : 300 ppp)");
+            var popped = PdfPrintCheck.Inspect(ImagePdf("q 0.1 0 0 0.1 0 0 cm Q q 216 0 0 144 0 0 cm /Big Do Q"), only);
+            t.Check(popped.Problems == 0, "…« Q » rend la matrice d'avant : une réduction refermée ne compte plus");
+
+            // Ce qui ne se mesure pas à 300 ppp : un aplat d'un pixel, une ombre unie, une image au trait.
+            var flats = PdfPrintCheck.Inspect(ImagePdf("q 300 0 0 300 0 0 cm /Dot Do Q q 300 0 0 300 0 0 cm /Black Do Q q 300 0 0 300 0 0 cm /Line Do Q"), only);
+            t.Check(flats.Problems == 0 && flats.Lines.Count == 2 && flats.Lines[0].Text.Contains("Aucune image en tons continus") && flats.Lines[1].Text.Contains("au trait"),
+                "…un aplat d'un pixel, une ombre unie et une image au trait ne sont pas pris pour des images de basse définition (" + flats.ToText().Replace("\r", "").Replace("\n", " | ") + ")");
+
+            // Une image écrite dans le flux même : 100 px sur un pouce.
+            var inline = PdfPrintCheck.Inspect(ImagePdf("q 72 0 0 72 10 10 cm BI /W 100 /H 100 /BPC 8 /CS /G ID abcdefgh EI Q q 216 0 0 144 50 400 cm /Big Do Q"), only);
+            line = Line(inline, PdfPrintCheck.CheckImages, PrintCheckLine.Problem);
+            t.Check(line != null && line.Text.Contains("Une image sur 2") && line.Text.Contains("100 ppp"), "…une image écrite dans le flux de la page se mesure aussi, et la lecture reprend après elle (" + (line == null ? "-" : line.Text) + ")");
+
+            var none = PdfPrintCheck.Inspect(PressPdf(2, 2, true), only);
+            t.Check(none.Problems == 0 && none.Lines.Count == 1 && none.Lines[0].Text.Contains("Aucune image"), "…un fichier sans image le dit en « à savoir »");
         }
 
         // ------------------------------------------------------------ la recomposition (Chop-Chop)

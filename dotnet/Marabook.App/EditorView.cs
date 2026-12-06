@@ -373,6 +373,7 @@ namespace Marabook.App
                 _composed.Attach(_item, _styles.EffectiveFor(_item), // le séparateur du livre, s'il en a un (22/09)
                     _calm ? CalmSetup(_pageSetup) : _draftView ? DraftSetup(_pageSetup) : _pageSetup,
                     _project);
+                SyncBaseline(_pageSetup); // le pas « auto » de CET écrit (06/12)
                 _composed.IsVisible = true;
                 _composed.SetFormattingMarks(_showMarks); // l'état du ¶ suit la surface
                 _composed.FocusSurface();
@@ -424,6 +425,7 @@ namespace Marabook.App
                 SyncGutter(page);
                 SyncBaseline(page);
                 _guidesBtn.IsChecked = page.ShowMarginGuides;
+                _bleedBtn.IsChecked = page.ShowBleed;
                 _lineNumbersBtn.IsChecked = page.LineNumbers;
                 _folioBtn.IsChecked = page.FooterPageNumbers;
                 // Un écrit DE LIVRE (29/10, Rémi) : marges, taille et folio
@@ -2477,6 +2479,7 @@ namespace Marabook.App
             if (setup != null) _pageSetup = setup;
             SyncPageTab();
             if (ComposedActive) _composed.RefreshComposition();
+            SyncBaseline(_pageSetup); // le pas « auto » se relit sur la composition neuve
         }
 
         /// <summary>Toggles a manual page break above the caret's paragraph.</summary>
@@ -2596,6 +2599,7 @@ namespace Marabook.App
             _composed.FigureOffset = FigureOffset;
             _composed.Decor = Decor;
             _composed.Attach(_item, _styles.EffectiveFor(_item), _pageSetup, _project); // recompose, avec le séparateur du livre (28/09)
+            SyncBaseline(_pageSetup); // le pas « auto » suit les styles (06/12)
         }
 
         /// <summary>Detaches the editor from its item (selection moved to a
@@ -2983,11 +2987,11 @@ namespace Marabook.App
                 if (info.Length > Exchange.ImportedImages.MaxBytes)
                     throw new InvalidOperationException("image de plus de 150 Mo — réduisez-la d'abord.");
                 var bytes = System.IO.File.ReadAllBytes(fileName);
-                if (ImageImport.IsUnreadableTiff(bytes)) throw new InvalidOperationException(ImageImport.UnreadableTiffAdvice);
+                if (ImageImport.UnreadableAdvice(bytes) != null) throw new InvalidOperationException(ImageImport.UnreadableAdvice(bytes));
                 // L'image d'un écrit entre FIDÈLE : à sa pleine définition (lot A des images, 05/12).
                 var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(fileName), true);
                 if (edited == null || _item == null || _project == null) return;
-                var id = _project.AddImage(edited.Bytes, edited.Extension);
+                var id = _project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension);
                 if (!ComposedActive) return;
                 // L'image naît attachée à sa ligne, centrée, réduite à la
                 // colonne, et sélectionnée (0.50.0) : poignées et onglet Image.

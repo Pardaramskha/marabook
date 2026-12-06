@@ -192,7 +192,7 @@ namespace Marabook.Tests
         // ------------------------------------------------------------ TIFF
 
         /// <summary>Un TIFF d'une seule bande, petit-boutiste.</summary>
-        private static byte[] TiffFile(int width, int height, int[] bitsPerSample, int compression, int photometric, byte[] strip, int predictor = 1, int extraSample = -1)
+        internal static byte[] TiffFile(int width, int height, int[] bitsPerSample, int compression, int photometric, byte[] strip, int predictor = 1, int extraSample = -1, byte[] icc = null)
         {
             var entries = new List<KeyValuePair<int, int[]>>();
             Action<int, int[]> add = delegate(int tag, int[] values) { entries.Add(new KeyValuePair<int, int[]>(tag, values)); };
@@ -207,6 +207,7 @@ namespace Marabook.Tests
             add(279, new[] { strip.Length });
             if (predictor != 1) add(317, new[] { predictor });
             if (extraSample >= 0) add(338, new[] { extraSample });
+            if (icc != null) add(34675, new int[0]); // le profil ICC : des octets, rangés après le répertoire
             var ifdSize = 2 + 12 * entries.Count + 4;
             var extraAt = 8 + ifdSize;
             var extra = new MemoryStream();
@@ -219,6 +220,14 @@ namespace Marabook.Tests
             {
                 var isLong = entry.Key == 256 || entry.Key == 257 || entry.Key == 273 || entry.Key == 279;
                 w.Write((short)entry.Key);
+                if (entry.Key == 34675)
+                {
+                    w.Write((short)7);
+                    w.Write(icc.Length);
+                    w.Write(extraAt + (int)extra.Length);
+                    extra.Write(icc, 0, icc.Length);
+                    continue;
+                }
                 w.Write((short)(isLong ? 4 : 3));
                 w.Write(entry.Value.Length);
                 if (entry.Key == 273) stripEntryValueAt = s.Position;
@@ -286,7 +295,7 @@ namespace Marabook.Tests
             return output.ToArray();
         }
 
-        private static byte[] ZlibOf(byte[] data)
+        internal static byte[] ZlibOf(byte[] data)
         {
             using (var buffer = new MemoryStream())
             {
@@ -409,7 +418,7 @@ namespace Marabook.Tests
         // ------------------------------------------------------------ PDF
 
         /// <summary>Un codec d'essai : il rend les pixels qu'on lui donne, et retient ce qu'on lui a demandé.</summary>
-        private sealed class FakeCodec : IImageCodec
+        internal sealed class FakeCodec : IImageCodec
         {
             public int PixelWidth = 2, PixelHeight = 2;
             public byte[] Rgb, Alpha;
@@ -440,7 +449,7 @@ namespace Marabook.Tests
             }
         }
 
-        private static string BuildPdf(Project project, PdfExportOptions options, params TextRun[] images)
+        internal static string BuildPdf(Project project, PdfExportOptions options, params TextRun[] images)
         {
             var document = new TextDocument();
             foreach (var image in images)
@@ -455,12 +464,12 @@ namespace Marabook.Tests
             return Encoding.GetEncoding(28591).GetString(PdfWriter.Build(new[] { new PdfPart { Composition = engine.Current } }, options));
         }
 
-        private static TextRun Run(string id, double width, double height)
+        internal static TextRun Run(string id, double width, double height)
         {
             return new TextRun { ImageId = id, Image = new ImageLayout { Width = width, Height = height } };
         }
 
-        private static int CountOf(string text, string what)
+        internal static int CountOf(string text, string what)
         {
             var count = 0;
             for (var i = text.IndexOf(what, StringComparison.Ordinal); i >= 0; i = text.IndexOf(what, i + what.Length, StringComparison.Ordinal)) count++;

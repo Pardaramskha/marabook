@@ -18,7 +18,7 @@ namespace Marabook.Exchange
     public sealed class ImportedImages
     {
         /// <summary>Les extensions que le compositeur sait afficher (MediaView.TryImage).</summary>
-        public static readonly string[] Supported = { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp" };
+        public static readonly string[] Supported = { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".svg" };
 
         /// <summary>Le filtre d'un sélecteur de fichiers : « *.png », « *.jpg »… (lot A des images, 05/12).</summary>
         public static string[] Patterns()
@@ -116,6 +116,7 @@ namespace Marabook.Exchange
             // FIDÈLE (lot A des images, 05/12) : l'image d'un document importé
             // devient celle d'un écrit — gardée telle quelle, à sa pleine définition.
             string stored;
+            var original = Tiff.IsCmyk(bytes) ? bytes : null; // un TIFF CMJN garde ses encres pour l'imprimeur (A8, 06/12)
             bytes = Platform.Images.Faithful(bytes, extension, out stored);
             if (bytes == null || bytes.Length == 0)
             {
@@ -124,7 +125,7 @@ namespace Marabook.Exchange
                 _byEntry[entryName] = null;
                 return null;
             }
-            id = _project.AddImage(bytes, stored);
+            id = _project.AddImage(bytes, stored, original, extension);
             _byEntry[entryName] = id;
             Stored++;
             return id;

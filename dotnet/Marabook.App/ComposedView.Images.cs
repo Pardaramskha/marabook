@@ -828,7 +828,7 @@ namespace Marabook.App
                 if (layout.IsAttached && !turned && (handle == 0 || handle == 1 || handle == 2)) handle = 6 - handle;
                 // Une image simple garde ses proportions (Maj = libre) ; un CADRE se
                 // tire librement, son contenu s'y réajuste (Maj = proportions gardées).
-                var free = layout.Framed ? !shift : shift;
+                var free = drag.Run.IsTextBlock || (layout.Framed ? !shift : shift); // un bloc de texte se tire dans tous les sens (06/12)
                 var resized = ImageLayout.Resize(drag.StartRect.ToBox(), handle, fdx, fdy, free);
                 if (turned)
                 {
@@ -845,6 +845,10 @@ namespace Marabook.App
                     : ImageLayout.ClampInto(new Box(resized.X, resized.Y, w, h), area.ToBox()).ToRect();
                 layout.Width = rect.Width;
                 layout.Height = rect.Height;
+                // Un bloc de texte (06/12) : toute poignée qui touche à sa hauteur la FIXE — il
+                // n'attend plus son texte ; les poignées des côtés ne règlent que la largeur.
+                if (drag.Run.IsTextBlock && Math.Abs(rect.Height - drag.StartRect.Height) > 0.5)
+                    layout.BlockHeight = Math.Max(CompositionEngine.BlockMinHeightPx, rect.Height);
                 if (!layout.IsInline)
                 {
                     if (layout.ActivePinH == null) layout.X = rect.X - left;
@@ -1571,7 +1575,7 @@ namespace Marabook.App
                 int width, height;
                 // Rien d'illisible n'entre : un cadre vide collé ne servirait à personne.
                 if (kept == null || kept.Bytes == null || !Platform.Images.TryGetSize(kept.Bytes, out width, out height)) continue;
-                var id = _project.AddImage(kept.Bytes, kept.Extension);
+                var id = _project.AddImage(kept.Bytes, kept.Extension, kept.Original, kept.OriginalExtension);
                 InsertImageAtCaret(new TextRun { ImageId = id, Image = new ImageLayout { Name = image.Name } });
                 pasted++;
             }
@@ -1742,7 +1746,7 @@ namespace Marabook.App
                 var kept = ImageImport.Keep(bytes, System.IO.Path.GetExtension(file)); // déposée dans un écrit : fidèle (lot A des images, 05/12)
                 if (kept == null || kept.Bytes == null) continue; // un TIFF que Marabook ne lit pas
                 if (placed == 0) PushUndo(false);
-                var id = _project.AddImage(kept.Bytes, kept.Extension);
+                var id = _project.AddImage(kept.Bytes, kept.Extension, kept.Original, kept.OriginalExtension);
                 var run = new TextRun
                 {
                     ImageId = id,

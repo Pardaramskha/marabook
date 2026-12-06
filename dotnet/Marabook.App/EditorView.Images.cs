@@ -27,6 +27,7 @@ namespace Marabook.App
         public string Extension;         // ".png"…
         public byte[] Bytes;
         public string Id;
+        public bool HasPrintOriginal;    // un TIFF CMJN gardé à côté d'elle pour l'imprimeur (A8, 06/12)
 
         // ---- lot B (05/12)
         public TextRun Run;              // le run de l'image : le panneau sait si c'est toujours la même
@@ -49,7 +50,10 @@ namespace Marabook.App
 
         /// <summary>Les ppp effectifs : ses pixels sur la taille à laquelle
         /// elle s'imprime (lot A des images, 05/12) ; 0 = inconnue.</summary>
-        public double Ppi { get { return ImageQuality.EffectivePpi(PixelWidth, ContentWidthPx > 0 ? ContentWidthPx : WidthPx); } }
+        public double Ppi { get { return IsVector ? 0 : ImageQuality.EffectivePpi(PixelWidth, ContentWidthPx > 0 ? ContentWidthPx : WidthPx); } }
+
+        /// <summary>Un dessin vectoriel (SVG) : net à toute taille, il n'a pas de résolution (A5 bis, 06/12).</summary>
+        public bool IsVector { get { return VectorImage.IsSvg(Bytes); } }
     }
 
     /// <summary>EditorView, partie « images » (0.50.0) : l'onglet Image du
@@ -253,6 +257,7 @@ namespace Marabook.App
                 HeightPx = placed.Rect.Height,
                 Extension = stored == null ? null : stored.Extension,
                 Bytes = stored == null ? null : stored.Bytes,
+                HasPrintOriginal = stored != null && stored.HasOriginal,
                 Id = run.ImageId,
                 Run = run,
                 Layout = run.Image ?? new ImageLayout(),
@@ -418,12 +423,12 @@ namespace Marabook.App
         internal bool ReplaceSelectedImageWith(byte[] bytes, string extension, string name)
         {
             if (_project == null || !ComposedActive) return false;
-            if (ImageImport.IsUnreadableTiff(bytes)) throw new InvalidOperationException(ImageImport.UnreadableTiffAdvice);
+            if (ImageImport.UnreadableAdvice(bytes) != null) throw new InvalidOperationException(ImageImport.UnreadableAdvice(bytes));
             var kept = ImageImport.Keep(bytes, extension);
             int width, height;
             if (kept == null || kept.Bytes == null || !Platform.Images.TryGetSize(kept.Bytes, out width, out height))
                 throw new InvalidOperationException("ce fichier n'est pas une image lisible.");
-            return _composed.ReplaceSelectedImage(_project.AddImage(kept.Bytes, kept.Extension), name);
+            return _composed.ReplaceSelectedImage(_project.AddImage(kept.Bytes, kept.Extension, kept.Original, kept.OriginalExtension), name);
         }
 
         /// <summary>Ramène l'image sélectionnée à 300 ppp (le bouton du rail).</summary>

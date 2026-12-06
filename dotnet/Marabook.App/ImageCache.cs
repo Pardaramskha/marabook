@@ -74,7 +74,8 @@ namespace Marabook.App
         public static Bitmap Screen(ProjectImage stored, out bool pending)
         {
             pending = false;
-            if (stored == null || stored.Bytes == null) return null;
+            // Son poids, pas ses octets : une image qui dort dans le .plot est lue par le fil du décodage, pas ici (A10 b, 06/12).
+            if (stored == null || stored.Length == 0) return null;
             object cached;
             if (Cache.TryGetValue(stored, out cached)) return cached as Bitmap;
             if (Synchronous) return For(stored);
@@ -210,6 +211,7 @@ namespace Marabook.App
         {
             try
             {
+                bytes = ImageImport.ScreenBytes(bytes); // un SVG se montre par son tirage (A5 bis, 06/12)
                 using (var stream = new MemoryStream(bytes))
                     return decodeWidth > 0 ? Bitmap.DecodeToWidth(stream, decodeWidth) : new Bitmap(stream);
             }

@@ -305,6 +305,7 @@ namespace Marabook.App
                 case ".bmp": return "BMP";
                 case ".tif": case ".tiff": return "TIFF";
                 case ".webp": return "WebP";
+                case ".svg": return "SVG (vectoriel)";
                 case "": return "inconnu";
                 default: return extension.TrimStart('.').ToUpperInvariant();
             }
@@ -403,7 +404,7 @@ namespace Marabook.App
             panel.Children.Add(new TextBlock { Text = "Bloc de texte", Foreground = Chrome.Ink, FontSize = 15, FontWeight = FontWeight.SemiBold });
             panel.Children.Add(new TextBlock
             {
-                Text = "Sélectionné dans l'écrit — il se glisse et se tire sur la page comme une image ; sa hauteur suit son texte",
+                Text = "Sélectionné dans l'écrit — il se glisse et se tire sur la page comme une image, dans tous les sens ; sa hauteur suit son texte tant qu'on ne la tire pas",
                 Foreground = Chrome.SoftText,
                 FontSize = 11,
                 TextWrapping = TextWrapping.Wrap,
@@ -425,6 +426,18 @@ namespace Marabook.App
             text.MinHeight = 140;
             text.VerticalContentAlignment = VerticalAlignment.Top;
             fields.Children.Add(text);
+            // La hauteur (06/12, Rémi) : elle suit le texte, ou reste celle qu'on a tirée à la main.
+            fields.Children.Add(InspectorLabel("Hauteur", 10));
+            var shownHeight = info.HeightPx;
+            fields.Children.Add(ImageChoice("image-block-height",
+                "Suit le texte : le bloc grandit et rétrécit avec lui. Fixée : il garde la hauteur que vous lui tirez par ses poignées, quel que soit son texte — un repère rouge signale un texte qui n'y tient pas",
+                new[] { "Suit le texte", "Fixée" }, new[] { null, "fixed" },
+                delegate(ImageLayout layout) { return layout.BlockHeight > 0 ? "fixed" : null; },
+                delegate(ImageLayout layout, string value)
+                {
+                    if (value == null) layout.BlockHeight = 0;
+                    else if (layout.BlockHeight <= 0) layout.BlockHeight = Math.Max(24, shownHeight);
+                }));
             if (info.Columns > 1)
             {
                 fields.Children.Add(InspectorLabel("Largeur dans les colonnes", 10));
@@ -605,6 +618,20 @@ namespace Marabook.App
                 var label = FormatLabel(now.Extension);
                 var weight = Weight(now.Bytes);
                 format.Text = weight.Length > 0 ? label + " — " + weight : label;
+            });
+
+            // — Ses couleurs (A8 et A9, 06/12) : rien à dire d'une image en sRVB ; un profil ou des encres d'origine se disent.
+            var colorsLabel = InspectorLabel("Couleurs", 10);
+            var colors = new TextBlock { Foreground = Chrome.SoftText, FontSize = 11, TextWrapping = TextWrapping.Wrap, Tag = "image-colors" };
+            panel.Children.Add(colorsLabel);
+            panel.Children.Add(colors);
+            byte[] colorsOf = null;
+            _imageRefreshers.Add(delegate(SelectedImageInfo now)
+            {
+                if (ReferenceEquals(colorsOf, now.Bytes) && colors.Text != null) return; // le profil ne se relit pas à chaque geste
+                colorsOf = now.Bytes;
+                colors.Text = ImageColorsText(now);
+                colors.IsVisible = colorsLabel.IsVisible = colors.Text.Length > 0;
             });
 
             var replace = Buttons.IconText("image-square-bold", "Remplacer l'image…",
@@ -934,6 +961,15 @@ namespace Marabook.App
         {
             var ppi = info.Ppi;
             var level = ImageQuality.Level(ppi);
+            if (info.IsVector)
+            {
+                value.Text = "vectorielle — nette à toute taille";
+                value.Foreground = Chrome.Ok;
+                hint.Text = "Un dessin SVG n'a pas de pixels : le PDF le tire à " + VectorImage.PrintPpi.ToString("0") + NoBreak + "ppp de la taille où il est posé.";
+                hint.IsVisible = true;
+                fit.IsVisible = false;
+                return;
+            }
             if (ppi <= 0)
             {
                 // Un emplacement vide (lot D) : dire comment le remplir plutôt qu'une résolution « inconnue ».
@@ -956,6 +992,22 @@ namespace Marabook.App
         }
 
         private static readonly string NoBreak = ((char)0xA0).ToString();
+
+        /// <summary>Ce que le panneau dit des couleurs d'une image (A8 et A9,
+        /// 06/12) : "" pour du sRVB sans histoire.</summary>
+        internal static string ImageColorsText(SelectedImageInfo info)
+        {
+            if (info == null || info.Bytes == null) return "";
+            if (info.HasPrintOriginal)
+                return "TIFF en CMJN : ses encres d'origine sont gardées. Un PDF pour l'imprimeur (CMJN) les écrit telles quelles ; l'écran et les autres exports montrent leur conversion en RVB.";
+            var profile = ImageProfile.Label(info.Bytes);
+            if (profile.Length == 0) return "";
+            var jpeg = ImageHeader.ReadJpeg(info.Bytes);
+            if (jpeg != null && jpeg.PdfReady && jpeg.Components == 4) return profile + " — ses encres entrent telles quelles dans le PDF.";
+            return profile + (jpeg != null && jpeg.PdfReady
+                ? " — dans un PDF en RVB, l'image entre telle quelle et son profil est déclaré ; pour l'imprimeur (CMJN), ses couleurs sont séparées."
+                : " — dans le PDF, ses couleurs sont converties : en sRVB, ou en CMJN pour l'imprimeur.");
+        }
 
         private async void SaveImageToDisk(SelectedImageInfo info)
         {

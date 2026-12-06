@@ -266,12 +266,12 @@ namespace Marabook.Persistence
             if (CheckedFrames.Contains(FrameFonts)) PlanFonts(plan);
             foreach (var pair in Source.Images)
             {
-                if (pair.Value == null || pair.Value.Bytes == null || !refs.Contains(pair.Key)) continue;
+                if (pair.Value == null || pair.Value.Length == 0 || !refs.Contains(pair.Key)) continue;
                 ProjectImage mine;
                 if (Target.Images.TryGetValue(pair.Key, out mine))
                 {
                     // Le même identifiant : la même image (deux projets nés du même fichier), ou un hasard.
-                    if (mine != null && mine.Bytes != null && mine.Bytes.Length == pair.Value.Bytes.Length) continue;
+                    if (mine != null && mine.Length > 0 && mine.Length == pair.Value.Length) continue;
                     plan.Map[pair.Key] = Guid.NewGuid().ToString("N");
                 }
                 plan.Images.Add(pair.Key);
@@ -574,6 +574,7 @@ namespace Marabook.Persistence
             /// <summary>Tous les éléments importés, ce qu'ils contiennent compris.</summary>
             public int ItemCount;
             public int LostTiles;
+            public int LostImages;
             public bool FontsChanged { get { return Faces.Count > 0 || EmbedBefore != EmbedAfter; } }
             public bool StylesChanged { get { return Styles.Count > 0; } }
             public bool Empty { get { return Placed.Count + Styles.Count + Templates.Count + Categories.Count + Systems.Count + Worlds.Count + Words.Count + Faces.Count == 0; } }
@@ -666,8 +667,13 @@ namespace Marabook.Persistence
             foreach (var id in plan.Images)
             {
                 string renamed;
-                outcome.Images[plan.Map.TryGetValue(id, out renamed) ? renamed : id] = Source.Images[id];
+                var image = Source.Images[id];
+                // Elle dort dans le fichier importé (A10 b) : ramenée en mémoire, pour ne plus tenir à lui.
+                if (image != null && (!image.Data.Materialize() | !image.PrintData.Materialize())) outcome.LostImages++;
+                outcome.Images[plan.Map.TryGetValue(id, out renamed) ? renamed : id] = image;
             }
+            if (outcome.LostImages > 0)
+                outcome.Notes.Add(new Note { Text = TimeSystem.Count(outcome.LostImages, "image n'a pas pu être relue", "images n'ont pas pu être relues") + " dans le fichier importé.", Warning = true });
             foreach (var family in plan.FontFamilies)
                 foreach (var face in ProjectFonts.FacesOf(Source, family))
                 {

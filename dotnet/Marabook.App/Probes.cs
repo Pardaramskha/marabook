@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -2270,6 +2270,9 @@ namespace Marabook.App
                 catch (Exception error) { Check(false, "aller-retour .plot : " + error.Message); }
                 finally
                 {
+                    // Le projet reste ouvert après la suppression de son fichier (06/12) : ses
+                    // images, lues à la demande depuis A10 b, sont réveillées avant.
+                    foreach (var stored in shell.Project.Images.Values) { stored.Data.Materialize(); stored.PrintData.Materialize(); }
                     try { System.IO.File.Delete(plotPath); } catch { }
                     try { System.IO.Directory.Delete(Persistence.Backups.FolderFor(plotPath), true); } catch { }
                     try { if (System.IO.File.Exists(plotPath + ".bak")) { System.IO.File.SetAttributes(plotPath + ".bak", System.IO.FileAttributes.Normal); System.IO.File.Delete(plotPath + ".bak"); } } catch { }

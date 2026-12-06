@@ -692,6 +692,7 @@ namespace Marabook.Exchange
                         var stored = project.FindImage(run.ImageId);
                         int width, height;
                         if (stored == null || stored.Bytes == null || !Platform.Images.TryGetSize(stored.Bytes, out width, out height)) continue;
+                        if (VectorImage.IsSvg(stored.Bytes)) continue; // un dessin vectoriel est net à toute taille (A5 bis, 06/12)
                         if (setup == null) setup = PageOf(text, project, preset);
                         var contentHeight = (setup.PageHeightMm - setup.MarginTopMm - setup.MarginBottomMm) * PageSetup.PxPerMm;
                         var shown = ImageQuality.EstimatedWidthPx(run.Image, width, height, setup.ContentWidthPx, contentHeight,

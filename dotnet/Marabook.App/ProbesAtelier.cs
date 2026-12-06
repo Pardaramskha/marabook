@@ -84,7 +84,7 @@ namespace Marabook.App
                 Check(hasBleed && hasFonts, "…ce PDF de lecture n'a pas de zone de coupe : c'est dit ; les polices sont regardées");
                 Shot(shell, "atelier-2-controle-impression.png");
                 foreach (var box in atelier.GetVisualDescendants().OfType<CheckBox>())
-                    if ("atelier-print-bleed".Equals(box.Tag) || "atelier-print-fonts".Equals(box.Tag) || "atelier-print-consistency".Equals(box.Tag)) box.IsChecked = false;
+                    if ("atelier-print-bleed".Equals(box.Tag) || "atelier-print-fonts".Equals(box.Tag) || "atelier-print-consistency".Equals(box.Tag) || "atelier-print-images".Equals(box.Tag)) box.IsChecked = false;
                 await atelier.RunPrintCheck(six);
                 var onlySize = true;
                 foreach (var line in atelier.LastPrintCheck.Lines) if (line.Check != Print.PdfPrintCheck.CheckSize) onlySize = false;

@@ -110,6 +110,8 @@ namespace Marabook.App
             if (b[0] == 'B' && b[1] == 'M') return ".bmp";
             if (b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return ".webp";
             if (Tiff.IsTiff(b)) return ".tif";
+            if (HeifImage.IsHeif(b)) return HeifImage.IsAvif(b) ? ".avif" : ".heic";
+            if (VectorImage.IsSvg(b)) return ".svg";
             return null;
         }
 

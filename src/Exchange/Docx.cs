@@ -153,13 +153,21 @@ namespace Marabook.Exchange
                     if (stored == null || stored.Bytes == null || stored.Bytes.Length == 0) continue;
                     var extension = (stored.Extension ?? ".png").TrimStart('.').ToLowerInvariant();
                     if (extension == "jpg") extension = "jpeg";
+                    var bytes = stored.Bytes;
+                    // Word ne lit ni le SVG ni le WebP : ils partent en PNG (A5 bis, 06/12).
+                    if (extension == "svg" || extension == "webp")
+                    {
+                        byte[] png = null;
+                        try { png = Platform.Images.ToPng(bytes); } catch (Exception) { png = null; }
+                        if (png != null) { bytes = png; extension = "png"; } // sans décodeur (essais), le fichier part tel quel
+                    }
                     var number = images.Count + 1;
                     images[run.ImageId] = new ExportImage
                     {
                         RelId = "rIdImg" + number,
                         FileName = "image" + number + "." + extension,
                         Extension = extension,
-                        Bytes = stored.Bytes,
+                        Bytes = bytes,
                         Number = number
                     };
                 }

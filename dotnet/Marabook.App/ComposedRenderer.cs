@@ -74,6 +74,8 @@ namespace Marabook.App
         /// <summary>Les marqueurs veuves/orphelines à l'écran — éteints par le
         /// mode calme (13/09), comme les guides de marges.</summary>
         public static bool ShowWidowMarks = true;
+        /// <summary>Le fond perdu montré autour de la page en cours de dessin (écran), en px ; 0 = la page finie, coupée.</summary>
+        public static double ScreenBleedPx;
 
         /// <summary>FOND PERDU (lot C, 05/12) : une image qui dépasse la page
         /// (cadre mené au bord, pleine page, double page) s'arrête à elle —
@@ -84,7 +86,9 @@ namespace Marabook.App
             var hold = image.Hold;
             var spills = hold.X < -0.01 || hold.Y < -0.01 || hold.Right > width + 0.01 || hold.Bottom > height + 0.01;
             if (!spills) { DrawImage(dc, image, composition, screenExtras); return; }
-            using (dc.PushClip(new Rect(0, 0, width, height)))
+            // Le fond perdu affiché (06/12) : l'image s'y prolonge, jusqu'au cadre rouge.
+            var bleed = screenExtras ? ScreenBleedPx : 0;
+            using (dc.PushClip(new Rect(-bleed, -bleed, width + 2 * bleed, height + 2 * bleed)))
                 DrawImage(dc, image, composition, screenExtras);
         }
 
@@ -285,6 +289,7 @@ namespace Marabook.App
         }
 
         private static readonly IBrush AnnotationMarkerBrush = FrozenBrush(Color.FromRgb(0xC9, 0xA2, 0x27));
+        private static readonly Pen OversetPen = FrozenPen(Color.FromRgb(0xE0, 0x2B, 0x2B));
         private static readonly Pen PlaceholderPen = FrozenPen(Color.FromRgb(0xA0, 0xA6, 0xB4));
 
         /// <summary>Le run porte une annotation vivante (non résolue), et les
@@ -394,6 +399,14 @@ namespace Marabook.App
             if (image.CaptionLines != null)
                 foreach (var placed in image.CaptionLines)
                     DrawLine(dc, placed.Line, image.CaptionLeft, placed.Y, false);
+            // Un bloc trop bas pour son texte (06/12) : un carré rouge à son coin, à l'écran seulement.
+            if (screenExtras && image.BlockOverset)
+            {
+                var mark = new Rect(image.Rect.Right - 11, image.Rect.Bottom - 11, 10, 10);
+                dc.DrawRectangle(Brushes.White, OversetPen, mark);
+                dc.DrawLine(OversetPen, new Point(mark.X + 2.5, mark.Center.Y), new Point(mark.Right - 2.5, mark.Center.Y));
+                dc.DrawLine(OversetPen, new Point(mark.Center.X, mark.Y + 2.5), new Point(mark.Center.X, mark.Bottom - 2.5));
+            }
             if (screenExtras && IsAnnotated(image.Run, composition))
             {
                 var pen = new Pen(AnnotationMarkerBrush, 2.5);

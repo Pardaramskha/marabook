@@ -36,6 +36,10 @@ namespace Marabook.Model
         /// <summary>Une colonne plus étroite ne se compose pas : la gouttière cède d'abord.</summary>
         public const double MinColumnPx = 60;
         public bool ShowMarginGuides = true; // « marges apparentes » — visibles par défaut
+        /// <summary>LE FOND PERDU se voit à l'écran (06/12) : un cadre rouge
+        /// autour de la page, à la distance du fond perdu du livre (3 mm hors
+        /// livre) — ce qui dépasse le format fini et tombe à la coupe.</summary>
+        public bool ShowBleed;
         public bool LineNumbers;          // printed output (phase 4)
         // SANS EFFET depuis la v36 (09/10) : la césure se règle par style
         // (réglage « césure » de chaque style, Corps l'a) ; le bouton du

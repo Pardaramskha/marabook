@@ -166,6 +166,7 @@ namespace Marabook.App
             column.MarginRightMm = 9;
             column.Columns = 1;
             column.ShowMarginGuides = false;
+            column.ShowBleed = false;
             column.LineNumbers = false;
             column.FooterPageNumbers = false;
             return column;

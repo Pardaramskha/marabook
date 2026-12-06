@@ -2259,7 +2259,7 @@ namespace Marabook.App
         public async Task ChangeCardImageAsync(BinderItem item)
         {
             if (item == null || item.IsCategory || _project == null) return;
-            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff");
+            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff;*.heic;*.heif;*.avif;*.svg)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff;*.heic;*.heif;*.avif;*.svg");
             if (dialogPath == null) return;
             string imageId;
             try
@@ -2272,10 +2272,10 @@ namespace Marabook.App
                 if (info.Length > (faithful ? Exchange.ImportedImages.MaxBytes : 20 * 1024 * 1024))
                     throw new InvalidOperationException(faithful ? "image de plus de 150 Mo — réduisez-la d'abord." : "image de plus de 20 Mo — réduisez-la d'abord.");
                 var bytes = System.IO.File.ReadAllBytes(dialogPath);
-                if (faithful && ImageImport.IsUnreadableTiff(bytes)) throw new InvalidOperationException(ImageImport.UnreadableTiffAdvice);
+                if (ImageImport.UnreadableAdvice(bytes) != null) throw new InvalidOperationException(ImageImport.UnreadableAdvice(bytes));
                 var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(dialogPath), faithful); // 1.0.6
                 if (edited == null || _project == null) return;
-                imageId = _project.AddImage(edited.Bytes, edited.Extension);
+                imageId = _project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension);
             }
             catch (Exception error)
             {

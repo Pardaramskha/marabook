@@ -641,6 +641,7 @@ namespace Marabook.App
             draft.MarginRightMm = 18;
             draft.Columns = 1;
             draft.ShowMarginGuides = false;
+            draft.ShowBleed = false;
             draft.LineNumbers = false;
             draft.FooterPageNumbers = false;
             return draft;
@@ -680,6 +681,7 @@ namespace Marabook.App
             calm.MarginRightMm = 25;
             calm.Columns = 1;
             calm.ShowMarginGuides = false;
+            calm.ShowBleed = false;
             calm.LineNumbers = false;
             calm.FooterPageNumbers = false;
             return calm;
@@ -895,19 +897,44 @@ namespace Marabook.App
             for (var i = 0; i < values.Count; i++)
                 if (Math.Abs(values[i] - page.ColumnGapMm) < 0.01) _gutterCombo.SelectedIndex = i;
         }
-        private ToggleButton _guidesBtn, _lineNumbersBtn, _looseBtn, _folioBtn, _baselineBtn, _baselineShowBtn;
+        private ToggleButton _guidesBtn, _bleedBtn, _lineNumbersBtn, _looseBtn, _folioBtn, _baselineBtn, _baselineShowBtn;
         private ComboBox _baselineStepCombo;
 
         internal ToggleButton BaselineToggleForProbe { get { return _baselineBtn; } }
+        internal ToggleButton BleedToggleForProbe { get { return _bleedBtn; } }
         internal ToggleButton BaselineShowToggleForProbe { get { return _baselineShowBtn; } }
         internal ComboBox BaselineStepComboForProbe { get { return _baselineStepCombo; } }
 
         /// <summary>Les pas de grille offerts au ruban, en points (0 = l'interligne du style Corps).</summary>
         private static readonly double[] BaselineSteps = { 0, 11, 12, 13, 14, 15, 16, 18, 20 };
 
-        private static string BaselineStepLabel(double pt)
+        private static string BaselineStepLabel(double pt) { return BaselineStepLabel(pt, 0); }
+
+        /// <summary>autoPt : la valeur que prend le pas « auto » pour l'écrit ouvert, montrée entre parenthèses (06/12, Rémi) ; 0 = inconnue.</summary>
+        private static string BaselineStepLabel(double pt, double autoPt)
         {
-            return pt <= 0 ? "Pas : auto" : pt.ToString("0.#", System.Globalization.CultureInfo.CurrentCulture) + " pt";
+            var culture = System.Globalization.CultureInfo.CurrentCulture;
+            if (pt > 0) return pt.ToString("0.#", culture) + " pt";
+            return autoPt > 0 ? "Pas : auto (" + autoPt.ToString("0.#", culture) + " pt)" : "Pas : auto";
+        }
+
+        /// <summary>Le pas « auto » de l'écrit ouvert, en points ; 0 hors de la vue composée.</summary>
+        private double AutoBaselineStepPt()
+        {
+            return ComposedActive ? Math.Round(_composed.AutoGridStepPx * 72.0 / 96.0, 1) : 0;
+        }
+
+        internal string BaselineAutoLabelForProbe
+        {
+            get
+            {
+                foreach (var entry in _baselineStepCombo.Items)
+                {
+                    var item = entry as ComboBoxItem;
+                    if (item != null && item.Tag is double && (double)item.Tag <= 0) return item.Content as string;
+                }
+                return null;
+            }
         }
 
         /// <summary>Cale les réglages de la grille de lignes de base sur la mise en page.</summary>
@@ -918,20 +945,32 @@ namespace Marabook.App
             _baselineShowBtn.IsChecked = page.ShowBaselineGrid;
             _baselineShowBtn.IsEnabled = page.BaselineGrid;
             _baselineStepCombo.IsEnabled = page.BaselineGrid;
-            for (var i = 0; i < _baselineStepCombo.Items.Count; i++)
+            var autoPt = AutoBaselineStepPt();
+            var autoLabel = BaselineStepLabel(0, autoPt);
+            for (var i = 0; i < _baselineStepCombo.Items.Count && BaselineAutoLabelForProbe == autoLabel; i++)
             {
                 var item = _baselineStepCombo.Items[i] as ComboBoxItem;
                 if (item == null || !(item.Tag is double) || Math.Abs((double)item.Tag - page.BaselineStepPt) >= 0.01) continue;
                 if (_baselineStepCombo.SelectedIndex != i) _baselineStepCombo.SelectedIndex = i;
                 return;
             }
-            // Un pas hors liste (venu d'un fichier) y entre, à sa place.
-            var values = new List<double>(BaselineSteps) { page.BaselineStepPt };
+            // Un pas hors liste (venu d'un fichier) y entre, à sa place ; la liste se refait
+            // aussi quand la valeur du pas « auto » a changé (autre écrit, autre style).
+            var values = new List<double>(BaselineSteps);
+            var listed = false;
+            foreach (var value in values) if (Math.Abs(value - page.BaselineStepPt) < 0.01) listed = true;
+            if (!listed) values.Add(page.BaselineStepPt);
             values.Sort();
-            _baselineStepCombo.Items.Clear();
-            foreach (var value in values) _baselineStepCombo.Items.Add(new ComboBoxItem { Content = BaselineStepLabel(value), Tag = value });
-            for (var i = 0; i < values.Count; i++)
-                if (Math.Abs(values[i] - page.BaselineStepPt) < 0.01) _baselineStepCombo.SelectedIndex = i;
+            var syncing = _syncingPage;
+            _syncingPage = true;
+            try
+            {
+                _baselineStepCombo.Items.Clear();
+                foreach (var value in values) _baselineStepCombo.Items.Add(new ComboBoxItem { Content = BaselineStepLabel(value, autoPt), Tag = value });
+                for (var i = 0; i < values.Count; i++)
+                    if (Math.Abs(values[i] - page.BaselineStepPt) < 0.01) _baselineStepCombo.SelectedIndex = i;
+            }
+            finally { _syncingPage = syncing; }
         }
         private ToggleButton _widowsBtn;              // Mise en page › Veuves/Orphelines : l'affichage des marqueurs (29/10)
         private Grid _pageGrid;                        // Marges et Taille — grisés pour un écrit de livre (29/10)
@@ -1070,7 +1109,16 @@ namespace Marabook.App
                 _pageSetup.LineNumbers = _lineNumbersBtn.IsChecked == true;
                 AfterPageSetupEdit();
             };
-            panel.Children.Add(Stacked(_guidesBtn, _lineNumbersBtn));
+            // LE FOND PERDU (06/12, Rémi) : son cadre rouge autour de la page.
+            _bleedBtn = OneLineToggle("bleed", "Fonds perdus",
+                "Montre le fond perdu autour de la page, en rouge : ce qui dépasse le format fini et tombe à la coupe (celui du livre, 3 mm sinon) — à l'écran seulement");
+            _bleedBtn.Click += delegate
+            {
+                if (_project == null) return;
+                _pageSetup.ShowBleed = _bleedBtn.IsChecked == true;
+                AfterPageSetupEdit();
+            };
+            panel.Children.Add(Stacked(_guidesBtn, _bleedBtn));
 
             // LA GRILLE DE LIGNES DE BASE (lot D, 05/12) : la poser, la voir, régler son pas.
             _baselineBtn = OneLineToggle("text-align-justify-bold", "Grille de lignes",
@@ -1093,12 +1141,12 @@ namespace Marabook.App
             panel.Children.Add(Stacked(_baselineBtn, _baselineShowBtn));
             _baselineStepCombo = new ComboBox
             {
-                Width = 104,
+                Width = 156,
                 Height = Buttons.Compact,
                 Margin = new Thickness(0, 0, 4, 0),
                 VerticalAlignment = VerticalAlignment.Top,
                 IsEnabled = false,
-                [ToolTip.TipProperty] = "Le pas de la grille de lignes : l'interligne du style Corps (auto), ou une valeur en points"
+                [ToolTip.TipProperty] = "Le pas de la grille de lignes : l'interligne du style Corps (auto, sa valeur entre parenthèses), ou une valeur en points"
             };
             foreach (var value in BaselineSteps) _baselineStepCombo.Items.Add(new ComboBoxItem { Content = BaselineStepLabel(value), Tag = value });
             _baselineStepCombo.SelectedIndex = 0;
@@ -1131,7 +1179,8 @@ namespace Marabook.App
             _widowsBtn.IsChecked = Marabook.Settings.AppSettings.ShowWidowMarks;
             _widowsBtn.IsVisible = Profiles.Enabled(Profiles.Widows);
             _widowsBtn.Click += delegate { ApplyWidowMarks(_widowsBtn.IsChecked == true); };
-            panel.Children.Add(Stacked(_folioBtn, _widowsBtn));
+            panel.Children.Add(Stacked(_lineNumbersBtn, _folioBtn));
+            panel.Children.Add(_widowsBtn);
             return panel;
         }
 
@@ -1323,6 +1372,7 @@ namespace Marabook.App
         {
             SyncPageTab();
             if (ComposedActive) _composed.RefreshComposition();
+            SyncBaseline(_pageSetup); // le pas « auto » se relit sur la composition neuve
             var handler = PageSetupChanged;
             if (handler != null) handler();
         }

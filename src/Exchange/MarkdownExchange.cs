@@ -223,9 +223,10 @@ namespace Marabook.Exchange
                     var info = new System.IO.FileInfo(path);
                     if (info.Length == 0 || info.Length > ImportedImages.MaxBytes) return null;
                     string stored;
-                    var faithful = Platform.Images.Faithful(System.IO.File.ReadAllBytes(path), extension, out stored); // fidèle : l'image d'un écrit (lot A, 05/12)
+                    var raw = System.IO.File.ReadAllBytes(path);
+                    var faithful = Platform.Images.Faithful(raw, extension, out stored); // fidèle : l'image d'un écrit (lot A, 05/12)
                     if (faithful == null || faithful.Length == 0) { ImportedImages.ReportSkipped(path); return null; }
-                    var id = Project.AddImage(faithful, stored);
+                    var id = Project.AddImage(faithful, stored, Tiff.IsCmyk(raw) ? raw : null, extension); // un TIFF CMJN garde ses encres (A8, 06/12)
                     return new TextRun { ImageId = id, Image = new ImageLayout { Name = System.IO.Path.GetFileName(path) } };
                 }
                 catch (Exception) { return null; }

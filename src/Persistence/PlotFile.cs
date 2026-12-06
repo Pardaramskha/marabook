@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -376,6 +376,9 @@ namespace Marabook.Persistence
                 public string TileKey, SourcePath, SourceName;
                 public uint Crc;
                 public long Size;
+                // Une image, ou son original d'imprimeur (A10 b, 06/12). Bytes null = elle dort
+                // dans SourcePath, comme une tuile : recopiée par bloc, puis reliée au fichier écrit.
+                public StoredBytes Stored;
             }
             internal readonly List<Entry> Entries = new List<Entry>();
             internal readonly HashSet<MapTileSet> TileSets = new HashSet<MapTileSet>();
@@ -412,6 +415,27 @@ namespace Marabook.Persistence
             /// <summary>Les tuiles de carte qui n'ont pas pu être reprises de leur .plot d'origine
             /// (fichier disparu ou remplacé pendant la session) : absentes du fichier écrit.</summary>
             public int LostTiles;
+            /// <summary>Les images qui dormaient dans un .plot et n'ont pu être ni recopiées ni relues
+            /// (fichier disparu ou remplacé pendant la session, sa copie « .bak » aussi) : absentes du fichier écrit.</summary>
+            public int LostImages;
+        }
+
+        /// <summary>L'entrée d'une image : ses octets s'ils sont en mémoire, sinon l'adresse où ils dorment.</summary>
+        private static SavePlan.Entry StoredEntry(string name, StoredBytes data, CompressionLevel level)
+        {
+            var entry = new SavePlan.Entry { Name = name, Level = level, Stored = data };
+            string path, source;
+            uint crc;
+            long size;
+            if (data.Asleep(out path, out source, out crc, out size))
+            {
+                entry.SourcePath = path;
+                entry.SourceName = source;
+                entry.Crc = crc;
+                entry.Size = size;
+            }
+            else entry.Bytes = data.Value;
+            return entry;
         }
 
         /// <summary>Sérialise le projet en entrées prêtes à écrire — sur le fil
@@ -459,7 +483,8 @@ namespace Marabook.Persistence
                 }
             foreach (var kv in project.Images)
             {
-                if (kv.Value.Bytes == null || textsOnly || !usedImages.Contains(kv.Key)) continue;
+                // Son poids, jamais ses octets : une image qui dort dans le .plot n'est pas relue pour être enregistrée (A10 b, 06/12).
+                if (kv.Value == null || kv.Value.Length == 0 || textsOnly || !usedImages.Contains(kv.Key)) continue;
                 // Un PNG, un JPEG ou un GIF est déjà compressé : le
                 // recompresser coûte des secondes par enregistrement sur
                 // un projet illustré et ne gagne rien (23/09). PIÈGE .NET 4 :
@@ -467,15 +492,13 @@ namespace Marabook.Persistence
                 // Stored), ce qui suffit — c'est la recherche LZ77 qui coûte.
                 var extension = kv.Value.Extension ?? "";
                 var packed = extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".gif";
-                plan.Entries.Add(new SavePlan.Entry
-                {
-                    Name = "images/" + kv.Key + extension,
-                    Bytes = kv.Value.Bytes,
-                    Level = packed ? CompressionLevel.NoCompression : CompressionLevel.Optimal
-                });
+                plan.Entries.Add(StoredEntry("images/" + kv.Key + extension, kv.Value.Data, packed ? CompressionLevel.NoCompression : CompressionLevel.Optimal));
                 // L'aperçu basse qualité de l'image (05/12) : affiché pendant que la vraie se décode.
                 if (kv.Value.Preview != null && kv.Value.Preview.Length > 0)
                     plan.Entries.Add(new SavePlan.Entry { Name = PreviewsFolder + kv.Key + ".webp", Bytes = kv.Value.Preview, Level = CompressionLevel.NoCompression });
+                // L'original d'imprimeur (A8, 06/12) : le TIFF CMJN dont l'image vient.
+                if (kv.Value.HasOriginal)
+                    plan.Entries.Add(StoredEntry(OriginalsFolder + kv.Key + OriginalExtensionOf(kv.Value), kv.Value.PrintData, CompressionLevel.Fastest));
             }
             foreach (var item in project.AllItems())
             {
@@ -529,6 +552,15 @@ namespace Marabook.Persistence
         private const string ReviewsEntry = "reviews/reviews.json";
         public const string PreviewsFolder = "previews/"; // les aperçus basse qualité des images (05/12)
         public const string FontsFolder = "fonts/"; // v48
+        public const string OriginalsFolder = "originals/"; // les originaux d'imprimeur des images (TIFF CMJN, 06/12)
+
+        private static string OriginalExtensionOf(ProjectImage image)
+        {
+            var extension = image.OriginalExtension ?? "";
+            if (extension.Length < 2 || extension.Length > 6 || extension[0] != '.') return ".tif";
+            for (var i = 1; i < extension.Length; i++) if (!char.IsLetterOrDigit(extension[i])) return ".tif";
+            return extension;
+        }
 
         /// <summary>Un nom d'entrée de police sûr : un simple nom de fichier, sans chemin.</summary>
         private static bool IsFontEntryName(string name)
@@ -634,7 +666,23 @@ namespace Marabook.Persistence
                                 var from = OpenTileSource(tileSources, entry.SourcePath);
                                 if (from != null && from.Entries.TryGetValue(entry.SourceName, out old) && old.Crc == entry.Crc && old.Size == entry.Size)
                                     copied = writer.Copy(entry.Name, from.Stream, old);
-                                if (!copied) { result.LostTiles++; index.Entries.Remove(entry.Name); }
+                                if (!copied && entry.Stored != null)
+                                {
+                                    // Une image qui ne se recopie pas (son fichier a bougé) : la relire — sa copie « .bak » est essayée aussi.
+                                    var awake = entry.Stored.Value;
+                                    if (awake != null)
+                                    {
+                                        digest = Digest.Of(awake, 0, awake.Length, null);
+                                        index.Entries[entry.Name] = digest;
+                                        writer.Add(entry.Name, awake, null, entry.Level, digest.Crc, digest.Size);
+                                        copied = true;
+                                    }
+                                }
+                                if (!copied)
+                                {
+                                    if (entry.Stored != null) result.LostImages++; else result.LostTiles++;
+                                    index.Entries.Remove(entry.Name);
+                                }
                                 continue;
                             }
                             if (located != null && located.TryGetValue(entry.Name, out old)
@@ -651,7 +699,8 @@ namespace Marabook.Persistence
                 catch (NotSupportedException)
                 {
                     // Au-delà de 4 Go (zip64) : ZipArchive sait, le copieur non.
-                    result.LostTiles = WriteWithZipArchive(plan, tempPath, index);
+                    result.LostImages = 0;
+                    result.LostTiles = WriteWithZipArchive(plan, tempPath, index, ref result.LostImages);
                     result.Copied = 0;
                     result.Packed = plan.Entries.Count;
                 }
@@ -679,6 +728,11 @@ namespace Marabook.Persistence
                         if (!plan.TileSets.Contains(orphan) && orphan.StoredIn(path, PlotTiles.SamePath)) orphan.Materialize(path, PlotTiles.SamePath);
                 }
 
+                // De même pour les images (A10 b, 06/12) : celles qui dorment dans ce fichier — ou dans sa
+                // copie « .bak », que l'échange va remplacer — et que ce plan n'écrit pas (retirées du texte,
+                // mais qu'un Ctrl+Z ramènerait) sont réveillées avant que le fichier ne change.
+                if (!textsOnly) WakeUnwrittenImages(plan, index, path);
+
                 if (File.Exists(path))
                 {
                     if (expectedSaveId != null)
@@ -704,9 +758,34 @@ namespace Marabook.Persistence
                         EntryDigest written;
                         if (entry.Tiles != null && index.Entries.TryGetValue(entry.Name, out written))
                             entry.Tiles.MarkStored(entry.TileKey, path, entry.Name, written.Crc, written.Size);
+                        // Chaque image écrite est reliée au fichier neuf ; ses octets, s'ils sont en mémoire, y restent.
+                        if (entry.Stored != null && index.Entries.TryGetValue(entry.Name, out written))
+                            entry.Stored.MarkStored(path, entry.Name, written.Crc, written.Size);
                     }
             }
             return result;
+        }
+
+        /// <summary>Réveille les images qui dorment dans le fichier qu'on va remplacer (ou dans sa
+        /// copie « .bak ») et que ce plan n'y réécrit pas. Appelé sous le verrou des lectures.</summary>
+        private static void WakeUnwrittenImages(SavePlan plan, ArchiveIndex index, string path)
+        {
+            var written = new HashSet<StoredBytes>();
+            foreach (var entry in plan.Entries)
+                if (entry.Stored != null && index.Entries.ContainsKey(entry.Name)) written.Add(entry.Stored);
+            var backup = path + ".bak";
+            Func<List<StoredBytes>> orphans = delegate
+            {
+                var list = new List<StoredBytes>();
+                foreach (var stored in StoredBytes.Sleeping())
+                    if (!written.Contains(stored) && (stored.SleepsIn(path, PlotTiles.SamePath) || stored.SleepsIn(backup, PlotTiles.SamePath))) list.Add(stored);
+                return list;
+            };
+            if (orphans().Count == 0) return;
+            // Les images d'un projet refermé n'ont pas à être relues : le ramasse-miettes passe d'abord.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            foreach (var stored in orphans()) stored.Materialize();
         }
 
         /// <summary>Une table de tuiles vivante, hors de ce plan, dort-elle dans le fichier qu'on va réécrire ?</summary>
@@ -745,7 +824,7 @@ namespace Marabook.Persistence
 
         /// <summary>L'écrivain d'avant le copieur : tout recompressé par
         /// ZipArchive. Gardé pour les archives hors de portée du copieur.</summary>
-        private static int WriteWithZipArchive(SavePlan plan, string tempPath, ArchiveIndex index)
+        private static int WriteWithZipArchive(SavePlan plan, string tempPath, ArchiveIndex index, ref int lostImages)
         {
             var lost = 0;
             using (var stream = new FileStream(tempPath, FileMode.Create))
@@ -753,8 +832,8 @@ namespace Marabook.Persistence
                 foreach (var entry in plan.Entries)
                 {
                     // Une tuile qui dort sur le disque : ici, il faut bien la relire.
-                    var bytes = entry.Bytes ?? PlotTiles.Read(entry.SourcePath, entry.SourceName, entry.Crc, entry.Size);
-                    if (bytes == null) { lost++; index.Entries.Remove(entry.Name); continue; }
+                    var bytes = entry.Bytes ?? (entry.Stored != null ? entry.Stored.Value : PlotTiles.Read(entry.SourcePath, entry.SourceName, entry.Crc, entry.Size));
+                    if (bytes == null) { if (entry.Stored != null) lostImages++; else lost++; index.Entries.Remove(entry.Name); continue; }
                     var zipEntry = archive.CreateEntry(entry.Name, entry.Level);
                     using (var entryStream = zipEntry.Open())
                     {
@@ -1116,6 +1195,7 @@ namespace Marabook.Persistence
             if (page.BaselineStepPt > 0) p["baselineStepPt"] = page.BaselineStepPt;
             if (page.ShowBaselineGrid) p["showBaselineGrid"] = true;
             p["showMargins"] = page.ShowMarginGuides;
+            if (page.ShowBleed) p["showBleed"] = true;
             p["lineNumbers"] = page.LineNumbers;
             p["hyphenation"] = page.Hyphenation;
             p["footerNumbers"] = page.FooterPageNumbers;
@@ -1892,11 +1972,15 @@ namespace Marabook.Persistence
                     if (id.Length == 0) continue;
                     try
                     {
-                        project.Images[id] = new ProjectImage
+                        var image = new ProjectImage { Extension = dot < 0 ? "" : file.Substring(dot) };
+                        // A10 b (06/12) : ses octets restent dans le fichier — lus quand on les demandera.
+                        if (index != null && index.Path != null && entry.Length > 0)
                         {
-                            Bytes = ReadBytes(entry, index),
-                            Extension = dot < 0 ? "" : file.Substring(dot)
-                        };
+                            image.Data.PutStored(index.Path, entry.FullName, entry.Crc32, entry.Length);
+                            index.Entries[entry.FullName] = new EntryDigest { Crc = entry.Crc32, Size = entry.Length }; // connue par son CRC, comme une tuile
+                        }
+                        else image.Bytes = ReadBytes(entry, index);
+                        project.Images[id] = image;
                         byte[] preview;
                         if (previews.TryGetValue(id, out preview)) project.Images[id].Preview = preview;
                     }
@@ -1904,6 +1988,29 @@ namespace Marabook.Persistence
                     {
                         Warn(warnings, "Image « " + entry.FullName
                             + " » illisible (" + error.Message + ") : ignorée.");
+                    }
+                }
+                // Les originaux d'imprimeur (A8, 06/12) : rattachés à leur image ; un original sans image est laissé.
+                foreach (var entry in archive.Entries)
+                {
+                    if (!entry.FullName.StartsWith(OriginalsFolder, StringComparison.Ordinal) || entry.Length <= 0) continue;
+                    var file = entry.FullName.Substring(OriginalsFolder.Length);
+                    var dot = file.IndexOf('.');
+                    ProjectImage owner;
+                    if (dot <= 0 || !project.Images.TryGetValue(file.Substring(0, dot), out owner)) continue;
+                    try
+                    {
+                        if (index != null && index.Path != null)
+                        {
+                            owner.PrintData.PutStored(index.Path, entry.FullName, entry.Crc32, entry.Length);
+                            index.Entries[entry.FullName] = new EntryDigest { Crc = entry.Crc32, Size = entry.Length };
+                        }
+                        else owner.Original = ReadBytes(entry, index);
+                        owner.OriginalExtension = file.Substring(dot);
+                    }
+                    catch (Exception error)
+                    {
+                        Warn(warnings, "L'original d'imprimeur « " + entry.FullName + " » est illisible (" + error.Message + ") : l'image reste, en RVB.");
                     }
                 }
 
@@ -2114,6 +2221,7 @@ namespace Marabook.Persistence
             if (page.BaselineStepPt < 0 || page.BaselineStepPt > 200) page.BaselineStepPt = 0;
             page.ShowBaselineGrid = Json.AsBool(Json.Field(p, "showBaselineGrid"), false);
             page.ShowMarginGuides = Json.AsBool(Json.Field(p, "showMargins"), true);
+            page.ShowBleed = Json.AsBool(Json.Field(p, "showBleed"), false);
             page.LineNumbers = Json.AsBool(Json.Field(p, "lineNumbers"), false);
             page.Hyphenation = Json.AsBool(Json.Field(p, "hyphenation"), true); // sans effet depuis la v36 (césure par style)
             page.FooterPageNumbers = Json.AsBool(Json.Field(p, "footerNumbers"), true);
@@ -2771,6 +2879,7 @@ namespace Marabook.Persistence
             // (mode avancé). Rien n'est écrit pour les défauts — un .plot sans cadre ne change pas.
             if (!string.IsNullOrEmpty(layout.Text)) r["itext"] = layout.Text; // lot D : bloc de texte
             if (layout.BlockKind == ImageLayout.BlockBox || layout.BlockKind == ImageLayout.BlockLead) r["ikind"] = layout.BlockKind;
+            if (layout.BlockHeight > 0) r["ibh"] = layout.BlockHeight; // 06/12 : la hauteur du bloc, tirée à la main
             if (!string.IsNullOrEmpty(layout.Alt)) r["ialt"] = layout.Alt;
             if (!string.IsNullOrEmpty(layout.Caption)) r["icap"] = layout.Caption;
             if (!string.IsNullOrEmpty(layout.Credit)) r["icred"] = layout.Credit;
@@ -2833,6 +2942,7 @@ namespace Marabook.Persistence
             layout.Text = Json.AsString(Json.Field(r, "itext"));
             var blockKind = Json.AsString(Json.Field(r, "ikind"));
             if (blockKind == ImageLayout.BlockBox || blockKind == ImageLayout.BlockLead) layout.BlockKind = blockKind;
+            layout.BlockHeight = Math.Max(0, Json.AsDouble(Json.Field(r, "ibh"), 0));
             layout.Alt = Json.AsString(Json.Field(r, "ialt"));
             layout.Caption = Json.AsString(Json.Field(r, "icap"));
             layout.Credit = Json.AsString(Json.Field(r, "icred"));

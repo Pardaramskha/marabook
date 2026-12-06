@@ -45,6 +45,9 @@ namespace Marabook.Persistence
             sb.Append("    sommaire, sur son élément.\r\n\r\n");
             sb.Append("images/\r\n");
             sb.Append("    Les images du projet (portraits, illustrations, couvertures), telles qu'importées.\r\n\r\n");
+            sb.Append("originals/\r\n");
+            sb.Append("    Les fichiers TIFF en CMJN dont certaines images viennent, sous le même identifiant :\r\n");
+            sb.Append("    « images/ » en garde la version d'écran, ceci est le fichier pour l'imprimeur.\r\n\r\n");
             sb.Append("research/\r\n");
             sb.Append("    Les documents de recherche, dans leur format d'origine (PDF, image, texte…).\r\n\r\n");
             sb.Append("cartes/<id>/<niveau>/<x>_<y>.jpg\r\n");

@@ -22,6 +22,8 @@ namespace Marabook.Print
         /// <summary>UN BLOC DE TEXTE (lot D, 05/12) : son genre (ImageLayout.BlockPull…),
         /// null pour une image. Ses lignes sont dans CaptionLines, DANS le cadre.</summary>
         public string Block;
+        /// <summary>Le bloc de texte, à hauteur fixée, ne montre pas tout son texte (06/12).</summary>
+        public bool BlockOverset;
 
         /// <summary>Un emplacement d'image encore vide (lot D, 05/12) : son cadre
         /// se voit à l'écran, rien ne s'imprime.</summary>
@@ -284,6 +286,13 @@ namespace Marabook.Print
         {
             if (!_setup.BaselineGrid) return 0;
             if (_setup.BaselineStepPt > 0) return Math.Max(4, _setup.BaselineStepPt * 96.0 / 72.0);
+            return AutoGridStepPx();
+        }
+
+        /// <summary>Le pas « auto » de la grille, en px, que la grille soit
+        /// posée ou non (06/12 : le ruban l'affiche à côté de « auto »).</summary>
+        public double AutoGridStepPx()
+        {
             var body = _styles.Find("body");
             if (body == null) return 0;
             var lowest = double.MaxValue;
@@ -849,13 +858,14 @@ namespace Marabook.Print
                         }
                         if (adjusted)
                         {
-                            double kept = 0;
+                            // Le bas des lignes gardées — sur la grille quand elle est posée (06/12).
+                            var keptEnd = y;
                             for (var k = 0; k < fit && lineIndex + k < paragraph.Lines.Count; k++)
-                                kept += paragraph.Lines[lineIndex + k].Height;
+                                keptEnd = SnapY(keptEnd) + paragraph.Lines[lineIndex + k].Height;
                             page.WidowMarks.Add(new WidowMark
                             {
                                 ParagraphIndex = p,
-                                Y = Math.Min(y + kept, top + contentHeight - 14),
+                                Y = Math.Min(keptEnd, top + contentHeight - 14),
                                 Disabled = allow
                             });
                         }
@@ -1419,7 +1429,8 @@ namespace Marabook.Print
                 ? new Box(-bleed, -bleed, Current.PageWidthPx + 2 * bleed, Current.PageHeightPx + 2 * bleed)
                 : new Box(left, top, contentWidth, contentHeight);
             // UN BLOC DE TEXTE (lot D) : sa largeur est la sienne (celle de sa zone
-            // s'il n'en a pas), sa HAUTEUR celle de son texte — elle ne se règle pas.
+            // s'il n'en a pas), sa HAUTEUR celle de son texte — ou celle qu'on lui
+            // a tirée à la main (06/12), quel que soit son texte.
             BlockText block = null;
             if (run.IsTextBlock)
             {
@@ -1433,7 +1444,7 @@ namespace Marabook.Print
                 blockWidth = Math.Max(Math.Min(BlockMinWidthPx, area.Width), blockWidth);
                 block = ComposeBlock(layout, blockWidth);
                 layout.Width = blockWidth;
-                layout.Height = block.Height;
+                layout.Height = layout.BlockHeight > 0 ? Math.Max(BlockMinHeightPx, Math.Min(layout.BlockHeight, area.Height)) : block.Height;
             }
             var rotation = layout.Framed ? ImageFrame.Normalize(layout.Rotation) : 0;
             double w, h;
@@ -1517,15 +1528,23 @@ namespace Marabook.Print
                 Front = layout.IsFront,
                 PixelWidth = pixelWidth,
                 PixelHeight = pixelHeight,
-                Look = LookOf(layout, figure) + (block == null ? "" : "|b|" + layout.ActiveBlockKind + "|" + (layout.Text ?? ""))
+                Look = LookOf(layout, figure) + (block == null ? "" : "|b|" + layout.ActiveBlockKind + "|" + layout.BlockHeight.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "|" + (layout.Text ?? ""))
             };
             if (block != null)
             {
                 placed.Block = layout.ActiveBlockKind;
                 placed.CaptionLeft = rect.X + block.PadX;
                 placed.CaptionLines = new List<PlacedLine>();
+                // Une hauteur fixée (06/12) : plus haute que le texte, un exergue s'y
+                // centre entre ses filets, les autres genres restent en tête ; plus
+                // basse, les lignes qui n'y tiennent pas ne se posent pas.
+                var slack = rect.Height - block.Height;
+                var shift = slack > 0 && placed.Block == ImageLayout.BlockPull ? slack / 2 : 0;
                 foreach (var line in block.Lines)
-                    placed.CaptionLines.Add(new PlacedLine { ParagraphIndex = -1, LineIndex = line.LineIndex, Y = rect.Y + line.Y, Line = line.Line });
+                {
+                    if (line.Y + line.Line.Height > rect.Height + 0.5) { placed.BlockOverset = true; continue; } // tant qu'elle tient dans le cadre, la ligne se montre
+                    placed.CaptionLines.Add(new PlacedLine { ParagraphIndex = -1, LineIndex = line.LineIndex, Y = rect.Y + shift + line.Y, Line = line.Line });
+                }
                 return placed;
             }
             if (layout.IsContour) TraceContour(placed, run, bounds.Height);
@@ -1545,6 +1564,8 @@ namespace Marabook.Print
 
         /// <summary>Un bloc de texte ne se compose pas plus étroit.</summary>
         public const double BlockMinWidthPx = 60;
+        /// <summary>…ni plus bas, à la main comme d'office.</summary>
+        public const double BlockMinHeightPx = 24;
 
         /// <summary>Le fond d'un encadré, et le trait des filets d'un exergue.</summary>
         public const string BlockBoxFill = "#EEECE6";
@@ -1600,7 +1621,7 @@ namespace Marabook.Print
                     y += composed.Lines[k].Height;
                 }
             }
-            block.Height = Math.Max(24, y + padY);
+            block.Height = Math.Max(BlockMinHeightPx, y + padY);
             return block;
         }
 

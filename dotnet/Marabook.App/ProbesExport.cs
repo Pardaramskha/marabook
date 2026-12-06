@@ -57,6 +57,14 @@ namespace Marabook.App
             return ExportPresets.Find(ExportPresets.BuiltIn(), id).Clone();
         }
 
+        /// <summary>De quoi lire un échec de couverture : son format, son poids, ses octets lus ou non.</summary>
+        private static string CoverNoteForProbe(MainWindow shell, string id)
+        {
+            var stored = id == null || shell.Project == null ? null : shell.Project.FindImage(id);
+            if (stored == null) return id == null ? "" : " (image " + id + " absente du magasin)";
+            return " (" + stored.Extension + ", " + stored.Length + " octets, " + (stored.Bytes == null ? "ILLISIBLES — " + stored.Data.Describe() : "lus") + ")";
+        }
+
         private static async Task ProbeExport(MainWindow shell)
         {
             var project = shell.Project;
@@ -482,7 +490,7 @@ namespace Marabook.App
                 using (var zip = ZipFile.OpenRead(path))
                 {
                     Check(zip.GetEntry("mimetype") != null && zip.GetEntry("OEBPS/content.opf") != null, "EPUB Publiable : un EPUB écrit (" + done.Texts.Count + " écrits)");
-                    Check((meta.CoverImageId != null) == (zip.GetEntry("OEBPS/cover.xhtml") != null), "…avec la couverture du livre quand il en a une");
+                    Check((meta.CoverImageId != null) == (zip.GetEntry("OEBPS/cover.xhtml") != null), "…avec la couverture du livre quand il en a une" + CoverNoteForProbe(shell, meta.CoverImageId));
                 }
                 Check(ZipText(path, "OEBPS/content.opf").Contains(Epub.Esc(meta.Title)), "…et le titre du livre dans ses métadonnées");
                 var epubProblems = EpubCheck.Verify(path);

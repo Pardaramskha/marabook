@@ -74,6 +74,11 @@ namespace Marabook.Model
         public string Text;
         /// <summary>Le genre du bloc ; null = exergue.</summary>
         public string BlockKind;
+        /// <summary>La hauteur d'un bloc de texte TIRÉE À LA MAIN, en px (06/12,
+        /// Rémi) ; 0 = elle suit son texte. Fixée, le bloc garde sa taille quel
+        /// que soit son texte : ce qui n'y tient pas ne se montre pas (un
+        /// repère rouge le signale à l'écran), comme un bloc en excès d'InDesign.</summary>
+        public double BlockHeight;
 
         public string ActiveBlockKind { get { return BlockKind == BlockBox || BlockKind == BlockLead ? BlockKind : BlockPull; } }
 
@@ -256,7 +261,7 @@ namespace Marabook.Model
         {
             if (other == null) return false;
             return Name == other.Name && (Text ?? "") == (other.Text ?? "") && (BlockKind ?? "") == (other.BlockKind ?? "")
-                && Close(Width, other.Width) && Close(Height, other.Height)
+                && Close(Width, other.Width) && Close(Height, other.Height) && Close(BlockHeight, other.BlockHeight)
                 && CloseOpt(X, other.X) && CloseOpt(Y, other.Y)
                 && Wrap == other.Wrap && Free == other.Free
                 && (Alt ?? "") == (other.Alt ?? "") && (Caption ?? "") == (other.Caption ?? "") && (Credit ?? "") == (other.Credit ?? "")

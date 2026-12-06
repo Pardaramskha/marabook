@@ -252,6 +252,9 @@ namespace Marabook.Model
                 }
                 // TIFF : les balises ImageWidth (256) et ImageLength (257) du premier répertoire.
                 if (Tiff.IsTiff(b)) return Tiff.TryReadSize(b, out width, out height);
+                // SVG (A5 bis, 06/12) : sa taille nominale, en pixels d'écran — il n'a pas de pixels à lui.
+                if (b.Length > 4 && (b[0] == '<' || b[0] == 0xEF || b[0] == ' ' || b[0] == '\r' || b[0] == '\n' || b[0] == '\t') && VectorImage.IsSvg(b))
+                    return VectorImage.TryReadSize(b, out width, out height);
                 if (b.Length > 4 && b[0] == 0xFF && b[1] == 0xD8)
                 {
                     var i = 2;

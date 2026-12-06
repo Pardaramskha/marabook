@@ -27,10 +27,26 @@ namespace Marabook.Persistence
         /// <summary>Pour la sonde et les tests : le nombre de tuiles lues sur le disque depuis le lancement.</summary>
         public static long Reads;
 
-        static PlotTiles() { MapTileSet.Reader = Read; }
+        static PlotTiles() { MapTileSet.Reader = Read; StoredBytes.Reader = ReadImage; }
 
         /// <summary>À appeler une fois avant toute lecture : branche le lecteur sur le modèle.</summary>
-        public static void Install() { MapTileSet.Reader = Read; }
+        public static void Install() { MapTileSet.Reader = Read; StoredBytes.Reader = ReadImage; }
+
+        /// <summary>Les octets d'une image qui dort dans un .plot (A10 b, 06/12). Si le
+        /// fichier ne la porte plus telle qu'attendue, sa copie de la veille (« .bak »,
+        /// que chaque enregistrement laisse à côté) est essayée : mêmes octets, même CRC.</summary>
+        public static byte[] ReadImage(string path, string entry, uint crc, long size)
+        {
+            return ReadSafely(path, entry, crc, size) ?? (path == null ? null : ReadSafely(path + ".bak", entry, crc, size));
+        }
+
+        /// <summary>Un fichier remplacé par autre chose qu'un .plot ne doit rien faire lever : null.</summary>
+        private static byte[] ReadSafely(string path, string entry, uint crc, long size)
+        {
+            try { return Read(path, entry, crc, size); }
+            catch (InvalidDataException) { return null; }
+            catch (EndOfStreamException) { return null; }
+        }
 
         public static bool SamePath(string a, string b)
         {

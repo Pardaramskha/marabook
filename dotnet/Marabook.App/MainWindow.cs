@@ -3294,6 +3294,11 @@ namespace Marabook.App
                 ShowToast(null, "Carte incomplète", project.Name,
                     TimeSystem.Count(outcome.Result.LostTiles, "tuile de carte n'a pas pu être relue", "tuiles de carte n'ont pas pu être relues")
                     + " dans le fichier d'origine (déplacé ou remplacé pendant la session) : le projet est enregistré sans elles. La version d'avant est dans les sauvegardes ; réimportez l'image au besoin.", 14);
+            // A10 b (06/12) : de même pour des images qui dormaient dans le fichier et n'ont pu être ni recopiées ni relues.
+            if (outcome.Result.LostImages > 0)
+                ShowToast(null, "Images manquantes", project.Name,
+                    TimeSystem.Count(outcome.Result.LostImages, "image n'a pas pu être relue", "images n'ont pas pu être relues")
+                    + " dans le fichier d'origine (déplacé ou remplacé pendant la session) : le projet est enregistré sans elles. La version d'avant est dans les sauvegardes ; réimportez-les au besoin.", 14);
             if (outcome.BackupError != null && !_backupWarned)
             {
                 _backupWarned = true;

@@ -33,6 +33,28 @@ namespace Marabook.App
 
         private const double PageGapPx = 18;
 
+        /// <summary>Le pas « auto » de la grille de lignes pour cet écrit, en px ; 0 sans écrit.</summary>
+        internal double AutoGridStepPx { get { return _engine == null || _item == null ? 0 : _engine.AutoGridStepPx(); } }
+
+        /// <summary>Le fond perdu montré autour des pages (06/12), en px : celui
+        /// du livre de l'écrit, 3 mm hors livre ; 0 quand il n'est pas affiché.</summary>
+        internal double BleedPx
+        {
+            get
+            {
+                if (_setup == null || !_setup.ShowBleed || _calmLook) return 0;
+                var book = _item == null || _item.IsOutOfBook ? null : _item.EnclosingBook();
+                var mm = book != null && book.Book != null ? book.Book.BleedMm : 3;
+                return Math.Max(0, Math.Min(20, mm)) * PageSetup.PxPerMm;
+            }
+        }
+
+        /// <summary>L'écart entre deux pages : élargi quand le fond perdu se montre, pour que deux cadres ne se chevauchent pas.</summary>
+        private double PageGap
+        {
+            get { var bleed = BleedPx; return bleed > 0 ? Math.Max(PageGapPx, 2 * bleed + 8) : PageGapPx; }
+        }
+
         private readonly Grid _column;      // pages + overlay, centered
         private readonly StackPanel _pages;
 
@@ -402,6 +424,7 @@ namespace Marabook.App
             // muette (1.0.3).
             PointerCaptureLost += delegate { CancelTextDrag(); };
             InitImageDrop(); // un fichier image glissé depuis l'Explorateur (0.50.0)
+            InitPan(); // le clic molette déplace la page (06/12)
         }
 
         public bool HasItem { get { return _item != null; } }
@@ -642,7 +665,7 @@ namespace Marabook.App
             for (var k = 0; k < _pages.Children.Count; k++)
             {
                 var slot = (PageSlot)_pages.Children[k];
-                slot.Margin = new Thickness(0, k == 0 ? 0 : PageGapPx, 0, 0);
+                slot.Margin = new Thickness(0, k == 0 ? 0 : PageGap, 0, 0);
                 slot.Page.InvalidateMeasure();
                 slot.Page.InvalidateVisual();
             }
@@ -806,7 +829,7 @@ namespace Marabook.App
         {
             var laidOut = LaidOutPageTop(pageIndex);
             if (laidOut >= 0) return laidOut;
-            var stride = _engine.Current.PageHeightPx + PageGapPx;
+            var stride = _engine.Current.PageHeightPx + PageGap;
             var j = Math.Min(pageIndex, _pages.Children.Count) - 1;
             while (j >= 0 && LaidOutPageTop(j) < 0) j--;
             if (j < 0) return pageIndex * stride;
@@ -924,6 +947,7 @@ namespace Marabook.App
         private sealed class PageElement : Control
         {
             private static readonly IBrush PageShadow = FrozenShadow();
+            private static readonly Pen BleedPen = new Pen(new SolidColorBrush(Color.FromRgb(0xE0, 0x2B, 0x2B)), 1);
             private readonly ComposedView _owner;
             private readonly int _index;
             public bool Stale; // dessinée en papier nu, loin de la fenêtre (22/09)
@@ -963,9 +987,15 @@ namespace Marabook.App
                 if (!_owner._calmLook) dc.DrawRectangle(PageShadow, null, new Rect(2, 4, w, h));
                 dc.DrawRectangle(Chrome.PaperBg, new Pen(Chrome.Border, 1),
                     new Rect(0.5, 0.5, w - 1, h - 1));
+                // Le fond perdu (06/12) : son cadre rouge, hors de la page.
+                var bleed = _owner.BleedPx;
+                if (bleed > 0)
+                    dc.DrawRectangle(null, BleedPen, new Rect(-bleed + 0.5, -bleed + 0.5, w + 2 * bleed - 1, h + 2 * bleed - 1));
                 if (!_owner.IsPageNear(this)) { Stale = true; return; } // rendu paresseux (22/09)
                 Stale = false;
-                ComposedRenderer.DrawPage(dc, composition, _index, true); // la note ouverte se dessine comme les autres (27/09)
+                ComposedRenderer.ScreenBleedPx = bleed;
+                try { ComposedRenderer.DrawPage(dc, composition, _index, true); } // la note ouverte se dessine comme les autres (27/09)
+                finally { ComposedRenderer.ScreenBleedPx = 0; }
             }
         }
 

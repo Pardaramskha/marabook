@@ -197,6 +197,35 @@ namespace Marabook.App
                 setup = composition.Setup;
                 Check(!setup.BaselineGrid && Math.Abs(composition.GridStepPx) < 0.01 && offGrid(composition) == looseLines, "la grille éteinte, la page reprend sa composition d'avant");
 
+                // ------------------------------------------------ correctifs du 06/12 : le pas « auto », les fonds perdus, la main
+                var autoLabel = editor.BaselineAutoLabelForProbe;
+                Check(autoLabel != null && autoLabel.StartsWith("Pas : auto (") && autoLabel.EndsWith(" pt)"), "le pas « auto » de la grille montre sa valeur entre parenthèses : « " + autoLabel + " »");
+                var bleedToggle = editor.BleedToggleForProbe;
+                var secondTop = composed.PageTopForProbe(1);
+                Check(bleedToggle != null && bleedToggle.IsChecked != true && composed.BleedPx == 0, "le ruban offre « Fonds perdus », éteint d'office");
+                Toggle(bleedToggle, true);
+                await Settle();
+                await Settle();
+                Check(composed.CurrentComposition.Setup.ShowBleed && Math.Abs(composed.BleedPx - 3 * PageSetup.PxPerMm) < 0.01 && composed.PageTopForProbe(1) > secondTop + 8,
+                    "« Fonds perdus » : un cadre à 3 mm autour de chaque page, les pages s'écartent pour lui faire place");
+                editor.SelectRibbonTabForProbe("Mise en page");
+                await Settle();
+                Shot(shell, "images-correctifs-fonds-perdus.png");
+                editor.SelectRibbonTabForProbe("Texte");
+                Toggle(bleedToggle, false);
+                await Settle();
+                await Settle();
+                Check(composed.BleedPx == 0 && Math.Abs(composed.PageTopForProbe(1) - secondTop) < 1.5, "…éteint, les pages reprennent leur place");
+                var offsetBefore = composed.Offset;
+                composed.PanForProbe(new Point(300, 300), new Point(300, 140));
+                Check(composed.PanningForProbe && Math.Abs(composed.Offset.Y - (offsetBefore.Y + 160)) < 1.5, "le clic molette maintenu attrape la page : tirée de 160 px vers le haut, elle défile d'autant (" + (composed.Offset.Y - offsetBefore.Y).ToString("0") + " px)");
+                composed.PanForProbe(new Point(300, 300), new Point(300, 9000));
+                Check(Math.Abs(composed.Offset.Y) < 0.5, "…et s'arrête au bout du défilement");
+                composed.EndPanForProbe();
+                Check(!composed.PanningForProbe, "…relâché, la main rend la souris");
+                composed.Offset = offsetBefore;
+                await Settle();
+
                 // ------------------------------------------------ D1 : la souris et les flèches
                 var left = composition.LeftPxFor(0);
                 var firstOfSecond = composition.Pages[0].Lines.First(delegate(PlacedLine placed) { return placed.Column == 1; });
@@ -503,6 +532,39 @@ namespace Marabook.App
                 foreach (var page in composition.Pages) foreach (var image in page.Images) if (image.Block != null) kinds.Add(image.Block);
                 Check(kinds.Count == 3 && kinds.Contains(ImageLayout.BlockLead) && kinds.Contains(ImageLayout.BlockPull) && kinds.Contains(ImageLayout.BlockBox), "l'écrit porte ses trois blocs");
                 Shot(shell, "images-d12-encadre.png");
+
+                // ------------------------------------------------ correctif du 06/12 : le bloc se tire en hauteur
+                var blockHeightBefore = blockImage.Rect.Height;
+                var blockWidthBefore = blockImage.Rect.Width;
+                var bottomHandle = composed.ImagePointForProbe(0.5, 1).Value;
+                Check(composed.ImagePressAt(bottomHandle), "la poignée du bas d'un bloc de texte se saisit");
+                composed.ImageDragTo(new Point(bottomHandle.X, bottomHandle.Y + 70), false);
+                composed.ImageReleaseAt(new Point(bottomHandle.X, bottomHandle.Y + 70));
+                await Settle();
+                blockImage = composed.SelectedPlacedImage(out blockPage);
+                Check(blockImage != null && Math.Abs(blockImage.Rect.Height - (blockHeightBefore + 70)) < 3 && Math.Abs(blockImage.Rect.Width - blockWidthBefore) < 0.6 && !blockImage.BlockOverset && blockImage.Run.Image.BlockHeight > 0,
+                    "…tirée de 70 px, le bloc grandit d'autant sans attendre son texte (" + (blockImage == null ? 0 : blockImage.Rect.Height).ToString("0") + " px contre " + blockHeightBefore.ToString("0") + "), sa largeur ne bouge pas");
+                await Settle();
+                panel = shell.ImagePanelForProbe;
+                var blockHeightChoice = panel == null ? null : Tagged<ComboBox>(panel, "image-block-height");
+                Check(blockHeightChoice != null && blockHeightChoice.SelectedIndex == 1, "…le panneau dit sa hauteur « Fixée »");
+                Shot(shell, "images-correctifs-bloc-haut.png");
+                bottomHandle = composed.ImagePointForProbe(0.5, 1).Value;
+                Check(composed.ImagePressAt(bottomHandle), "la poignée se reprend");
+                composed.ImageDragTo(new Point(bottomHandle.X, bottomHandle.Y - (blockHeightBefore + 70 - 34)), false);
+                composed.ImageReleaseAt(new Point(bottomHandle.X, bottomHandle.Y - (blockHeightBefore + 70 - 34)));
+                await Settle();
+                blockImage = composed.SelectedPlacedImage(out blockPage);
+                Check(blockImage != null && blockImage.Rect.Height < blockHeightBefore - 5 && blockImage.BlockOverset,
+                    "…remontée sous son texte, le bloc garde la hauteur tirée (" + (blockImage == null ? 0 : blockImage.Rect.Height).ToString("0") + " px) et signale le texte en excès");
+                Shot(shell, "images-correctifs-bloc-bas.png");
+                panel = shell.ImagePanelForProbe;
+                blockHeightChoice = panel == null ? null : Tagged<ComboBox>(panel, "image-block-height");
+                if (blockHeightChoice != null) blockHeightChoice.SelectedIndex = 0;
+                await Settle();
+                blockImage = composed.SelectedPlacedImage(out blockPage);
+                Check(blockImage != null && Math.Abs(blockImage.Rect.Height - blockHeightBefore) < 1.5 && !blockImage.BlockOverset && blockImage.Run.Image.BlockHeight == 0,
+                    "« Suit le texte » au panneau : le bloc reprend la hauteur de son texte");
                 try
                 {
                     var pdf = PdfWriter.Build(new[] { new PdfPart { Composition = composition } }, new PdfExportOptions { Title = "Sonde" });

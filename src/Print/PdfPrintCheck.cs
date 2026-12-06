@@ -14,6 +14,8 @@ namespace Marabook.Print
         public double WidthMm, HeightMm; // 0 = celle de la première page
         public bool Consistency = true;  // l'homogénéité d'une page à l'autre
         public bool Fonts = true;        // les polices incorporées
+        public bool Images = true;       // la résolution des images, à la taille où elles sont posées (A11, 06/12)
+        public double MinPpi = 300;
     }
 
     public class PrintCheckLine
@@ -61,7 +63,7 @@ namespace Marabook.Print
     /// (ses objets sont chiffrés) : l'Unlocker d'abord.</summary>
     public static class PdfPrintCheck
     {
-        public const string CheckBleed = "Fonds perdus", CheckSize = "Taille", CheckConsistency = "Homogénéité", CheckFonts = "Polices", CheckFile = "Fichier";
+        public const string CheckBleed = "Fonds perdus", CheckSize = "Taille", CheckConsistency = "Homogénéité", CheckFonts = "Polices", CheckImages = "Images", CheckFile = "Fichier";
         private const double PtToMm = 25.4 / 72.0;
         private const double Tolerance = 0.5; // mm
 
@@ -82,6 +84,7 @@ namespace Marabook.Print
             public double[] Media, Crop, Trim, Bleed, Art;
             public bool Rotated;
             public Dictionary<string, object> Resources;
+            public object Contents;
             public double[] Finished { get { return Trim ?? Art ?? Crop ?? Media; } }
             public double WidthMm { get { var b = Finished; return b == null ? 0 : (Rotated ? b[3] - b[1] : b[2] - b[0]) * PtToMm; } }
             public double HeightMm { get { var b = Finished; return b == null ? 0 : (Rotated ? b[2] - b[0] : b[3] - b[1]) * PtToMm; } }
@@ -126,7 +129,8 @@ namespace Marabook.Print
             if (options.Bleed) Bleed(report, pages, options);
             if (options.Consistency) Consistency(report, pages);
             if (options.Fonts) Fonts(report, pdf, pages);
-            if (!options.Size && !options.Bleed && !options.Consistency && !options.Fonts) report.Add(CheckFile, PrintCheckLine.Note, "Rien n'est coché : rien n'a été vérifié.");
+            if (options.Images) Images(report, pdf, pages, options);
+            if (!options.Size && !options.Bleed && !options.Consistency && !options.Fonts && !options.Images) report.Add(CheckFile, PrintCheckLine.Note, "Rien n'est coché : rien n'a été vérifié.");
             return report;
         }
 
@@ -153,7 +157,8 @@ namespace Marabook.Print
                     Trim = Box(pdf, node.ContainsKey("TrimBox") ? node["TrimBox"] : null),
                     Bleed = Box(pdf, node.ContainsKey("BleedBox") ? node["BleedBox"] : null),
                     Art = Box(pdf, node.ContainsKey("ArtBox") ? node["ArtBox"] : null),
-                    Resources = pdf.Dict(own.ContainsKey("Resources") ? own["Resources"] : null)
+                    Resources = pdf.Dict(own.ContainsKey("Resources") ? own["Resources"] : null),
+                    Contents = node.ContainsKey("Contents") ? node["Contents"] : null
                 };
                 var rotate = pdf.Resolve(own.ContainsKey("Rotate") ? own["Rotate"] : null);
                 if (rotate is double) { var turns = ((int)(double)rotate % 360 + 360) % 360; info.Rotated = turns == 90 || turns == 270; }
@@ -435,6 +440,270 @@ namespace Marabook.Print
             if (run.MissingPage.ContainsKey(name)) return;
             run.Missing.Add(name);
             run.MissingPage[name] = run.Page;
+        }
+
+        // ------------------------------------------------------------ la résolution des images (A11, 06/12)
+
+        /// <summary>Ce que le tour des pages relève des images : chaque image
+        /// POSÉE compte (la même image posée deux fois à deux tailles a deux
+        /// résolutions).</summary>
+        private sealed class ImageRun
+        {
+            public PdfLite Pdf;
+            public double MinPpi;
+            public int Page, Measured, Flat, LineArt, Under, Low, Unread;
+            public double Least = double.MaxValue;
+            public int LeastPage;
+            public readonly List<int> UnderPages = new List<int>();
+            public readonly Dictionary<object, bool> Uniform = new Dictionary<object, bool>(ReferenceComparer.Instance);
+            public long Guard;
+        }
+
+        /// <summary>LA RÉSOLUTION DES IMAGES : les pixels de chaque image,
+        /// divisés par la taille à laquelle la page la pose (la matrice
+        /// courante au moment du « Do »). C'est la résolution EFFECTIVE, celle
+        /// que l'imprimeur regarde — pas celle que le fichier d'image déclare.
+        /// Les aplats (une image d'un pixel étirée, un noir que son masque
+        /// dose) et les images au trait (1 bit) ne se mesurent pas à 300 ppp.</summary>
+        private static void Images(PrintCheckReport report, PdfLite pdf, List<PageInfo> pages, PrintCheckOptions options)
+        {
+            var run = new ImageRun { Pdf = pdf, MinPpi = options.MinPpi > 0 ? options.MinPpi : 300 };
+            for (var i = 0; i < pages.Count; i++)
+            {
+                run.Page = i + 1;
+                try
+                {
+                    var bytes = PageContent(run, pages[i].Contents);
+                    if (bytes != null) Walk(run, bytes, pages[i].Resources, new double[] { 1, 0, 0, 1, 0, 0 }, 0);
+                }
+                catch (Exception) { run.Unread++; }
+            }
+            var wanted = Math.Round(run.MinPpi).ToString("0", CultureInfo.InvariantCulture);
+            if (run.Measured == 0)
+                report.Add(CheckImages, PrintCheckLine.Note, run.Unread > 0 ? "Le contenu des pages n'a pas pu être lu : la résolution des images n'a pas été mesurée."
+                    : run.LineArt > 0 ? "Aucune image en tons continus dans ce fichier : rien à mesurer à " + wanted + " ppp."
+                    : "Aucune image dans ce fichier : rien à mesurer.");
+            else if (run.Under == 0)
+                report.Add(CheckImages, PrintCheckLine.Ok, (run.Measured == 1 ? "L'image a " + Ppi(run.Least) + " à la taille où elle est posée"
+                    : "Les " + run.Measured + " images ont au moins " + wanted + " ppp à la taille où elles sont posées — la plus basse : " + Ppi(run.Least) + ", page " + run.LeastPage)
+                    + " (demandé : " + wanted + " ppp).");
+            else
+                report.Add(CheckImages, PrintCheckLine.Problem, (run.Measured == 1 ? "L'image est" : run.Under == 1 ? "Une image sur " + run.Measured + " est" : run.Under + " images sur " + run.Measured + " sont")
+                    + " sous les " + wanted + " ppp à la taille où " + (run.Under == 1 ? "elle est posée" : "elles sont posées") + " : " + PagesLabel(run.UnderPages)
+                    + ". La plus basse : " + Ppi(run.Least) + ", page " + run.LeastPage
+                    + (run.Low > 0 ? " — " + (run.Low == 1 ? "une image est" : run.Low + " images sont") + " sous la moitié du seuil : les pixels se verront à l'impression." : "."));
+            if (run.LineArt > 0)
+                report.Add(CheckImages, PrintCheckLine.Note, (run.LineArt == 1 ? "Une image au trait (1 bit) n'a pas été mesurée" : run.LineArt + " images au trait (1 bit) n'ont pas été mesurées") + " : leur standard est de 600 à 1 200 ppp, pas " + wanted + ".");
+            if (run.Unread > 0 && run.Measured > 0)
+                report.Add(CheckImages, PrintCheckLine.Note, (run.Unread == 1 ? "Le contenu d'une page n'a" : "Le contenu de " + run.Unread + " pages n'a") + " pas pu être lu : ses images n'ont pas été mesurées.");
+        }
+
+        private static string Ppi(double value)
+        {
+            return Math.Round(value).ToString("0", CultureInfo.InvariantCulture) + " ppp";
+        }
+
+        /// <summary>Le contenu d'une page : son flux, ou ses flux mis bout à bout (un opérateur peut enjamber deux flux).</summary>
+        private static byte[] PageContent(ImageRun run, object contents)
+        {
+            var pdf = run.Pdf;
+            var resolved = pdf.Resolve(contents);
+            var parts = new List<PdfStream>();
+            var one = resolved as PdfStream;
+            if (one != null) parts.Add(one);
+            var many = resolved as List<object>;
+            if (many != null) foreach (var part in many) { var stream = pdf.Resolve(part) as PdfStream; if (stream != null) parts.Add(stream); }
+            if (parts.Count == 0) return null;
+            using (var buffer = new System.IO.MemoryStream())
+            {
+                foreach (var part in parts)
+                {
+                    var bytes = pdf.Decode(part);
+                    if (bytes == null) { run.Unread++; return null; }
+                    buffer.Write(bytes, 0, bytes.Length);
+                    buffer.WriteByte((byte)'\n');
+                }
+                return buffer.ToArray();
+            }
+        }
+
+        /// <summary>m puis ctm : la matrice d'un « cm » s'applique AVANT celle qui courait.</summary>
+        private static double[] Mul(double[] m, double[] c)
+        {
+            return new[]
+            {
+                m[0] * c[0] + m[1] * c[2], m[0] * c[1] + m[1] * c[3],
+                m[2] * c[0] + m[3] * c[2], m[2] * c[1] + m[3] * c[3],
+                m[4] * c[0] + m[5] * c[2] + c[4], m[4] * c[1] + m[5] * c[3] + c[5]
+            };
+        }
+
+        private static double[] Matrix(PdfLite pdf, object value)
+        {
+            var list = pdf.Resolve(value) as List<object>;
+            if (list == null || list.Count != 6) return null;
+            var matrix = new double[6];
+            for (var i = 0; i < 6; i++)
+            {
+                var number = pdf.Resolve(list[i]);
+                if (!(number is double)) return null;
+                matrix[i] = (double)number;
+            }
+            return matrix;
+        }
+
+        private static double Number(PdfLite pdf, Dictionary<string, object> dict, string key, string shortKey = null)
+        {
+            var value = pdf.Get(dict, key);
+            if (value == null && shortKey != null) value = pdf.Get(dict, shortKey);
+            return value is double ? (double)value : 0;
+        }
+
+        /// <summary>Suit un flux de contenu : la pile des états graphiques (q, Q),
+        /// la matrice courante (cm), et chaque objet posé (Do) — une image se
+        /// mesure, un formulaire se suit à son tour avec sa propre matrice.</summary>
+        private static void Walk(ImageRun run, byte[] bytes, Dictionary<string, object> resources, double[] ctm, int depth)
+        {
+            var pdf = run.Pdf;
+            var objects = resources == null ? null : pdf.Dict(resources.ContainsKey("XObject") ? resources["XObject"] : null);
+            var stack = new List<double[]>();
+            var lexer = new PdfLexer(bytes, 0, false);
+            var operands = new List<object>();
+            while (!lexer.AtEnd && run.Guard++ < 40000000)
+            {
+                var before = lexer.Position;
+                var token = lexer.Read();
+                if (lexer.Position == before) lexer.Position++;
+                var keyword = token as PdfKeyword;
+                if (keyword == null) { if (operands.Count < 64) operands.Add(token); continue; }
+                switch (keyword.Value)
+                {
+                    case "q":
+                        if (stack.Count < 256) stack.Add(ctm);
+                        break;
+                    case "Q":
+                        if (stack.Count > 0) { ctm = stack[stack.Count - 1]; stack.RemoveAt(stack.Count - 1); }
+                        break;
+                    case "cm":
+                    {
+                        if (operands.Count < 6) break;
+                        var m = new double[6];
+                        var numbers = true;
+                        for (var i = 0; i < 6; i++)
+                        {
+                            var operand = operands[operands.Count - 6 + i];
+                            if (operand is double) m[i] = (double)operand; else numbers = false;
+                        }
+                        if (numbers) ctm = Mul(m, ctm);
+                        break;
+                    }
+                    case "Do":
+                    {
+                        var name = operands.Count > 0 ? operands[operands.Count - 1] as PdfName : null;
+                        if (name == null || objects == null || !objects.ContainsKey(name.Value)) break;
+                        var stream = pdf.Resolve(objects[name.Value]) as PdfStream;
+                        if (stream == null) break;
+                        var subtype = pdf.Name(stream.Dict, "Subtype");
+                        if (subtype == "Image")
+                        {
+                            var mask = pdf.Get(stream.Dict, "ImageMask");
+                            Place(run, Number(pdf, stream.Dict, "Width"), Number(pdf, stream.Dict, "Height"), Number(pdf, stream.Dict, "BitsPerComponent"), mask is bool && (bool)mask, stream, ctm);
+                        }
+                        else if (subtype == "Form" && depth < 12)
+                        {
+                            var inner = pdf.Decode(stream);
+                            if (inner == null) break;
+                            var matrix = Matrix(pdf, stream.Dict.ContainsKey("Matrix") ? stream.Dict["Matrix"] : null);
+                            var own = pdf.Dict(stream.Dict.ContainsKey("Resources") ? stream.Dict["Resources"] : null) ?? resources;
+                            Walk(run, inner, own, matrix == null ? ctm : Mul(matrix, ctm), depth + 1);
+                        }
+                        break;
+                    }
+                    case "BI":
+                        Inline(run, lexer, bytes, ctm);
+                        break;
+                }
+                operands.Clear();
+            }
+        }
+
+        /// <summary>Une image écrite dans le flux même (BI … ID … EI) : ses dimensions sont dans son en-tête.</summary>
+        private static void Inline(ImageRun run, PdfLexer lexer, byte[] bytes, double[] ctm)
+        {
+            double width = 0, height = 0, bits = 8;
+            var mask = false;
+            while (!lexer.AtEnd)
+            {
+                var before = lexer.Position;
+                var token = lexer.Read();
+                if (lexer.Position == before) { lexer.Position++; continue; }
+                var word = token as PdfKeyword;
+                if (word != null && word.Value == "ID") break;
+                var key = token as PdfName;
+                if (key == null) continue;
+                var value = lexer.Read();
+                if ((key.Value == "W" || key.Value == "Width") && value is double) width = (double)value;
+                if ((key.Value == "H" || key.Value == "Height") && value is double) height = (double)value;
+                if ((key.Value == "BPC" || key.Value == "BitsPerComponent") && value is double) bits = (double)value;
+                if ((key.Value == "IM" || key.Value == "ImageMask") && value is bool) mask = (bool)value;
+            }
+            var at = lexer.Position;
+            while (at + 2 < bytes.Length)
+            {
+                if (bytes[at] == 'E' && bytes[at + 1] == 'I' && (at == 0 || bytes[at - 1] <= 32) && (at + 2 >= bytes.Length || bytes[at + 2] <= 32)) break;
+                at++;
+            }
+            lexer.Position = Math.Min(bytes.Length, at + 2);
+            Place(run, width, height, bits, mask, null, ctm);
+        }
+
+        private static void Place(ImageRun run, double width, double height, double bits, bool mask, PdfStream stream, double[] ctm)
+        {
+            if (width <= 0 || height <= 0) return;
+            // Une image d'un ou deux pixels de côté est un aplat ou un dégradé étiré : sa « résolution » ne dit rien.
+            if (width <= 2 || height <= 2) { run.Flat++; return; }
+            if (mask || bits == 1) { run.LineArt++; return; }
+            if (stream != null && IsUniform(run, stream, width, height)) { run.Flat++; return; }
+            // L'image occupe le carré unité : ses côtés posés sont les deux vecteurs de la matrice, en points.
+            var across = Math.Sqrt(ctm[0] * ctm[0] + ctm[1] * ctm[1]);
+            var down = Math.Sqrt(ctm[2] * ctm[2] + ctm[3] * ctm[3]);
+            if (across < 0.01 || down < 0.01) return;
+            var ppi = Math.Min(width / (across / 72.0), height / (down / 72.0));
+            run.Measured++;
+            if (ppi < run.Least) { run.Least = ppi; run.LeastPage = run.Page; }
+            if (ppi < run.MinPpi - 0.5)
+            {
+                run.Under++;
+                if (ppi < run.MinPpi / 2) run.Low++;
+                if (run.UnderPages.Count == 0 || run.UnderPages[run.UnderPages.Count - 1] != run.Page) run.UnderPages.Add(run.Page);
+            }
+        }
+
+        /// <summary>Une image d'une seule teinte (une ombre : du noir que son
+        /// masque dose) : un aplat, à ne pas mesurer. On ne décompresse que ce
+        /// qui a l'air d'en être un — un flux minuscule pour sa surface.</summary>
+        private static bool IsUniform(ImageRun run, PdfStream stream, double width, double height)
+        {
+            bool known;
+            if (run.Uniform.TryGetValue(stream, out known)) return known;
+            var uniform = false;
+            try
+            {
+                var filters = run.Pdf.Filters(stream.Dict);
+                if (filters.Count == 1 && (filters[0] == "FlateDecode" || filters[0] == "Fl") && !stream.Dict.ContainsKey("DecodeParms")
+                    && stream.Length < 512 * 1024 && stream.Length * 100.0 < width * height)
+                {
+                    var bytes = run.Pdf.Decode(stream);
+                    if (bytes != null && bytes.Length > 0)
+                    {
+                        uniform = true;
+                        for (var i = 1; i < bytes.Length; i++) if (bytes[i] != bytes[0]) { uniform = false; break; }
+                    }
+                }
+            }
+            catch (Exception) { uniform = false; }
+            run.Uniform[stream] = uniform;
+            return uniform;
         }
     }
 

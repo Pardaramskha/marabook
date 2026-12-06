@@ -190,6 +190,42 @@ namespace Marabook.Print
             public byte[] Mask;                      // le canal alpha compressé (masque doux), ou null
             public int MaskId;
             public int MaskW, MaskH;                 // la taille du masque si elle n'est pas celle de l'image (un aplat d'un pixel, dosé par son masque)
+            public ProfileEntry Profile;             // le profil ICC que l'image porte (A9, 06/12) : son espace est alors [/ICCBased …]
+        }
+
+        /// <summary>Un profil ICC d'image à écrire dans le fichier (A9, 06/12) :
+        /// une fois, même si dix images le portent.</summary>
+        private sealed class ProfileEntry
+        {
+            public int Id;
+            public int Components;
+            public byte[] Bytes;
+        }
+
+        private readonly Dictionary<string, ProfileEntry> _profileMap = new Dictionary<string, ProfileEntry>(StringComparer.Ordinal);
+        private readonly List<ProfileEntry> _profiles = new List<ProfileEntry>();
+
+        /// <summary>LE PROFIL QU'UNE IMAGE ÉCRITE TELLE QUELLE DÉCLARE (A9) :
+        /// un JPEG entre dans le PDF sans être décodé — ses couleurs restent
+        /// donc dans l'espace où son auteur les a écrites (Adobe RVB, Display
+        /// P3…). Le fichier le dit, sinon tout lecteur les prendrait pour du
+        /// sRVB et les montrerait ternes. Null quand il n'y a rien à dire : pas
+        /// de profil, du sRVB, un profil d'un autre espace que les composantes
+        /// de l'image — ou un PDF en CMJN, où les encres partent telles quelles.</summary>
+        private ProfileEntry ProfileOf(byte[] image, int components)
+        {
+            if (_options.Cmyk) return null;
+            var profile = ImageProfile.Read(image);
+            var info = ImageProfile.Describe(profile);
+            if (info == null || info.IsSrgb || info.Components != components) return null;
+            string key;
+            using (var sha = System.Security.Cryptography.SHA256.Create()) key = Convert.ToBase64String(sha.ComputeHash(profile));
+            ProfileEntry entry;
+            if (_profileMap.TryGetValue(key, out entry)) return entry;
+            entry = new ProfileEntry { Components = components, Bytes = profile };
+            _profileMap[key] = entry;
+            _profiles.Add(entry);
+            return entry;
         }
 
         // PIÈGE : GlyphTypeface.Equals compare le FICHIER de police — pour une
@@ -362,6 +398,7 @@ namespace Marabook.Print
                 image.Id = next++;
                 if (image.Mask != null) image.MaskId = next++;
             }
+            foreach (var profile in _profiles) profile.Id = next++;
             foreach (var font in _fontList)
             {
                 font.Type0Id = next++;
@@ -464,7 +501,7 @@ namespace Marabook.Print
                 WriteEncoded(output, image.Id,
                     " /Type /XObject /Subtype /Image /Width " + image.W
                     + " /Height " + image.H
-                    + " /ColorSpace " + image.Space + " /BitsPerComponent 8" + image.Decode
+                    + " /ColorSpace " + (image.Profile != null ? "[/ICCBased " + image.Profile.Id + " 0 R]" : image.Space) + " /BitsPerComponent 8" + image.Decode
                     + (image.MaskId > 0 ? " /SMask " + image.MaskId + " 0 R" : ""),
                     image.Dct ? "/DCTDecode" : "/FlateDecode", image.Data);
                 if (image.MaskId > 0)
@@ -475,6 +512,14 @@ namespace Marabook.Print
                         " /Type /XObject /Subtype /Image /Width " + (image.MaskW > 0 ? image.MaskW : image.W) + " /Height " + (image.MaskH > 0 ? image.MaskH : image.H)
                         + " /ColorSpace /DeviceGray /BitsPerComponent 8", "/FlateDecode", image.Mask);
                 }
+            }
+
+            // Les profils ICC des images (A9) : l'espace de repli est celui que l'image aurait eu sans eux.
+            foreach (var profile in _profiles)
+            {
+                offsets[profile.Id] = output.Position;
+                WriteStream(output, profile.Id, " /N " + profile.Components + " /Alternate "
+                    + (profile.Components == 1 ? "/DeviceGray" : profile.Components == 4 ? "/DeviceCMYK" : "/DeviceRGB"), profile.Bytes);
             }
 
             foreach (var font in _fontList)
@@ -1438,7 +1483,8 @@ namespace Marabook.Print
             if (_widestUse.TryGetValue(stored, out widest) && widest > targetWidthPx) targetWidthPx = widest;
             int pixelWidth, pixelHeight;
             double maxWidthPx = 0;
-            if (Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight)
+            if (VectorImage.IsSvg(stored.Bytes)) maxWidthPx = VectorWidth(targetWidthPx);
+            else if (Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight)
                 && ImageQuality.EffectivePpi(pixelWidth, targetWidthPx) > ImageQuality.ResampleAbovePpi)
                 maxWidthPx = targetWidthPx * ImageQuality.PrintPpi / ImageQuality.ScreenDpi;
             int width, height;
@@ -1755,10 +1801,18 @@ namespace Marabook.Print
         /// condition d'impression (IccCmyk), la formule en dernier recours.</summary>
         private ImageEntry RegisterImage(ProjectImage stored, double targetWidthPx)
         {
+            if (stored == null || stored.Bytes == null) return null;
             ImageEntry entry;
             if (_imageMap.TryGetValue(stored, out entry)) return entry;
             double widest;
             if (_widestUse.TryGetValue(stored, out widest) && widest > targetWidthPx) targetWidthPx = widest;
+
+            // Un TIFF CMJN dans un PDF en CMJN (A8, 06/12) : ses encres d'origine, telles quelles.
+            if (_options.Cmyk && stored.Original != null)
+            {
+                entry = InksOf(stored, targetWidthPx);
+                if (entry != null) return Keep(stored, entry);
+            }
 
             var jpeg = ImageHeader.ReadJpeg(stored.Bytes);
             if (jpeg != null && jpeg.PdfReady && !(_options.Cmyk && jpeg.Components == 3))
@@ -1771,14 +1825,16 @@ namespace Marabook.Print
                     Data = stored.Bytes,
                     Space = jpeg.Components == 1 ? "/DeviceGray" : jpeg.Components == 3 ? "/DeviceRGB" : "/DeviceCMYK",
                     // Un JPEG CMJN marqué « Adobe » range ses encres à l'envers.
-                    Decode = jpeg.Components == 4 && jpeg.Adobe ? " /Decode [1 0 1 0 1 0 1 0]" : ""
+                    Decode = jpeg.Components == 4 && jpeg.Adobe ? " /Decode [1 0 1 0 1 0 1 0]" : "",
+                    Profile = ProfileOf(stored.Bytes, jpeg.Components)
                 };
                 return Keep(stored, entry);
             }
 
             int pixelWidth, pixelHeight;
             double maxWidthPx = 0;
-            if (Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight)
+            if (VectorImage.IsSvg(stored.Bytes)) maxWidthPx = VectorWidth(targetWidthPx);
+            else if (Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight)
                 && ImageQuality.EffectivePpi(pixelWidth, targetWidthPx) > ImageQuality.ResampleAbovePpi)
                 maxWidthPx = targetWidthPx * ImageQuality.PrintPpi / ImageQuality.ScreenDpi;
             int width, height;
@@ -1793,6 +1849,96 @@ namespace Marabook.Print
             entry = Encode(rgb, width, height, true);
             if (alpha != null) entry.Mask = Zlib(alpha);
             return Keep(stored, entry);
+        }
+
+        /// <summary>Un dessin vectoriel (SVG) n'a pas de pixels : il est tiré à la
+        /// taille où il est posé, à 600 ppp — le double des photos, pour que ses
+        /// traits restent nets (A5 bis, 06/12).</summary>
+        private static double VectorWidth(double targetWidthPx)
+        {
+            return Math.Max(1, Math.Min(VectorImage.MaxPrintWidth, Math.Ceiling(targetWidthPx * VectorImage.PrintPpi / ImageQuality.ScreenDpi)));
+        }
+
+        /// <summary>LES ENCRES D'ORIGINE D'UN TIFF CMJN (A8, 06/12). L'image du
+        /// projet est sa version d'écran, en RVB ; la séparer de nouveau
+        /// donnerait d'autres encres que celles du fichier (un noir pur
+        /// reviendrait en quatre encres, un aplat de marque changerait). Ici
+        /// les quatre plans du TIFF partent tels quels en DeviceCMYK. Au-delà
+        /// de 450 ppp ils sont ramenés à 300, comme toute image ; l'alpha
+        /// devient un masque doux, ou — en PDF/X-1a — s'efface dans le papier.
+        /// Null si l'original ne se relit pas : l'image suit alors la voie de
+        /// toutes les autres.</summary>
+        private ImageEntry InksOf(ProjectImage stored, double targetWidthPx)
+        {
+            var tiff = Tiff.DecodeInks(stored.Original);
+            if (tiff == null || tiff.Cmyk == null || tiff.Width <= 0 || tiff.Height <= 0) return null;
+            int width = tiff.Width, height = tiff.Height;
+            var inks = tiff.Cmyk;
+            byte[] alpha = null;
+            if (tiff.HasAlpha)
+            {
+                alpha = new byte[width * height];
+                var opaque = true;
+                for (var i = 0; i < alpha.Length; i++) { alpha[i] = tiff.Rgba[i * 4 + 3]; if (alpha[i] != 255) opaque = false; }
+                if (opaque) alpha = null;
+            }
+            if (ImageQuality.EffectivePpi(width, targetWidthPx) > ImageQuality.ResampleAbovePpi)
+            {
+                var newWidth = Math.Max(1, (int)Math.Round(targetWidthPx * ImageQuality.PrintPpi / ImageQuality.ScreenDpi));
+                if (newWidth < width)
+                {
+                    var newHeight = Math.Max(1, (int)Math.Round((double)height * newWidth / width));
+                    inks = Downsample(inks, 4, width, height, newWidth, newHeight);
+                    if (alpha != null) alpha = Downsample(alpha, 1, width, height, newWidth, newHeight);
+                    width = newWidth;
+                    height = newHeight;
+                }
+            }
+            if (alpha != null && _x)
+            {
+                // PDF/X-1a : pas de transparence — l'encre s'efface à mesure que l'image devient transparente.
+                for (var i = 0; i < alpha.Length; i++)
+                {
+                    var a = alpha[i];
+                    if (a == 255) continue;
+                    for (var c = 0; c < 4; c++) inks[i * 4 + c] = (byte)((inks[i * 4 + c] * a + 127) / 255);
+                }
+                alpha = null;
+            }
+            var entry = new ImageEntry { W = width, H = height, Space = "/DeviceCMYK", Data = Zlib(inks) };
+            if (alpha != null) entry.Mask = Zlib(alpha);
+            return entry;
+        }
+
+        /// <summary>Réduit des plans d'octets entrelacés par moyenne de surface : chaque pixel d'arrivée est la moyenne de ceux qu'il couvre.</summary>
+        private static byte[] Downsample(byte[] source, int channels, int width, int height, int newWidth, int newHeight)
+        {
+            var target = new byte[newWidth * newHeight * channels];
+            var sums = new long[channels];
+            for (var y = 0; y < newHeight; y++)
+            {
+                var y0 = (int)((long)y * height / newHeight);
+                var y1 = Math.Max(y0 + 1, (int)((long)(y + 1) * height / newHeight));
+                for (var x = 0; x < newWidth; x++)
+                {
+                    var x0 = (int)((long)x * width / newWidth);
+                    var x1 = Math.Max(x0 + 1, (int)((long)(x + 1) * width / newWidth));
+                    for (var c = 0; c < channels; c++) sums[c] = 0;
+                    for (var sy = y0; sy < y1; sy++)
+                    {
+                        var row = sy * width;
+                        for (var sx = x0; sx < x1; sx++)
+                        {
+                            var at = (row + sx) * channels;
+                            for (var c = 0; c < channels; c++) sums[c] += source[at + c];
+                        }
+                    }
+                    var count = (y1 - y0) * (x1 - x0);
+                    var o = (y * newWidth + x) * channels;
+                    for (var c = 0; c < channels; c++) target[o + c] = (byte)((sums[c] + count / 2) / count);
+                }
+            }
+            return target;
         }
 
         private ImageEntry Keep(ProjectImage stored, ImageEntry entry)

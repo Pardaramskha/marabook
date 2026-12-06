@@ -601,8 +601,8 @@ namespace Marabook.App
 
         // ================================================================ le contrôle d'impression
 
-        private CheckBox _checkBleed, _checkSize, _checkConsistency, _checkFonts;
-        private TextBox _bleedBox, _widthBox, _heightBox;
+        private CheckBox _checkBleed, _checkSize, _checkConsistency, _checkFonts, _checkImages;
+        private TextBox _bleedBox, _widthBox, _heightBox, _ppiBox;
         private ComboBox _formatBox;
         private Panel _printResult, _customSize;
         private string _printPath;
@@ -649,6 +649,15 @@ namespace Marabook.App
             _checkFonts = new CheckBox { Content = "Polices incorporées au fichier", IsChecked = true, Margin = new Thickness(0, 8, 0, 0), Tag = "atelier-print-fonts" };
             ToolTip.SetTip(_checkFonts, "Une police qui n'est pas dans le fichier sera remplacée par ce que l'imprimeur a sous la main : le texte peut bouger.");
             options.Children.Add(_checkFonts);
+            // La résolution des images (A11, 06/12) : mesurée à la taille où la page les pose.
+            var ppiRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            _checkImages = new CheckBox { Content = "Résolution des images : au moins", IsChecked = true, VerticalAlignment = VerticalAlignment.Center, Tag = "atelier-print-images" };
+            ToolTip.SetTip(_checkImages, "Les pixels de chaque image, divisés par la taille à laquelle la page la pose. 300 ppp est le standard de l'impression ; en dessous, l'image perd en netteté.");
+            ppiRow.Children.Add(_checkImages);
+            _ppiBox = new TextBox { Text = "300", Width = 56, Margin = new Thickness(8, 0, 6, 0), HorizontalContentAlignment = HorizontalAlignment.Center, Tag = "atelier-print-ppi" };
+            ppiRow.Children.Add(_ppiBox);
+            ppiRow.Children.Add(new TextBlock { Text = "ppp", Foreground = Chrome.Ink, VerticalAlignment = VerticalAlignment.Center });
+            options.Children.Add(ppiRow);
             _page.Children.Add(options);
 
             var actions = new StackPanel { Orientation = Orientation.Horizontal };
@@ -675,7 +684,8 @@ namespace Marabook.App
             var options = new PrintCheckOptions
             {
                 Bleed = _checkBleed.IsChecked == true, MinBleedMm = Number(_bleedBox.Text, 3),
-                Size = _checkSize.IsChecked == true, Consistency = _checkConsistency.IsChecked == true, Fonts = _checkFonts.IsChecked == true
+                Size = _checkSize.IsChecked == true, Consistency = _checkConsistency.IsChecked == true, Fonts = _checkFonts.IsChecked == true,
+                Images = _checkImages.IsChecked == true, MinPpi = Math.Max(72, Number(_ppiBox.Text, 300))
             };
             var index = _formatBox.SelectedIndex;
             if (index >= 1 && index <= PdfPrintCheck.Formats.Length)

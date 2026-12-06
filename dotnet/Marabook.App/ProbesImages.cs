@@ -84,6 +84,7 @@ namespace Marabook.App
         private static async Task ProbeImages(MainWindow shell)
         {
             var project = shell.Project;
+            ProbeImagesRest(); // les restes du lot A (06/12) : SVG, HEIC / AVIF, profils, encres
             Console.WriteLine("-- images, lot A : originaux gardés, 300 ppp, TIFF, collage, PDF (2.0.0, 05/12)");
             var added = new List<BinderItem>();
             var folder = Path.Combine(Path.GetTempPath(), "marabook-sonde-images-" + Guid.NewGuid().ToString("N"));

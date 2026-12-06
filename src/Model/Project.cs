@@ -7,7 +7,13 @@ namespace Marabook.Model
     /// images). Bytes are written verbatim to the .plot zip.</summary>
     public class ProjectImage
     {
-        public byte[] Bytes;
+        /// <summary>Ses octets, LUS À LA DEMANDE (A10 b, 06/12) : une image d'un
+        /// .plot ouvert dort dans le fichier jusqu'à ce qu'on les demande. Pour
+        /// savoir si elle existe ou ce qu'elle pèse, lire Length — Bytes la réveille.</summary>
+        public byte[] Bytes { get { return Data.Value; } set { Data.Value = value; } }
+        public readonly StoredBytes Data = new StoredBytes();
+        /// <summary>Son poids en octets, sans la lire.</summary>
+        public long Length { get { return Data.Length; } }
         public string Extension = ".png"; // includes the dot
 
         /// <summary>L'APERÇU basse qualité de l'image (05/12/2026) : un WebP de
@@ -16,6 +22,17 @@ namespace Marabook.Model
         /// Une page s'affiche avec lui, tout de suite, pendant que la vraie
         /// image se décode en arrière-plan. null = pas encore fabriqué.</summary>
         public byte[] Preview;
+
+        /// <summary>L'ORIGINAL D'IMPRIMEUR (A8, 06/12/2026) : le fichier TIFF
+        /// CMJN dont l'image vient, gardé à côté de sa version d'écran (un
+        /// PNG en RVB, que l'écran sait montrer). Un PDF en CMJN écrit ses
+        /// encres telles quelles, au lieu de séparer une seconde fois le RVB.
+        /// null pour toute autre image. Entrée « originals/ » du .plot.</summary>
+        public byte[] Original { get { return PrintData.Value; } set { PrintData.Value = value; } }
+        public readonly StoredBytes PrintData = new StoredBytes();
+        /// <summary>A-t-elle un original d'imprimeur ? (Sans le lire.)</summary>
+        public bool HasOriginal { get { return PrintData.Length > 0; } }
+        public string OriginalExtension;
 
         private AlphaPlane _alpha;
         private bool _alphaTried;
@@ -281,13 +298,28 @@ namespace Marabook.Model
         /// du magasin ne sont jamais modifiées en place : partager un id est sûr.</summary>
         public string AddImage(byte[] bytes, string extension)
         {
+            return AddImage(bytes, extension, null, null);
+        }
+
+        /// <summary>Même enregistrement, avec l'ORIGINAL D'IMPRIMEUR de l'image
+        /// (A8, 06/12) : le TIFF CMJN dont elle vient, ou null. Une image déjà
+        /// au magasin sans son original le reçoit.</summary>
+        public string AddImage(byte[] bytes, string extension, byte[] original, string originalExtension)
+        {
             var normalized = string.IsNullOrEmpty(extension) ? ".png" : extension.ToLowerInvariant();
             var same = FindSameImage(bytes, normalized);
-            if (same != null) return same;
+            if (same != null)
+            {
+                var known = Images[same];
+                if (original != null && !known.HasOriginal) { known.Original = original; known.OriginalExtension = originalExtension; }
+                return same;
+            }
             var image = new ProjectImage
             {
                 Bytes = bytes,
-                Extension = normalized
+                Extension = normalized,
+                Original = original,
+                OriginalExtension = original == null ? null : string.IsNullOrEmpty(originalExtension) ? ".tif" : originalExtension.ToLowerInvariant()
             };
             var id = Guid.NewGuid().ToString("N");
             Images[id] = image;
@@ -302,9 +334,11 @@ namespace Marabook.Model
             if (bytes == null || bytes.Length == 0) return null;
             foreach (var pair in Images)
             {
-                var other = pair.Value == null ? null : pair.Value.Bytes;
-                if (other == null || other.Length != bytes.Length) continue;
+                // Le poids d'abord, sans lire : seule une image de la même taille est réveillée pour être comparée (A10 b).
+                if (pair.Value == null || pair.Value.Length != bytes.Length) continue;
                 if (!string.Equals(pair.Value.Extension, extension, StringComparison.OrdinalIgnoreCase)) continue;
+                var other = pair.Value.Bytes;
+                if (other == null || other.Length != bytes.Length) continue;
                 if (ReferenceEquals(other, bytes) || SameBytes(other, bytes)) return pair.Key;
             }
             return null;
