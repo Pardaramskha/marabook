@@ -524,11 +524,21 @@ namespace Marabook.App
             if (format == ExportFormats.Docx)
                 Docx.Export(merged, styles, path, last, commentsAuthor, _project, extras); // annotations → commentaires Word (b49), images ancrées (0.50.0)
             else if (format == ExportFormats.Odt)
-                Odt.Export(Compiler.FlattenLists(merged), styles, path);
+                Odt.Export(Compiler.FlattenLists(merged), styles, path, _project, last); // images posées (lot F, 07/12)
             else if (format == ExportFormats.Rtf)
                 Rtf.Export(Compiler.FlattenRules(merged), styles, path, _project);
             else if (format == ExportFormats.Markdown)
-                File.WriteAllText(path, MarkdownExchange.Export(merged), new System.Text.UTF8Encoding(false));
+            {
+                // Markdown cite ses images (lot F, 07/12) : elles partent dans un dossier « <fichier>-images » à côté du .md.
+                var images = new MarkdownExchange.Images
+                {
+                    Project = _project,
+                    Folder = System.IO.Path.GetFileNameWithoutExtension(path) + "-images",
+                    Column = (last ?? new PageSetup()).ContentWidthPx
+                };
+                File.WriteAllText(path, MarkdownExchange.Export(merged, images), new System.Text.UTF8Encoding(false));
+                images.WriteBeside(path);
+            }
             else
                 File.WriteAllText(path, Compiler.FlattenLists(merged).ToPlainText(), new System.Text.UTF8Encoding(false));
         }

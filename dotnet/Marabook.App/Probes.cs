@@ -196,7 +196,7 @@ namespace Marabook.App
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "polices") { await ProbeFonts(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "import-plot") { await ProbePlotImport(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot0412") { await ProbeBatch0412(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "images") { await ProbeImages(shell); await ProbeImagesFrame(shell); await ProbeImagesPage(shell); await ProbeImagesRevue(shell); await ProbeImagesGestion(shell); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "images") { await ProbeImages(shell); await ProbeImagesFrame(shell); await ProbeImagesPage(shell); await ProbeImagesRevue(shell); await ProbeImagesGestion(shell); await ProbeImagesExports(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "retouches") { await ProbeRetouches(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "acces") { await ProbeAccessibility(shell); throw new OperationCanceledException(); }
                 // — La coquille sur le projet d'exemple.
@@ -2794,6 +2794,7 @@ namespace Marabook.App
                 await ProbeImagesPage(shell); // images, correctifs du B, B2 bis, B3 bis et lot C du 05/12 : tracé, rotation, légendes, placement dans la page (2.0.0)
                 await ProbeImagesRevue(shell); // images, lot D du 05/12 : colonnes du compositeur, image sur N colonnes (2.0.0)
                 await ProbeImagesGestion(shell); // images, lot E du 07/12 : retouches, images liées, médiathèque, contrôle en amont (2.0.0)
+                await ProbeImagesExports(shell); // images, lot F du 07/12 : les exports — Word aller et retour, EPUB en figures, OpenDocument, Markdown (2.0.0)
                 await ProbeImagesFrame(shell); // images, lot B du 05/12 : simple ou en cadre, onglet « Image » du rail, chargement différé (2.0.0)
                 await ProbeImages(shell); // images, lot A du 05/12 : originaux gardés, 300 ppp, TIFF, collage, PDF (2.0.0)
                 await ProbeBatch0412(shell); // mini-features du 04/12 : Trimmer, recherche, Journal, objectif, Tailles (2.0.0)

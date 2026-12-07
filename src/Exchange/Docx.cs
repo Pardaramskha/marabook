@@ -95,6 +95,14 @@ namespace Marabook.Exchange
             var hasSettings = styles != null && styles.Body != null && styles.Body.HyphenationEnabled; // la césure par style (09/10)
             var comments = extras.Comments ? CollectComments(document) : new List<ExportComment>();
             var images = CollectImages(document, project);
+            // Les légendes d'image (lot F, 07/12) partent au style « Légendes
+            // d'image » : la feuille le reçoit le temps de l'export si elle ne l'a pas.
+            if (images.Count > 0 && HasCaptions(document) && styles != null)
+            {
+                var hasCaption = false;
+                foreach (var style in styles.Styles) if (style.Id == StyleSheet.CaptionId) { hasCaption = true; break; }
+                if (!hasCaption) { styles = styles.Clone(); styles.EnsureCaptionStyle(); }
+            }
 
             using (var stream = new FileStream(path, FileMode.Create))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
@@ -203,39 +211,153 @@ namespace Marabook.Exchange
             ExportSize(run, project, setup, out width, out height);
             var cx = (long)Math.Round(Math.Max(1, width) * EmuPerPx);
             var cy = (long)Math.Round(Math.Max(1, height) * EmuPerPx);
-            var gap = (long)Math.Round(Print.CompositionEngine.ImageGap * EmuPerPx);
+            var usual = Print.CompositionEngine.ImageGap;
+            var gap = (long)Math.Round(usual * EmuPerPx);
             var name = Esc(string.IsNullOrEmpty(layout.Name) ? image.FileName : layout.Name);
+            // LE CADRE (lot F, 07/12) : Word garde l'image d'origine et reçoit les
+            // réglages — rognage, rotation, miroirs, bordure, coins, ombre,
+            // opacité, retouches — qu'on peut y reprendre, et que l'import relit.
+            var frame = ImageExport.FrameOf(run, project, width, height);
+            var framed = frame.Framed;
+            // Ce qui déborde du rectangle posé : l'emprise du cadre tourné, l'ombre.
+            double extraX = 0, extraY = 0, extraBottom = 0;
+            if (framed)
+            {
+                extraX = Math.Max(0, (frame.Bounds.Width - width) / 2);
+                extraY = Math.Max(0, (frame.Bounds.Height - height) / 2);
+                if (frame.Shadow >= 0.001) { extraX += ImageFrame.ShadowBlur; extraY += ImageFrame.ShadowBlur; extraBottom = ImageFrame.ShadowOffsetY; }
+            }
+            var effect = "<wp:effectExtent l=\"" + Emu(extraX) + "\" t=\"" + Emu(extraY) + "\" r=\"" + Emu(extraX) + "\" b=\"" + Emu(extraY + extraBottom) + "\"/>";
+            var docPr = "<wp:docPr id=\"" + image.Number + "\" name=\"" + name + "\""
+                // Le texte alternatif (lot B, 05/12) : « descr », ce que Word lit aux lecteurs d'écran.
+                + (string.IsNullOrEmpty(layout.Alt) ? "" : " descr=\"" + Esc(layout.Alt) + "\"") + "/>";
             var sb = new StringBuilder();
-            sb.Append("<w:r><w:drawing><wp:anchor distT=\"").Append(gap).Append("\" distB=\"").Append(gap)
-              .Append("\" distL=\"").Append(gap).Append("\" distR=\"").Append(gap)
+            if (layout.IsInline)
+            {
+                // « Dans la ligne » : un caractère de sa ligne — le wp:inline de Word.
+                sb.Append("<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
+                  .Append("<wp:extent cx=\"").Append(cx).Append("\" cy=\"").Append(cy).Append("\"/>")
+                  .Append(effect).Append(docPr).Append("<wp:cNvGraphicFramePr/>")
+                  .Append(GraphicXml(image, name, frame, cx, cy, width, height))
+                  .Append("</wp:inline></w:drawing></w:r>");
+                return sb.ToString();
+            }
+            sb.Append("<w:r><w:drawing><wp:anchor distT=\"").Append(Emu(layout.GapOf(1, usual))).Append("\" distB=\"").Append(Emu(layout.GapOf(3, usual)))
+              .Append("\" distL=\"").Append(Emu(layout.GapOf(0, usual))).Append("\" distR=\"").Append(Emu(layout.GapOf(2, usual)))
               .Append("\" simplePos=\"0\" relativeHeight=\"").Append(251658240 + image.Number)
-              .Append("\" behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">")
+              .Append("\" behindDoc=\"").Append(layout.IsThrough && !layout.IsFront ? "1" : "0")
+              .Append("\" locked=\"").Append(layout.IsLocked ? "1" : "0").Append("\" layoutInCell=\"1\" allowOverlap=\"1\">")
               .Append("<wp:simplePos x=\"0\" y=\"0\"/>");
-            if (layout.X.HasValue)
+            // L'ancrage en miroir (lot C) : « outside » / « inside » de Word suivent la page, comme ici.
+            var pinH = layout.ActivePinH;
+            if (pinH == ImageLayout.PinOuter)
+                sb.Append("<wp:positionH relativeFrom=\"margin\"><wp:align>outside</wp:align></wp:positionH>");
+            else if (pinH == ImageLayout.PinInner)
+                sb.Append("<wp:positionH relativeFrom=\"margin\"><wp:align>inside</wp:align></wp:positionH>");
+            else if (pinH == ImageLayout.PinMargin)
+                sb.Append("<wp:positionH relativeFrom=\"outsideMargin\"><wp:align>center</wp:align></wp:positionH>");
+            else if (layout.X.HasValue)
                 sb.Append("<wp:positionH relativeFrom=\"margin\"><wp:posOffset>")
                   .Append((long)Math.Round(layout.X.Value * EmuPerPx)).Append("</wp:posOffset></wp:positionH>");
             else
                 sb.Append("<wp:positionH relativeFrom=\"margin\"><wp:align>center</wp:align></wp:positionH>");
-            if (layout.Y.HasValue)
+            var pinV = layout.ActivePinV;
+            if (pinV == ImageLayout.PinTop || pinV == ImageLayout.PinBottom)
+                sb.Append("<wp:positionV relativeFrom=\"margin\"><wp:align>").Append(pinV == ImageLayout.PinTop ? "top" : "bottom").Append("</wp:align></wp:positionV>");
+            else if (layout.Y.HasValue)
                 sb.Append("<wp:positionV relativeFrom=\"margin\"><wp:posOffset>")
                   .Append((long)Math.Round(layout.Y.Value * EmuPerPx)).Append("</wp:posOffset></wp:positionV>");
             else
                 sb.Append("<wp:positionV relativeFrom=\"line\"><wp:posOffset>").Append(gap).Append("</wp:posOffset></wp:positionV>");
             sb.Append("<wp:extent cx=\"").Append(cx).Append("\" cy=\"").Append(cy).Append("\"/>")
-              .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
-              .Append(layout.IsWrap ? "<wp:wrapSquare wrapText=\"bothSides\"/>" : "<wp:wrapTopAndBottom/>")
-              .Append("<wp:docPr id=\"").Append(image.Number).Append("\" name=\"").Append(name).Append("\"")
-              // Le texte alternatif (lot B, 05/12) : « descr », ce que Word lit aux lecteurs d'écran.
-              .Append(string.IsNullOrEmpty(layout.Alt) ? "" : " descr=\"" + Esc(layout.Alt) + "\"").Append("/>")
+              .Append(effect)
+              .Append(layout.IsThrough ? "<wp:wrapNone/>" : layout.IsWrap ? "<wp:wrapSquare wrapText=\"bothSides\"/>" : "<wp:wrapTopAndBottom/>")
+              .Append(docPr)
               .Append("<wp:cNvGraphicFramePr/>")
-              .Append("<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">")
+              .Append(GraphicXml(image, name, frame, cx, cy, width, height))
+              .Append("</wp:anchor></w:drawing></w:r>");
+            return sb.ToString();
+        }
+
+        private static long Emu(double px) { return (long)Math.Round(px * EmuPerPx); }
+
+        /// <summary>Les millièmes de pour cent de DrawingML (100 000 = 100 %).</summary>
+        private static long Per100k(double fraction) { return (long)Math.Round(fraction * 100000); }
+
+        /// <summary>Ce que Word appelle 100 % de contraste, rapporté au nôtre :
+        /// notre curseur va d'une pente d'un tiers à une pente de 3, soit ± 2/3 chez Word.</summary>
+        private const double WordContrastReach = 2.0 / 3.0;
+
+        /// <summary>L'image elle-même (a:graphic) : le fichier, et — pour un
+        /// cadre — ce qu'on en montre (a:srcRect), comment (retouches,
+        /// opacité : dans a:blip) et sous quelle forme (rotation, miroirs,
+        /// coins, bordure, ombre : dans pic:spPr).</summary>
+        private static string GraphicXml(ExportImage image, string name, ImageFrame frame, long cx, long cy, double width, double height)
+        {
+            var sb = new StringBuilder();
+            sb.Append("<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">")
               .Append("<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">")
               .Append("<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">")
               .Append("<pic:nvPicPr><pic:cNvPr id=\"0\" name=\"").Append(name).Append("\"/><pic:cNvPicPr/></pic:nvPicPr>")
-              .Append("<pic:blipFill><a:blip r:embed=\"").Append(image.RelId).Append("\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
-              .Append("<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(cx).Append("\" cy=\"").Append(cy).Append("\"/></a:xfrm>")
-              .Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>")
-              .Append("</wp:anchor></w:drawing></w:r>");
+              .Append("<pic:blipFill><a:blip r:embed=\"").Append(image.RelId).Append("\"");
+            var blip = new StringBuilder();
+            if (frame.Framed)
+            {
+                if (frame.Opacity <= 0.999) blip.Append("<a:alphaModFix amt=\"").Append(Per100k(frame.Opacity)).Append("\"/>");
+                if (frame.Retouch != null)
+                {
+                    if (frame.Retouch.Gray) blip.Append("<a:grayscl/>");
+                    var bright = ImageRetouch.Clamp(frame.Retouch.Brightness) / ImageRetouch.Limit * ImageRetouch.BrightnessReach;
+                    var contrast = ImageRetouch.Clamp(frame.Retouch.Contrast) / ImageRetouch.Limit * WordContrastReach;
+                    if (Math.Abs(bright) >= 0.0005 || Math.Abs(contrast) >= 0.0005)
+                    {
+                        blip.Append("<a:lum");
+                        if (Math.Abs(bright) >= 0.0005) blip.Append(" bright=\"").Append(Per100k(bright)).Append("\"");
+                        if (Math.Abs(contrast) >= 0.0005) blip.Append(" contrast=\"").Append(Per100k(contrast)).Append("\"");
+                        blip.Append("/>");
+                    }
+                }
+            }
+            if (blip.Length > 0) sb.Append(">").Append(blip).Append("</a:blip>");
+            else sb.Append("/>");
+            // Le rognage : ce que le cadre cache de chaque bord de l'image, en
+            // parts de l'image (négatif = l'image flotte dans son cadre). Les
+            // miroirs retournent la forme entière : les bords s'échangent.
+            if (frame.Framed && frame.Content.Width > 0 && frame.Content.Height > 0)
+            {
+                var left = (frame.Frame.X - frame.Content.X) / frame.Content.Width;
+                var right = (frame.Content.Right - frame.Frame.Right) / frame.Content.Width;
+                var top = (frame.Frame.Y - frame.Content.Y) / frame.Content.Height;
+                var bottom = (frame.Content.Bottom - frame.Frame.Bottom) / frame.Content.Height;
+                if (frame.FlipH) { var swap = left; left = right; right = swap; }
+                if (frame.FlipV) { var swap = top; top = bottom; bottom = swap; }
+                if (Math.Abs(left) >= 0.00001 || Math.Abs(right) >= 0.00001 || Math.Abs(top) >= 0.00001 || Math.Abs(bottom) >= 0.00001)
+                    sb.Append("<a:srcRect l=\"").Append(Per100k(left)).Append("\" t=\"").Append(Per100k(top))
+                      .Append("\" r=\"").Append(Per100k(right)).Append("\" b=\"").Append(Per100k(bottom)).Append("\"/>");
+            }
+            sb.Append("<a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
+              .Append("<pic:spPr><a:xfrm");
+            if (frame.Framed)
+            {
+                if (Math.Abs(frame.Rotation) >= 0.01)
+                    sb.Append(" rot=\"").Append((long)Math.Round((frame.Rotation < 0 ? frame.Rotation + 360 : frame.Rotation) * 60000)).Append("\"");
+                if (frame.FlipH) sb.Append(" flipH=\"1\"");
+                if (frame.FlipV) sb.Append(" flipV=\"1\"");
+            }
+            sb.Append("><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(cx).Append("\" cy=\"").Append(cy).Append("\"/></a:xfrm>");
+            if (frame.Framed && frame.Corner >= 0.01)
+                sb.Append("<a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val ")
+                  .Append(Math.Min(50000, Per100k(frame.Corner / Math.Max(1, Math.Min(width, height))))).Append("\"/></a:avLst></a:prstGeom>");
+            else
+                sb.Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>");
+            if (frame.Framed && frame.BorderWidth >= 0.01)
+                sb.Append("<a:ln w=\"").Append(Emu(frame.BorderWidth)).Append("\"><a:solidFill><a:srgbClr val=\"")
+                  .Append(ImageExport.Hex(frame.BorderColor)).Append("\"/></a:solidFill></a:ln>");
+            if (frame.Framed && frame.Shadow >= 0.001)
+                sb.Append("<a:effectLst><a:outerShdw blurRad=\"").Append(Emu(ImageFrame.ShadowBlur)).Append("\" dist=\"").Append(Emu(ImageFrame.ShadowOffsetY))
+                  .Append("\" dir=\"5400000\" algn=\"t\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"")
+                  .Append(Per100k(frame.Shadow * ImageFrame.ShadowDarkness)).Append("\"/></a:srgbClr></a:outerShdw></a:effectLst>");
+            sb.Append("</pic:spPr></pic:pic></a:graphicData></a:graphic>");
             return sb.ToString();
         }
 
@@ -525,6 +647,7 @@ namespace Marabook.Exchange
             {
                 foreach (var paragraph in document.Paragraphs) used.Add(styles.Find(paragraph.StyleId).Id);
                 if (document.Footnotes.Count > 0) used.Add(StyleSheet.FootnoteId);
+                if (HasCaptions(document)) used.Add(StyleSheet.CaptionId); // les légendes d'image (lot F)
             }
             var names = new Dictionary<string, string>();
             var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -639,6 +762,7 @@ namespace Marabook.Exchange
             for (var i = 0; i < document.Footnotes.Count; i++)
                 noteIds[document.Footnotes[i].Id] = i + 2;
 
+            var figures = ImageExport.Figures(document);
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
               .Append("<w:document ").Append(W).Append(" ").Append(R).Append(" ").Append(WP).Append("><w:body>");
@@ -672,8 +796,13 @@ namespace Marabook.Exchange
                     else sb.Append("\" w:hanging=\"").Append(Twips(left - first));
                     sb.Append("\"/>");
                 }
+                // Les légendes (lot F, 07/12) : un paragraphe « Légende » sous le
+                // paragraphe de l'image, le crédit à droite sous elle. La fin de
+                // section, s'il y en a une ici, passe alors au dernier d'entre eux.
+                var captions = isRule || images == null ? null : CaptionsXml(paragraph, images, figures);
                 PageSetup sectionEnd;
-                if (sectionEnds.TryGetValue(pIndex, out sectionEnd)) sb.Append(SectionXml(sectionEnd, footer));
+                var endsSection = sectionEnds.TryGetValue(pIndex, out sectionEnd);
+                if (endsSection && captions == null) sb.Append(SectionXml(sectionEnd, footer));
                 sb.Append("</w:pPr>");
                 if (isRule) { sb.Append("</w:p>"); continue; } // the border IS the rule
                 for (var r = 0; r < paragraph.Runs.Count; r++)
@@ -690,6 +819,9 @@ namespace Marabook.Exchange
                               .Append("<w:r><w:commentReference w:id=\"").Append(comment.Number).Append("\"/></w:r>");
                 }
                 sb.Append("</w:p>");
+                if (captions != null)
+                    for (var c = 0; c < captions.Count; c++)
+                        sb.Append(captions[c].Replace(SectionMark, endsSection && c == captions.Count - 1 ? SectionXml(sectionEnd, footer) : ""));
             }
 
             // Section: page size, margins, columns and line numbers follow the
@@ -697,6 +829,42 @@ namespace Marabook.Exchange
             sb.Append(SectionXml(setup, footer))
               .Append("</w:body></w:document>");
             return sb.ToString();
+        }
+
+        /// <summary>Où tombent, dans un paragraphe de légende, les propriétés de section qu'il porte peut-être.</summary>
+        private const string SectionMark = "<!--section-->";
+
+        /// <summary>Les paragraphes de légende des images d'un paragraphe
+        /// (lot F, 07/12) : « Figure 2 — … » au style des légendes, puis le
+        /// crédit, aligné à droite. null = aucune image légendée ici.</summary>
+        private static List<string> CaptionsXml(TextParagraph paragraph, Dictionary<string, ExportImage> images,
+            Dictionary<TextRun, int> figures)
+        {
+            List<string> list = null;
+            foreach (var run in paragraph.Runs)
+            {
+                if (!ImageExport.IsPicture(run) || run.Image == null || !images.ContainsKey(run.ImageId)) continue;
+                var texts = new[] { ImageExport.CaptionOf(run, figures), ImageExport.CreditOf(run) };
+                for (var part = 0; part < 2; part++)
+                {
+                    if (texts[part].Length == 0) continue;
+                    if (list == null) list = new List<string>();
+                    list.Add("<w:p><w:pPr><w:pStyle w:val=\"" + Esc(StyleSheet.CaptionId) + "\"/>"
+                        + (part == 1 ? "<w:jc w:val=\"right\"/>" : "") + SectionMark + "</w:pPr>"
+                        + "<w:r><w:t xml:space=\"preserve\">" + Esc(texts[part]) + "</w:t></w:r></w:p>");
+                }
+            }
+            return list;
+        }
+
+        /// <summary>Un document porte-t-il une image légendée ? (Le style des légendes part alors avec lui.)</summary>
+        private static bool HasCaptions(TextDocument document)
+        {
+            if (document == null) return false;
+            foreach (var paragraph in document.Paragraphs)
+                foreach (var run in paragraph.Runs)
+                    if (ImageExport.IsPicture(run) && run.Image != null && run.Image.HasCaption) return true;
+            return false;
         }
 
         /// <summary>Les propriétés d'une section : format, marges, colonnes,
@@ -810,6 +978,7 @@ namespace Marabook.Exchange
             public TextDocument Document;
             public ImportedImages Images;
             public Dictionary<string, string> ImageRels = new Dictionary<string, string>(); // rId → entrée de l'archive
+            public Project Project; // pour lire les pixels d'une image rognée (lot F)
 
             /// <summary>L'id d'image du projet pour une relation (r:embed,
             /// r:id), ou null.</summary>
@@ -864,11 +1033,15 @@ namespace Marabook.Exchange
                 if (project != null)
                 {
                     ctx.Images = new ImportedImages(project, zip);
+                    ctx.Project = project;
                     ctx.ImageRels = ReadImageRels(zip);
                 }
 
                 var body = xml.SelectSingleNode("//w:body", ns);
                 if (body != null) ReadBlock(body, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
+                // Les légendes (lot F, 07/12) : le paragraphe « Légende » qui suit une image redevient SA légende.
+                if (project != null)
+                    ImageExport.AbsorbCaptions(document, delegate(TextParagraph candidate) { return candidate.StyleId == StyleSheet.CaptionId; });
                 if (document.Paragraphs.Count == 0) document.Paragraphs.Add(new TextParagraph());
 
                 comments = new List<DocxComment>();
@@ -938,6 +1111,9 @@ namespace Marabook.Exchange
                         || string.Equals(existing.Name, name, StringComparison.CurrentCultureIgnoreCase))
                     { target = existing; break; }
 
+                // Le style des légendes de Word (« Caption », « Légende ») est le
+                // nôtre (lot F, 07/12) : c'est à lui qu'on reconnaît la légende d'une image.
+                if (target == null && IsCaptionStyle(docxId, name)) target = projectStyles.EnsureCaptionStyle();
                 if (target == null && !name.StartsWith("TOC") && docxId != "Normal")
                 {
                     target = new ParagraphStyle { Name = name };
@@ -976,6 +1152,14 @@ namespace Marabook.Exchange
                 map[docxId] = target == null ? "body" : target.Id;
             }
             return map;
+        }
+
+        private static bool IsCaptionStyle(string docxId, string name)
+        {
+            foreach (var known in new[] { "caption", "légende", "lgende", "legende" })
+                if (string.Equals(docxId, known, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, known, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         /// <summary>word/comments.xml (b49) : id → auteur, date, texte (les
@@ -1282,6 +1466,10 @@ namespace Marabook.Exchange
                         }
                     }
                     ReadAnchor(node, layout);
+                    ReadFrame(node, layout, id, ctx);
+                    // Le texte alternatif (lot F, 07/12) : « descr » du dessin, ce que Word lit aux lecteurs d'écran.
+                    var described = LocalAttr(ChildOf(DrawingOf(node), "docPr"), "descr");
+                    if (!string.IsNullOrWhiteSpace(described)) layout.Alt = described.Trim();
                     runs.Add(new TextRun { ImageId = id, Image = layout });
                 }
             }
@@ -1326,6 +1514,195 @@ namespace Marabook.Exchange
             foreach (XmlNode child in drawing.ChildNodes)
                 if (child.LocalName == "wrapSquare" || child.LocalName == "wrapTight" || child.LocalName == "wrapThrough")
                     layout.Wrap = ImageLayout.WrapAround;
+
+            // Lot F (07/12) : ce qui fait de l'image un CADRE — le texte qui la
+            // traverse, l'ancrage qui tient, les marges d'habillage à la main.
+            var behind = LocalAttr(drawing, "behindDoc") == "1";
+            foreach (XmlNode child in drawing.ChildNodes)
+                if (child.LocalName == "wrapNone")
+                {
+                    layout.Wrap = behind ? ImageLayout.WrapBehind : ImageLayout.WrapFront;
+                    layout.Framed = true;
+                }
+            var alignH = AlignOf(positionH);
+            var fromH = positionH == null ? null : LocalAttr(positionH, "relativeFrom");
+            if (fromH == "outsideMargin") { layout.PinH = ImageLayout.PinMargin; layout.Framed = true; }
+            else if (alignH == "outside" || alignH == "inside")
+            {
+                layout.PinH = alignH == "outside" ? ImageLayout.PinOuter : ImageLayout.PinInner;
+                layout.Framed = true;
+            }
+            var alignV = AlignOf(positionV);
+            if (positionV != null && LocalAttr(positionV, "relativeFrom") == "margin" && (alignV == "top" || alignV == "bottom"))
+            {
+                layout.PinV = alignV == "top" ? ImageLayout.PinTop : ImageLayout.PinBottom;
+                layout.Framed = true;
+            }
+            if (LocalAttr(drawing, "locked") == "1") layout.Locked = true;
+            // Les marges d'habillage : gardées quand elles ne sont pas celles de toujours, autour d'une image habillée.
+            var usual = Print.CompositionEngine.ImageGap;
+            var gaps = new double?[4];
+            var any = false;
+            var names = new[] { "distL", "distT", "distR", "distB" };
+            for (var side = 0; side < 4; side++)
+            {
+                double emu;
+                if (!double.TryParse(LocalAttr(drawing, names[side]) ?? "", NumberStyles.Float, CultureInfo.InvariantCulture, out emu)) continue;
+                var px = emu / EmuPerPx;
+                if (Math.Abs(px - usual) > 0.5) { gaps[side] = Math.Round(px, 2); any = true; }
+            }
+            if (any && layout.Wrap == ImageLayout.WrapAround)
+            {
+                layout.GapLeft = gaps[0] ?? usual;
+                layout.GapTop = gaps[1] ?? usual;
+                layout.GapRight = gaps[2] ?? usual;
+                layout.GapBottom = gaps[3] ?? usual;
+                layout.Framed = true;
+            }
+        }
+
+        private static string AlignOf(XmlNode position)
+        {
+            if (position == null) return null;
+            var node = position.SelectSingleNode("*[local-name()='align']");
+            return node == null ? null : node.InnerText.Trim();
+        }
+
+        private static bool TryAttr(XmlNode node, string name, out double value)
+        {
+            value = 0;
+            var text = LocalAttr(node, name);
+            return text != null && double.TryParse(text.Trim().TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        }
+
+        private static XmlNode ChildOf(XmlNode node, string localName)
+        {
+            if (node == null) return null;
+            foreach (XmlNode child in node.ChildNodes)
+                if (child.LocalName == localName) return child;
+            return null;
+        }
+
+        /// <summary>LE CADRE AU RETOUR (lot F, 07/12) : ce que Word dit de
+        /// l'image — rognage (a:srcRect), rotation et miroirs (a:xfrm), coins
+        /// (roundRect), bordure (a:ln), ombre (a:outerShdw), opacité et
+        /// retouches (dans a:blip) — redevient un cadre. Une image que Word
+        /// n'a ni rognée ni décorée reste une image simple.</summary>
+        private static void ReadFrame(XmlNode blip, ImageLayout layout, string imageId, ImportContext ctx)
+        {
+            if (blip == null || blip.LocalName != "blip") return; // un vieux dessin VML
+            var framed = false;
+            double value;
+
+            // Dans a:blip : l'opacité, le gris, la luminosité et le contraste.
+            var alpha = ChildOf(blip, "alphaModFix");
+            if (alpha != null && TryAttr(alpha, "amt", out value) && value < 99900)
+            {
+                layout.Opacity = Math.Max(0, Math.Min(1, value / 100000));
+                framed = true;
+            }
+            if (ChildOf(blip, "grayscl") != null) { layout.Gray = true; framed = true; }
+            var lum = ChildOf(blip, "lum");
+            if (lum != null)
+            {
+                if (TryAttr(lum, "bright", out value) && Math.Abs(value) >= 50)
+                {
+                    layout.Brightness = ImageRetouch.Clamp(Math.Round(value / 100000 / ImageRetouch.BrightnessReach * ImageRetouch.Limit, 1));
+                    framed = true;
+                }
+                if (TryAttr(lum, "contrast", out value) && Math.Abs(value) >= 50)
+                {
+                    layout.Contrast = ImageRetouch.Clamp(Math.Round(value / 100000 / WordContrastReach * ImageRetouch.Limit, 1));
+                    framed = true;
+                }
+            }
+
+            var fill = blip.ParentNode;
+            var picture = fill == null ? null : fill.ParentNode;
+            var shape = ChildOf(picture, "spPr");
+            var xfrm = ChildOf(shape, "xfrm");
+            var flipH = LocalAttr(xfrm, "flipH");
+            var flipV = LocalAttr(xfrm, "flipV");
+            if (flipH == "1" || flipH == "true") { layout.FlipH = true; framed = true; }
+            if (flipV == "1" || flipV == "true") { layout.FlipV = true; framed = true; }
+            if (TryAttr(xfrm, "rot", out value))
+            {
+                var degrees = ImageFrame.Normalize(value / 60000);
+                if (Math.Abs(degrees) >= 0.01) { layout.Rotation = Math.Round(degrees, 2); framed = true; }
+            }
+            var geometry = ChildOf(shape, "prstGeom");
+            if (geometry != null && LocalAttr(geometry, "prst") == "roundRect" && layout.Width > 0 && layout.Height > 0)
+            {
+                var adjust = 16667.0; // le rayon d'office de Word
+                var guide = ChildOf(ChildOf(geometry, "avLst"), "gd");
+                var formula = LocalAttr(guide, "fmla");
+                double read;
+                if (formula != null && formula.StartsWith("val ")
+                    && double.TryParse(formula.Substring(4).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out read)) adjust = read;
+                layout.Corner = Math.Round(Math.Max(0, Math.Min(50000, adjust)) / 100000 * Math.Min(layout.Width, layout.Height), 2);
+                if (layout.Corner >= 0.01) framed = true;
+            }
+            var line = ChildOf(shape, "ln");
+            if (line != null && ChildOf(line, "noFill") == null)
+            {
+                var solid = ChildOf(line, "solidFill");
+                var widthEmu = 9525.0; // l'épaisseur d'office d'un trait
+                var hasWidth = TryAttr(line, "w", out value);
+                if (hasWidth) widthEmu = value;
+                if ((solid != null || hasWidth) && widthEmu > 0)
+                {
+                    layout.BorderWidth = Math.Round(widthEmu / EmuPerPx, 2);
+                    var color = LocalAttr(ChildOf(solid, "srgbClr"), "val");
+                    if (color != null && color.Length == 6) layout.BorderColor = "#" + color.ToUpperInvariant();
+                    framed = true;
+                }
+            }
+            var shadow = ChildOf(ChildOf(shape, "effectLst"), "outerShdw");
+            if (shadow != null)
+            {
+                var strength = 0.4; // une ombre de Word sans opacité écrite
+                XmlNode color = null;
+                foreach (XmlNode child in shadow.ChildNodes) if (child.NodeType == XmlNodeType.Element) { color = child; break; }
+                if (TryAttr(ChildOf(color, "alpha"), "val", out value)) strength = value / 100000;
+                layout.Shadow = Math.Round(Math.Max(0.05, Math.Min(1, strength / ImageFrame.ShadowDarkness)), 2);
+                framed = true;
+            }
+
+            // Le rognage : les parts cachées de chaque bord → ajustement, grossissement, position.
+            var crop = ChildOf(fill, "srcRect");
+            if (crop != null && layout.Width > 0 && layout.Height > 0)
+            {
+                double left = 0, top = 0, right = 0, bottom = 0;
+                if (TryAttr(crop, "l", out value)) left = value / 100000;
+                if (TryAttr(crop, "t", out value)) top = value / 100000;
+                if (TryAttr(crop, "r", out value)) right = value / 100000;
+                if (TryAttr(crop, "b", out value)) bottom = value / 100000;
+                var cropped = Math.Abs(left) >= 0.0005 || Math.Abs(top) >= 0.0005 || Math.Abs(right) >= 0.0005 || Math.Abs(bottom) >= 0.0005;
+                int pixelWidth = 0, pixelHeight = 0;
+                var stored = ctx == null || ctx.Project == null ? null : ctx.Project.FindImage(imageId);
+                var readable = stored != null && stored.Bytes != null && Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight)
+                    && pixelWidth > 0 && pixelHeight > 0;
+                if (cropped && readable && left + right < 0.999 && top + bottom < 0.999)
+                {
+                    // Les miroirs retournent la forme : à l'écran, les bords s'échangent.
+                    if (layout.FlipH) { var swap = left; left = right; right = swap; }
+                    if (layout.FlipV) { var swap = top; top = bottom; bottom = swap; }
+                    var contentWidth = layout.Width / (1 - left - right);
+                    var contentHeight = layout.Height / (1 - top - bottom);
+                    var scale = (contentWidth / pixelWidth + contentHeight / pixelHeight) / 2;
+                    var filling = Math.Max(layout.Width / pixelWidth, layout.Height / pixelHeight);
+                    var whole = Math.Min(layout.Width / pixelWidth, layout.Height / pixelHeight);
+                    if (scale >= filling * 0.999) { layout.Fit = ImageLayout.FitFill; layout.Zoom = Math.Max(1, Math.Min(ImageFrame.MaxZoom, scale / filling)); }
+                    else { layout.Fit = ImageLayout.FitWhole; layout.Zoom = Math.Max(1, Math.Min(ImageFrame.MaxZoom, scale / whole)); }
+                    if (layout.Zoom < 1.0005) layout.Zoom = 1;
+                    var slackX = layout.Width - contentWidth;
+                    var slackY = layout.Height - contentHeight;
+                    layout.PanX = Math.Abs(slackX) < 0.5 ? 0.5 : Math.Max(0, Math.Min(1, -left * contentWidth / slackX));
+                    layout.PanY = Math.Abs(slackY) < 0.5 ? 0.5 : Math.Max(0, Math.Min(1, -top * contentHeight / slackY));
+                    framed = true;
+                }
+            }
+            if (framed) layout.Framed = true;
         }
 
         private static bool TryOffset(XmlNode position, out double value)

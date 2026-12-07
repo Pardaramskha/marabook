@@ -553,6 +553,20 @@ namespace Marabook.Exchange
                 sb.Append("hr.rule { border: 0; border-top: 1px solid currentColor; margin: 1em 20%; }\n");
                 sb.Append("p.figure { text-align: center; text-indent: 0; margin: 1em 0; }\n");
                 sb.Append("img { max-width: 100%; height: auto; }\n");
+                // Les figures (lot F, 07/12) : centrées, ou flottantes quand le texte les habille ; la légende au style des légendes.
+                sb.Append("figure.fig { margin: 1em auto; padding: 0; text-align: center; max-width: 100%; page-break-inside: avoid; break-inside: avoid; }\n");
+                sb.Append("figure.fig img { width: 100%; }\n");
+                sb.Append("figure.fig-left { float: left; margin: 0.3em 1em 0.5em 0; }\n");
+                sb.Append("figure.fig-right { float: right; margin: 0.3em 0 0.5em 1em; }\n");
+                var caption = _styles.CaptionStyle();
+                sb.Append("figcaption { font-size: ").Append(Ratio(caption.FontSize / Math.Max(1, body.FontSize))).Append("em; text-indent: 0; margin-top: 0.4em;")
+                  .Append(" text-align: ").Append(caption.Align == "justify" ? "justify" : caption.Align == "right" ? "right" : caption.Align == "center" ? "center" : "left").Append(";");
+                if (caption.FontFamily != body.FontFamily) sb.Append(" font-family: ").Append(FontFamilyCss(caption.FontFamily)).Append(";");
+                if (caption.Bold) sb.Append(" font-weight: bold;");
+                if (caption.Italic) sb.Append(" font-style: italic;");
+                sb.Append(" }\n");
+                sb.Append("figcaption .credit { display: block; text-align: right; font-style: normal; }\n");
+                sb.Append("img.inline { vertical-align: baseline; }\n");
                 sb.Append("a.noteref { vertical-align: super; font-size: 0.75em; text-decoration: none; }\n");
                 // Le style « Notes de bas de page » de la feuille (0.50.0) :
                 // sa taille rapportée au corps, sa police, gras/italique.
@@ -747,6 +761,7 @@ namespace Marabook.Exchange
 
                 var opening = narrative && (_options.DropCaps || _options.OpeningSmallCaps) ? OpeningParagraph(document) : -1;
                 var notes = new List<Footnote>();
+                CountFigures(document);
                 string openList = null;
                 for (var index = 0; index < document.Paragraphs.Count; index++)
                 {
@@ -794,9 +809,26 @@ namespace Marabook.Exchange
                 foreach (var run in paragraph.Runs)
                     if (run.IsRule) { sb.Append("<hr class=\"rule\"/>\n"); return; }
                 var style = _styles.Find(paragraph.StyleId);
-                var onlyImage = paragraph.Runs.Count == 1 && paragraph.Runs[0].ImageId != null;
+                // LES FIGURES (lot F, 07/12) : chaque image du paragraphe sort en
+                // <figure> — taille relative, flottement, légende — AVANT son texte
+                // (une figure n'a pas sa place dans un <p>). Un paragraphe qui ne
+                // porte que des images ne laisse que ses figures.
+                var figures = new StringBuilder();
+                var hasText = false;
+                var hasPicture = false;
+                foreach (var run in paragraph.Runs)
+                {
+                    if (ImageExport.IsPicture(run) && !(run.Image != null && run.Image.IsInline)) { FigureXhtml(figures, run); hasPicture = true; }
+                    else if (ImageExport.IsPicture(run)) hasText = true; // une image dans la ligne reste dans son texte
+                    else if (run.ImageId == null && (run.IsLineBreak || run.FootnoteId != null || !string.IsNullOrEmpty(run.Text))) hasText = true;
+                }
+                if (!inList)
+                {
+                    sb.Append(figures);
+                    if (hasPicture && !hasText) return;
+                }
                 var tag = inList ? "li" : "p";
-                sb.Append("<").Append(tag).Append(" class=\"").Append(onlyImage ? "figure" : ClassOf(style.Id)).Append(opening ? " opening" : "").Append("\"");
+                sb.Append("<").Append(tag).Append(" class=\"").Append(ClassOf(style.Id)).Append(opening ? " opening" : "").Append("\"");
                 var inline = new StringBuilder();
                 if (paragraph.AlignOverride != null)
                     inline.Append("text-align: ").Append(paragraph.AlignOverride == "justify" ? "justify" : paragraph.AlignOverride).Append("; ");
@@ -811,15 +843,24 @@ namespace Marabook.Exchange
                 if (inline.Length > 0) sb.Append(" style=\"").Append(inline.ToString().TrimEnd()).Append("\"");
                 sb.Append(">");
                 var any = false;
+                if (inList && figures.Length > 0) { sb.Append(figures); any = true; }
                 foreach (var run in paragraph.Runs)
                 {
                     if (PivotEdit.IsElement(run)) smallEnd = 0; // l'ouverture s'arrête au premier appel de note, saut de ligne ou image
                     if (run.IsLineBreak) { sb.Append("<br/>"); any = true; continue; }
                     if (run.ImageId != null)
                     {
-                        var image = ImageFor(run.ImageId, null);
-                        // Le texte alternatif saisi au panneau « Image » (lot B, 05/12) : lu par les liseuses.
-                        if (image != null) { sb.Append("<img src=\"").Append(image.Name).Append("\" alt=\"").Append(Esc(run.Image == null ? null : run.Image.Alt)).Append("\"/>"); any = true; }
+                        // Seule une image « dans la ligne » reste ici : haute de tant de lignes, posée sur la ligne de base.
+                        if (!ImageExport.IsPicture(run) || run.Image == null || !run.Image.IsInline) continue;
+                        double shownWidth;
+                        var image = ImageForRun(run, out shownWidth);
+                        if (image != null)
+                        {
+                            var em = shownWidth / Math.Max(1, _styles.Body.FontSize);
+                            sb.Append("<img class=\"inline\" src=\"").Append(image.Name).Append("\" alt=\"").Append(Esc(run.Image.Alt))
+                              .Append("\" style=\"width: ").Append(em.ToString("0.##", CultureInfo.InvariantCulture)).Append("em;\"/>");
+                            any = true;
+                        }
                         continue;
                     }
                     if (run.FootnoteId != null)
@@ -932,6 +973,84 @@ namespace Marabook.Exchange
             {
                 try { return Platform.Images.ToPng(bytes); }
                 catch { return null; }
+            }
+
+            // ---------------------------------------------------------- figures (lot F, 07/12)
+
+            private static readonly string[] EpubFormats = { ".png", ".jpg", ".jpeg", ".gif" };
+            private readonly Dictionary<string, ImageFile> _imageByKey = new Dictionary<string, ImageFile>();
+            private Dictionary<TextRun, int> _figures;
+            private int _figureOffset;
+
+            /// <summary>Les numéros de figure d'un chapitre : ils courent d'un chapitre à l'autre, comme dans le livre.</summary>
+            private void CountFigures(TextDocument document)
+            {
+                _figures = new Dictionary<TextRun, int>();
+                foreach (var pair in ImageExport.Figures(document)) _figures[pair.Key] = pair.Value + _figureOffset;
+                _figureOffset += _figures.Count;
+            }
+
+            /// <summary>La largeur de la zone de texte du projet : ce à quoi la taille d'une image se rapporte.</summary>
+            private double ColumnWidth
+            {
+                get
+                {
+                    var page = _project.Page ?? new PageSetup();
+                    return Math.Max(1, page.ContentWidthPx);
+                }
+            }
+
+            /// <summary>L'image d'un run dans le manifeste : le fichier du
+            /// projet, ou — pour un cadre rogné, tourné, retouché — l'image
+            /// telle que la page la montre, rendue en PNG. La même image posée
+            /// deux fois de la même façon n'entre qu'une fois.</summary>
+            private ImageFile ImageForRun(TextRun run, out double shownWidth)
+            {
+                shownWidth = 0;
+                var exported = ImageExport.For(run, _project, ColumnWidth, EpubFormats);
+                if (exported == null) return null;
+                shownWidth = exported.Width;
+                if (!exported.Rendered) return ImageFor(run.ImageId, null);
+                ImageFile known;
+                if (_imageByKey.TryGetValue(exported.Key, out known)) return known;
+                var name = "fig" + (_imageByKey.Count + 1);
+                var image = new ImageFile { Id = name, Name = "images/" + name + ".png", MediaType = "image/png", Bytes = exported.Bytes };
+                _images.Add(image);
+                _imageByKey[exported.Key] = image;
+                return image;
+            }
+
+            /// <summary>Une figure : l'image à sa taille RELATIVE (sa part de la
+            /// largeur du texte — une liseuse n'a pas de page fixe), flottante à
+            /// gauche ou à droite quand le texte l'habille, et sa légende.</summary>
+            private void FigureXhtml(StringBuilder sb, TextRun run)
+            {
+                double shownWidth;
+                var image = ImageForRun(run, out shownWidth);
+                if (image == null) return;
+                var layout = run.Image ?? new ImageLayout();
+                var column = ColumnWidth;
+                var percent = Math.Max(5, Math.Min(100, Math.Round(shownWidth / column * 100)));
+                var side = "";
+                if (layout.IsWrap && percent <= 70)
+                {
+                    var pin = layout.ActivePinH;
+                    if (pin == ImageLayout.PinInner) side = " fig-left";
+                    else if (pin != null) side = " fig-right";
+                    else if (layout.X.HasValue) side = layout.X.Value + shownWidth / 2 < column / 2 ? " fig-left" : " fig-right";
+                }
+                sb.Append("<figure class=\"fig").Append(side).Append("\" style=\"width: ").Append(percent.ToString("0", CultureInfo.InvariantCulture)).Append("%;\">")
+                  // Le texte alternatif saisi au panneau « Image » (lot B, 05/12) : lu par les liseuses.
+                  .Append("<img src=\"").Append(image.Name).Append("\" alt=\"").Append(Esc(layout.Alt)).Append("\"/>");
+                var caption = ImageExport.CaptionOf(run, _figures);
+                var credit = ImageExport.CreditOf(run);
+                if (caption.Length > 0 || credit.Length > 0)
+                {
+                    sb.Append("<figcaption>").Append(Esc(caption));
+                    if (credit.Length > 0) sb.Append("<span class=\"credit\">").Append(Esc(credit)).Append("</span>");
+                    sb.Append("</figcaption>");
+                }
+                sb.Append("</figure>\n");
             }
 
             // ---------------------------------------------------------- helpers

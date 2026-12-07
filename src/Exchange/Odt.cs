@@ -42,7 +42,25 @@ namespace Marabook.Exchange
 
         public static void Export(TextDocument document, StyleSheet styles, string path)
         {
+            Export(document, styles, path, null, null);
+        }
+
+        /// <summary>project (lot F des images, 07/12) : le magasin d'images —
+        /// chaque image posée part dans Pictures/ avec sa taille, son
+        /// habillage, son texte alternatif et sa légende ; un cadre rogné,
+        /// tourné ou retouché part tel que la page le montre. null = les
+        /// images sont laissées de côté. setup : la page, pour la largeur de
+        /// la colonne.</summary>
+        public static void Export(TextDocument document, StyleSheet styles, string path, Project project, PageSetup setup)
+        {
             document = TextBlocks.Flatten(document); // les blocs de texte rejoignent le texte (lot D)
+            var pictures = CollectPictures(document, project, setup);
+            if (pictures.Captions)
+            {
+                var hasCaption = false;
+                foreach (var style in styles.Styles) if (style.Id == StyleSheet.CaptionId) { hasCaption = true; break; }
+                if (!hasCaption) { styles = styles.Clone(); styles.EnsureCaptionStyle(); }
+            }
             using (var stream = new FileStream(path, FileMode.Create))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {
@@ -51,15 +69,172 @@ namespace Marabook.Exchange
                 using (var writer = new StreamWriter(mimetype.Open(), new UTF8Encoding(false)))
                     writer.Write("application/vnd.oasis.opendocument.text");
 
-                WriteEntry(zip, "META-INF/manifest.xml",
-                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
+                var manifest = new StringBuilder();
+                manifest.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
                     "<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">" +
                     "<manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"application/vnd.oasis.opendocument.text\"/>" +
                     "<manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>" +
-                    "<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>" +
-                    "</manifest:manifest>");
+                    "<manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>");
+                foreach (var file in pictures.Files)
+                    manifest.Append("<manifest:file-entry manifest:full-path=\"").Append(file.Name)
+                        .Append("\" manifest:media-type=\"").Append(MediaType(file.Image.Extension)).Append("\"/>");
+                manifest.Append("</manifest:manifest>");
+                WriteEntry(zip, "META-INF/manifest.xml", manifest.ToString());
                 WriteEntry(zip, "styles.xml", StylesXml(styles));
-                WriteEntry(zip, "content.xml", ContentXml(document, styles));
+                WriteEntry(zip, "content.xml", ContentXml(document, styles, pictures));
+                foreach (var file in pictures.Files)
+                {
+                    var entry = zip.CreateEntry(file.Name, CompressionLevel.NoCompression);
+                    using (var media = entry.Open()) media.Write(file.Image.Bytes, 0, file.Image.Bytes.Length);
+                }
+            }
+        }
+
+        // ------------------------------------------------------- images (lot F, 07/12)
+
+        private sealed class PictureFile
+        {
+            public string Name; // Pictures/image1.png
+            public ExportedImage Image;
+        }
+
+        /// <summary>Les images d'un export : un fichier par image distincte, et pour chaque run le sien.</summary>
+        private sealed class Pictures
+        {
+            public readonly List<PictureFile> Files = new List<PictureFile>();
+            public readonly Dictionary<TextRun, PictureFile> ByRun = new Dictionary<TextRun, PictureFile>();
+            public readonly Dictionary<TextRun, ExportedImage> Shown = new Dictionary<TextRun, ExportedImage>();
+            public Dictionary<TextRun, int> Figures = new Dictionary<TextRun, int>();
+            public bool Captions;
+            public double Column;
+        }
+
+        /// <summary>Ce qu'OpenDocument lit sans conversion ; le reste (WebP…) part en PNG.</summary>
+        private static readonly string[] OdtFormats = { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".tif", ".tiff" };
+
+        private static Pictures CollectPictures(TextDocument document, Project project, PageSetup setup)
+        {
+            var pictures = new Pictures { Column = Math.Max(1, (setup ?? new PageSetup()).ContentWidthPx) };
+            if (project == null) return pictures;
+            pictures.Figures = ImageExport.Figures(document);
+            var byKey = new Dictionary<string, PictureFile>();
+            foreach (var paragraph in document.Paragraphs)
+                foreach (var run in paragraph.Runs)
+                {
+                    if (!ImageExport.IsPicture(run) || pictures.ByRun.ContainsKey(run)) continue;
+                    var exported = ImageExport.For(run, project, pictures.Column, OdtFormats);
+                    if (exported == null) continue;
+                    PictureFile file;
+                    if (!byKey.TryGetValue(exported.Key, out file))
+                    {
+                        file = new PictureFile { Name = "Pictures/image" + (pictures.Files.Count + 1) + exported.Extension, Image = exported };
+                        byKey[exported.Key] = file;
+                        pictures.Files.Add(file);
+                    }
+                    pictures.ByRun[run] = file;
+                    pictures.Shown[run] = exported;
+                    if (run.Image != null && run.Image.HasCaption) pictures.Captions = true;
+                }
+            return pictures;
+        }
+
+        private static string MediaType(string extension)
+        {
+            switch (extension)
+            {
+                case ".jpg": case ".jpeg": return "image/jpeg";
+                case ".gif": return "image/gif";
+                case ".bmp": return "image/bmp";
+                case ".svg": return "image/svg+xml";
+                case ".tif": case ".tiff": return "image/tiff";
+                default: return "image/png";
+            }
+        }
+
+        private static string Cm(double px)
+        {
+            return (px * 2.54 / 96).ToString("0.###", CultureInfo.InvariantCulture) + "cm";
+        }
+
+        /// <summary>Le cadre d'une image (draw:frame) : ancré à son
+        /// paragraphe — ou « comme un caractère » pour une image dans la
+        /// ligne —, à sa taille, centré ou calé du côté où le texte l'habille.</summary>
+        private static void AppendFrame(StringBuilder body, TextRun run, Pictures pictures, StringBuilder autoStyles, Dictionary<string, string> autoKeys, ref int frameNumber)
+        {
+            PictureFile file;
+            if (!pictures.ByRun.TryGetValue(run, out file)) return;
+            var shown = pictures.Shown[run];
+            var layout = run.Image ?? new ImageLayout();
+            var kind = "center";
+            if (layout.IsInline) kind = "char";
+            else if (layout.IsThrough) kind = layout.IsFront ? "front" : "behind";
+            else if (layout.IsWrap)
+            {
+                var pin = layout.ActivePinH;
+                if (pin == ImageLayout.PinInner) kind = "left";
+                else if (pin != null) kind = "right";
+                else if (layout.X.HasValue) kind = layout.X.Value + shown.Width / 2 < pictures.Column / 2 ? "left" : "right";
+            }
+            var key = "G|" + kind;
+            string styleName;
+            if (!autoKeys.TryGetValue(key, out styleName))
+            {
+                styleName = "fr" + (autoKeys.Count + 1);
+                autoKeys[key] = styleName;
+                autoStyles.Append("<style:style style:family=\"graphic\" style:name=\"").Append(styleName).Append("\"><style:graphic-properties");
+                if (kind == "char") autoStyles.Append(" style:vertical-pos=\"bottom\" style:vertical-rel=\"baseline\"");
+                else
+                {
+                    autoStyles.Append(" style:vertical-pos=\"top\" style:vertical-rel=\"paragraph\" style:horizontal-rel=\"paragraph-content\"")
+                      .Append(" style:horizontal-pos=\"").Append(kind == "left" ? "left" : kind == "right" ? "right" : "center").Append("\"");
+                    if (kind == "left" || kind == "right") autoStyles.Append(" style:wrap=\"").Append(kind == "left" ? "right" : "left").Append("\""); // le texte passe de l'autre côté
+                    else if (kind == "front" || kind == "behind") autoStyles.Append(" style:wrap=\"run-through\" style:run-through=\"").Append(kind == "front" ? "foreground" : "background").Append("\"");
+                    else autoStyles.Append(" style:wrap=\"none\"");
+                    var gap = Cm(Print.CompositionEngine.ImageGap);
+                    autoStyles.Append(" fo:margin-left=\"").Append(gap).Append("\" fo:margin-right=\"").Append(gap)
+                      .Append("\" fo:margin-top=\"").Append(gap).Append("\" fo:margin-bottom=\"").Append(gap).Append("\"");
+                }
+                autoStyles.Append(" fo:border=\"none\" fo:padding=\"0cm\"/></style:style>");
+            }
+            frameNumber++;
+            double width = shown.Width, height = shown.Height;
+            ImageLayout.FitInside(ref width, ref height, pictures.Column, 0);
+            body.Append("<draw:frame draw:style-name=\"").Append(styleName).Append("\" draw:name=\"Image").Append(frameNumber)
+                .Append("\" text:anchor-type=\"").Append(kind == "char" ? "as-char" : "paragraph")
+                .Append("\" svg:width=\"").Append(Cm(width)).Append("\" svg:height=\"").Append(Cm(height))
+                .Append("\" draw:z-index=\"").Append(frameNumber).Append("\">")
+                .Append("<draw:image xlink:href=\"").Append(file.Name).Append("\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>");
+            if (!string.IsNullOrWhiteSpace(layout.Alt)) body.Append("<svg:title>").Append(Esc(layout.Alt)).Append("</svg:title>"); // le texte alternatif
+            body.Append("</draw:frame>");
+        }
+
+        /// <summary>Les paragraphes de légende des images d'un paragraphe : la légende au style des légendes, le crédit à droite.</summary>
+        private static void AppendCaptions(StringBuilder body, TextParagraph paragraph, Pictures pictures, StringBuilder autoStyles, Dictionary<string, string> autoKeys)
+        {
+            foreach (var run in paragraph.Runs)
+            {
+                if (!pictures.ByRun.ContainsKey(run)) continue;
+                var caption = ImageExport.CaptionOf(run, pictures.Figures);
+                var credit = ImageExport.CreditOf(run);
+                if (caption.Length > 0)
+                {
+                    body.Append("<text:p text:style-name=\"US_").Append(Esc(StyleSheet.CaptionId)).Append("\">");
+                    AppendText(body, caption);
+                    body.Append("</text:p>");
+                }
+                if (credit.Length == 0) continue;
+                string creditStyle;
+                if (!autoKeys.TryGetValue("P|credit", out creditStyle))
+                {
+                    creditStyle = "PA" + (autoKeys.Count + 1);
+                    autoKeys["P|credit"] = creditStyle;
+                    autoStyles.Append("<style:style style:family=\"paragraph\" style:name=\"").Append(creditStyle)
+                      .Append("\" style:parent-style-name=\"US_").Append(Esc(StyleSheet.CaptionId))
+                      .Append("\"><style:paragraph-properties fo:text-align=\"end\"/></style:style>");
+                }
+                body.Append("<text:p text:style-name=\"").Append(creditStyle).Append("\">");
+                AppendText(body, credit);
+                body.Append("</text:p>");
             }
         }
 
@@ -76,6 +251,8 @@ namespace Marabook.Exchange
             "xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" " +
             "xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\" " +
             "xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" " +
+            "xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" " +
+            "xmlns:xlink=\"http://www.w3.org/1999/xlink\" " +
             "office:version=\"1.2\"";
 
         private static string StyleProps(ParagraphStyle style)
@@ -117,8 +294,9 @@ namespace Marabook.Exchange
             return sb.ToString();
         }
 
-        private static string ContentXml(TextDocument document, StyleSheet styles)
+        private static string ContentXml(TextDocument document, StyleSheet styles, Pictures pictures)
         {
+            var frameNumber = 0;
             // Automatic text styles: one per distinct run-override combination.
             var autoStyles = new StringBuilder();
             var autoKeys = new Dictionary<string, string>();
@@ -165,6 +343,11 @@ namespace Marabook.Exchange
                 foreach (var run in paragraph.Runs)
                 {
                     if (run.IsLineBreak) { body.Append("<text:line-break/>"); continue; }
+                    if (run.ImageId != null)
+                    {
+                        AppendFrame(body, run, pictures, autoStyles, autoKeys, ref frameNumber); // une image posée (lot F, 07/12)
+                        continue;
+                    }
                     if (run.FootnoteId != null)
                     {
                         var note = document.FindFootnote(run.FootnoteId);
@@ -188,6 +371,7 @@ namespace Marabook.Exchange
                     AppendSpanRun(body, run, autoStyles, autoKeys);
                 }
                 body.Append("</text:p>");
+                AppendCaptions(body, paragraph, pictures, autoStyles, autoKeys);
             }
 
             var sb = new StringBuilder();
@@ -312,6 +496,9 @@ namespace Marabook.Exchange
                     var wanted = odt.DisplayName ?? odt.Name;
                     if (odt.Name.StartsWith("US_"))
                         target = FindById(projectStyles, odt.Name.Substring(3));
+                    // Le style des légendes (lot F, 07/12) — le nôtre, ou ceux de LibreOffice — est celui des légendes d'image.
+                    if (target == null && project != null && (odt.Name == "US_" + StyleSheet.CaptionId || odt.Name == "Caption" || odt.Name == "Illustration" || odt.Name == "Figure"))
+                        target = projectStyles.EnsureCaptionStyle();
                     if (target == null)
                         foreach (var existing in projectStyles.Styles)
                             if (string.Equals(existing.Name, wanted, StringComparison.CurrentCultureIgnoreCase))
@@ -331,6 +518,9 @@ namespace Marabook.Exchange
                 if (textRoot != null)
                     foreach (XmlNode child in textRoot.ChildNodes)
                         ReadTextNode(child, ns, document, projectStyles, catalog, map, images);
+                // Les légendes (lot F, 07/12) : le paragraphe « Légende » qui suit une image redevient SA légende.
+                if (project != null)
+                    ImageExport.AbsorbCaptions(document, delegate(TextParagraph candidate) { return candidate.StyleId == StyleSheet.CaptionId; });
                 if (document.Paragraphs.Count == 0) document.Paragraphs.Add(new TextParagraph());
                 return document;
             }
@@ -505,6 +695,11 @@ namespace Marabook.Exchange
                 var width = PxFromLength(Attr(holder, "width", null));
                 var height = PxFromLength(Attr(holder, "height", null));
                 if (width > 0 && height > 0) { layout.Width = width; layout.Height = height; }
+                // Le texte alternatif (lot F, 07/12) : svg:title du cadre, sinon sa description.
+                foreach (var tag in new[] { "title", "desc" })
+                    foreach (XmlNode child in holder.ChildNodes)
+                        if (child.LocalName == tag && string.IsNullOrWhiteSpace(layout.Alt) && child.InnerText.Trim().Length > 0)
+                            layout.Alt = child.InnerText.Trim();
                 paragraph.Runs.Add(new TextRun { ImageId = id, Image = layout });
             }
         }

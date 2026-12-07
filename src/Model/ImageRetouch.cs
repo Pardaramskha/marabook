@@ -25,7 +25,7 @@ namespace Marabook.Model
         public const double Limit = 100;
 
         /// <summary>La part de l'échelle que la luminosité déplace à fond de course : à 100, un gris moyen devient blanc.</summary>
-        private const double BrightnessReach = 0.5;
+        public const double BrightnessReach = 0.5;
 
         public bool IsNone { get { return !Gray && Math.Abs(Brightness) < 0.05 && Math.Abs(Contrast) < 0.05; } }
 
