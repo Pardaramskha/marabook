@@ -335,6 +335,8 @@ namespace Marabook.App
             var source = !image.Readable ? null
                 : screenExtras ? ImageCache.Screen(image.Stored, out pending) : ImageCache.For(image.Stored);
             var frame = image.Frame ?? ImageFrame.Of(null, image.Rect, 0, 0);
+            // Les retouches (lot E, 07/12) : la vraie image seulement — l'aperçu d'attente reste tel quel.
+            if (source != null && !pending && frame.Retouch != null) source = ImageCache.Retouched(image.Stored, source, frame.Retouch);
             if (source != null || pending)
             {
                 if (frame.IsPlain) DrawBitmap(dc, source, pending, image.Rect.ToRect());

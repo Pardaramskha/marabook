@@ -1705,7 +1705,8 @@ namespace Marabook.Print
                 "f", layout.Fit ?? "", layout.Zoom.ToString("R", inv), layout.PanX.ToString("R", inv), layout.PanY.ToString("R", inv),
                 layout.Rotation.ToString("R", inv), layout.FlipH ? "h" : "", layout.FlipV ? "v" : "", layout.BorderWidth.ToString("R", inv),
                 layout.BorderColor ?? "", layout.Corner.ToString("R", inv), layout.Shadow.ToString("R", inv), layout.Opacity.ToString("R", inv),
-                layout.ActiveWrap, caption
+                layout.ActiveWrap, caption,
+                layout.Brightness.ToString("R", inv), layout.Contrast.ToString("R", inv), layout.Gray ? "g" : ""
             });
         }
 

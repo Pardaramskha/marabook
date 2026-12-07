@@ -46,6 +46,7 @@ namespace Marabook.App
                 int width, height;
                 if (kept == null || kept.Bytes == null || !Platform.Images.TryGetSize(kept.Bytes, out width, out height) || width <= 0 || height <= 0) continue;
                 ids.Add(_project.AddImage(kept.Bytes, kept.Extension, kept.Original, kept.OriginalExtension));
+                MainWindow.NoteImageSource(_project, ids[ids.Count - 1], file); // le lien à son fichier, si l'auteur le veut (lot E, 07/12)
                 names.Add(System.IO.Path.GetFileName(file));
                 ratios.Add((double)width / height);
             }
@@ -162,6 +163,7 @@ namespace Marabook.App
                 if (filled.Count == 0) PushUndo(false);
                 var run = slots[filled.Count].Run;
                 run.ImageId = _project.AddImage(kept.Bytes, kept.Extension, kept.Original, kept.OriginalExtension);
+                MainWindow.NoteImageSource(_project, run.ImageId, file);
                 var layout = run.EnsureImage();
                 layout.Name = System.IO.Path.GetFileName(file);
                 // Le cadre garde sa forme : l'image le remplit, centrée.

@@ -1038,6 +1038,19 @@ namespace Marabook.Persistence
                 }
                 if (fonts.Count > 0) manifest["fonts"] = fonts;
             }
+            // Les images liées à leur fichier (lot E, 07/12) : clé facultative — un projet sans lien ne change pas d'un octet.
+            var imageLinks = new List<object>();
+            foreach (var kv in project.Images)
+            {
+                if (kv.Value == null || !kv.Value.IsLinked) continue;
+                var node = new Dictionary<string, object>();
+                node["id"] = kv.Key;
+                node["path"] = kv.Value.LinkPath;
+                node["time"] = kv.Value.LinkTime.ToString(System.Globalization.CultureInfo.InvariantCulture); // en texte : des ticks ne tiennent pas dans un nombre JSON sans perte
+                node["size"] = (double)kv.Value.LinkSize;
+                imageLinks.Add(node);
+            }
+            if (imageLinks.Count > 0) manifest["imageLinks"] = imageLinks;
             if (project.Lexicon.Count > 0)
                 manifest["lexicon"] = LexiconEntry.ToJsonList(project.Lexicon);
             if (project.TimeSystems.Count > 0) manifest["timeSystems"] = TimelineJson.BuildSystems(project.TimeSystems); // v46
@@ -2013,6 +2026,23 @@ namespace Marabook.Persistence
                         Warn(warnings, "L'original d'imprimeur « " + entry.FullName + " » est illisible (" + error.Message + ") : l'image reste, en RVB.");
                     }
                 }
+                // Les images liées à leur fichier (lot E, 07/12) : un lien sans image est oublié.
+                var imageLinks = Json.AsList(Json.Field(manifest, "imageLinks"));
+                if (imageLinks != null)
+                    foreach (var entry in imageLinks)
+                    {
+                        var node = Json.AsObject(entry);
+                        if (node == null) continue;
+                        ProjectImage linked;
+                        var linkPath = Json.AsString(Json.Field(node, "path"));
+                        var linkId = Json.AsString(Json.Field(node, "id"));
+                        if (string.IsNullOrEmpty(linkPath) || linkId == null || !project.Images.TryGetValue(linkId, out linked)) continue;
+                        long linkTime;
+                        long.TryParse(Json.AsString(Json.Field(node, "time")) ?? "", System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out linkTime);
+                        linked.LinkPath = linkPath;
+                        linked.LinkTime = linkTime;
+                        linked.LinkSize = (long)Json.AsDouble(Json.Field(node, "size"), 0);
+                    }
 
                 var roots = Json.AsList(Json.Field(manifest, "binder"));
                 if (roots != null)
@@ -2901,13 +2931,17 @@ namespace Marabook.Persistence
             if (layout.Corner > 0) r["icorner"] = Math.Round(layout.Corner, 2);
             if (layout.Shadow > 0) r["ishadow"] = Math.Round(layout.Shadow, 3);
             if (layout.Opacity < 0.9995) r["iop"] = Math.Round(layout.Opacity, 3);
+            // Lot E (07/12) : les retouches non destructives.
+            if (Math.Abs(layout.Brightness) > 0.05) r["ilum"] = Math.Round(ImageRetouch.Clamp(layout.Brightness), 1);
+            if (Math.Abs(layout.Contrast) > 0.05) r["ictr"] = Math.Round(ImageRetouch.Clamp(layout.Contrast), 1);
+            if (layout.Gray) r["igray"] = true;
         }
 
         private static readonly string[] FrameKeys =
         {
             "ialt", "icap", "icred", "iframe", "ifit", "izoom", "ipx", "ipy", "irot", "ifh", "ifv", "ilock",
             "igl", "igt", "igr", "igb", "ibw", "ibc", "icorner", "ishadow", "iop",
-            "inum", "iplate", "ipv", "iph", "ispan", "itext", "ikind"
+            "inum", "iplate", "ipv", "iph", "ispan", "itext", "ikind", "ilum", "ictr", "igray"
         };
 
         private static ImageLayout ReadImageLayout(Dictionary<string, object> r)
@@ -2964,6 +2998,9 @@ namespace Marabook.Persistence
             layout.Corner = Math.Max(0, Json.AsDouble(Json.Field(r, "icorner"), 0));
             layout.Shadow = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "ishadow"), 0)));
             layout.Opacity = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "iop"), 1)));
+            layout.Brightness = ImageRetouch.Clamp(Json.AsDouble(Json.Field(r, "ilum"), 0));
+            layout.Contrast = ImageRetouch.Clamp(Json.AsDouble(Json.Field(r, "ictr"), 0));
+            layout.Gray = Json.AsBool(Json.Field(r, "igray"), false);
             return layout;
         }
 

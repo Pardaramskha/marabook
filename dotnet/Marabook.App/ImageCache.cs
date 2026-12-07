@@ -171,6 +171,82 @@ namespace Marabook.App
             catch (Exception) { } // sans aperçu, la page montre un fond neutre le temps du décodage
         }
 
+        // ============================================================ retouches (lot E, 07/12/2026)
+
+        private sealed class RetouchedSet
+        {
+            public readonly List<KeyValuePair<string, Bitmap>> Kept = new List<KeyValuePair<string, Bitmap>>();
+        }
+
+        private static readonly ConditionalWeakTable<ProjectImage, RetouchedSet> RetouchedOnes = new ConditionalWeakTable<ProjectImage, RetouchedSet>();
+
+        /// <summary>Combien de variantes retouchées d'une même image restent en
+        /// mémoire : la même image posée plusieurs fois avec des réglages
+        /// différents, et les dernières positions d'un curseur qu'on mène.</summary>
+        private const int MaxRetouched = 4;
+
+        /// <summary>L'image d'écran RETOUCHÉE (luminosité, contraste, niveaux de
+        /// gris) : les pixels de la bitmap décodée, passés par la table des
+        /// retouches du cœur — la même que celle du PDF. Gardée avec l'image
+        /// (table faible), par réglage ; « source » sans retouche si le calcul
+        /// échoue. Ne touche jamais à la bitmap d'origine.</summary>
+        public static Bitmap Retouched(ProjectImage stored, Bitmap source, ImageRetouch retouch)
+        {
+            if (stored == null || source == null || retouch == null || retouch.IsNone) return source;
+            RetouchedSet set;
+            lock (RetouchedOnes)
+            {
+                if (!RetouchedOnes.TryGetValue(stored, out set))
+                {
+                    set = new RetouchedSet();
+                    try { RetouchedOnes.Add(stored, set); }
+                    catch (ArgumentException) { }
+                }
+            }
+            var key = retouch.Key;
+            lock (set)
+            {
+                for (var i = 0; i < set.Kept.Count; i++)
+                    if (set.Kept[i].Key == key)
+                    {
+                        var found = set.Kept[i];
+                        if (i != set.Kept.Count - 1) { set.Kept.RemoveAt(i); set.Kept.Add(found); } // la dernière servie reste la plus longtemps
+                        return found.Value ?? source;
+                    }
+            }
+            var made = Retouch(source, retouch);
+            lock (set)
+            {
+                set.Kept.Add(new KeyValuePair<string, Bitmap>(key, made));
+                while (set.Kept.Count > MaxRetouched) set.Kept.RemoveAt(0); // les bitmaps partent avec le ramasse-miettes : une page peut encore en tenir une
+            }
+            return made ?? source;
+        }
+
+        private static Bitmap Retouch(Bitmap source, ImageRetouch retouch)
+        {
+            try
+            {
+                var size = source.PixelSize;
+                if (size.Width <= 0 || size.Height <= 0) return null;
+                var stride = size.Width * 4;
+                var pixels = new byte[stride * size.Height];
+                var target = new WriteableBitmap(size, new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+                using (var locked = target.Lock())
+                {
+                    // La bitmap source se copie dans le tampon de la cible, convertie à son format (BVRA prémultiplié).
+                    source.CopyPixels(locked, Avalonia.Platform.AlphaFormat.Premul);
+                    for (var y = 0; y < size.Height; y++)
+                        System.Runtime.InteropServices.Marshal.Copy(locked.Address + y * locked.RowBytes, pixels, y * stride, stride);
+                    retouch.ApplyPremultiplied(pixels, size.Width * size.Height, false);
+                    for (var y = 0; y < size.Height; y++)
+                        System.Runtime.InteropServices.Marshal.Copy(pixels, y * stride, locked.Address + y * locked.RowBytes, stride);
+                }
+                return target;
+            }
+            catch (Exception) { return null; }
+        }
+
         /// <summary>Une VIGNETTE de l'image (14/10, 1.0.6) : décodée une fois
         /// à la largeur demandée et gardée avec l'image (table faible, comme
         /// la bitmap pleine). La bibliothèque des fiches en rebâtit ses tuiles

@@ -28,6 +28,7 @@ namespace Marabook.App
         public byte[] Bytes;
         public string Id;
         public bool HasPrintOriginal;    // un TIFF CMJN gardé à côté d'elle pour l'imprimeur (A8, 06/12)
+        public ProjectImage Stored;      // l'image du magasin (son lien de fichier, lot E, 07/12) ; null pour un emplacement ou un bloc
 
         // ---- lot B (05/12)
         public TextRun Run;              // le run de l'image : le panneau sait si c'est toujours la même
@@ -205,6 +206,19 @@ namespace Marabook.App
                 else Settings.AppSettings.ImageGrid = _imgGrid.IsChecked == true;
             };
             panel.Children.Add(Stacked(_imgFree, _imgGrid));
+
+            // LA GESTION DES IMAGES (lot E, 07/12) : la médiathèque du projet et le contrôle avant l'impression.
+            // Deux petits carrés, l'un sur l'autre : le ruban tient encore sur une rangée dans une fenêtre de 1 400 px.
+            var library = IconButton("image-square-bold",
+                "Images du projet — la médiathèque : toutes les images, où elles servent, leur poids, leur résolution, et « Remplacer partout »");
+            library.Tag = "image-library";
+            library.Click += delegate { var handler = ImageLibraryRequested; if (handler != null) handler(false); };
+            var preflight = IconButton("list-check",
+                "Contrôle des images — ce qui poserait un problème à l'impression ou à la publication : basse définition, image coupée ou sans fond perdu, "
+                + "texte alternatif manquant, fichier lié modifié…");
+            preflight.Tag = "image-preflight";
+            preflight.Click += delegate { var handler = ImageLibraryRequested; if (handler != null) handler(true); };
+            panel.Children.Add(Stacked(library, preflight));
             SyncImageTab();
             return panel;
         }
@@ -258,6 +272,7 @@ namespace Marabook.App
                 Extension = stored == null ? null : stored.Extension,
                 Bytes = stored == null ? null : stored.Bytes,
                 HasPrintOriginal = stored != null && stored.HasOriginal,
+                Stored = stored,
                 Id = run.ImageId,
                 Run = run,
                 Layout = run.Image ?? new ImageLayout(),
@@ -287,6 +302,9 @@ namespace Marabook.App
 
         /// <summary>Double-clic sur une image, ou « Réglages de l'image… » : le rail ouvre son panneau.</summary>
         public event Action ImageActivated;
+
+        /// <summary>« Images du projet » / « Contrôle des images » du ruban (lot E, 07/12) ; vrai = sur le contrôle.</summary>
+        public event Action<bool> ImageLibraryRequested;
 
         /// <summary>Une image est sélectionnée dans l'écrit (l'onglet « Image » du rail est disponible).</summary>
         public bool HasSelectedImage
@@ -410,7 +428,9 @@ namespace Marabook.App
                 var file = new System.IO.FileInfo(fileName);
                 if (file.Length > Exchange.ImportedImages.MaxBytes)
                     throw new InvalidOperationException("image de plus de 150 Mo — réduisez-la d'abord.");
-                ReplaceSelectedImageWith(System.IO.File.ReadAllBytes(fileName), System.IO.Path.GetExtension(fileName), System.IO.Path.GetFileName(fileName));
+                if (ReplaceSelectedImageWith(System.IO.File.ReadAllBytes(fileName), System.IO.Path.GetExtension(fileName), System.IO.Path.GetFileName(fileName))
+                    && _composed.SelectedImage != null)
+                    MainWindow.NoteImageSource(_project, _composed.SelectedImage.ImageId, fileName);
             }
             catch (Exception error)
             {

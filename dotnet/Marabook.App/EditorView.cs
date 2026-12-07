@@ -2992,6 +2992,8 @@ namespace Marabook.App
                 var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(fileName), true);
                 if (edited == null || _item == null || _project == null) return;
                 var id = _project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension);
+                // Le lien à son fichier (lot E, 07/12), si l'auteur le veut — sauf recadrée ou pivotée à l'entrée : le fichier n'est plus l'image.
+                if (ReferenceEquals(edited.Bytes, bytes)) MainWindow.NoteImageSource(_project, id, fileName);
                 if (!ComposedActive) return;
                 // L'image naît attachée à sa ligne, centrée, réduite à la
                 // colonne, et sélectionnée (0.50.0) : poignées et onglet Image.

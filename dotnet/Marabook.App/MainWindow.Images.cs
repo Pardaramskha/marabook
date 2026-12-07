@@ -634,6 +634,9 @@ namespace Marabook.App
                 colors.IsVisible = colorsLabel.IsVisible = colors.Text.Length > 0;
             });
 
+            // — Son fichier lié (lot E, 07/12) : en option, pour reprendre un fichier qui change.
+            if (info.Stored != null) BuildImageLinkSection(panel, info);
+
             var replace = Buttons.IconText("image-square-bold", "Remplacer l'image…",
                 "Met une autre image à la place de celle-ci, en gardant son placement, sa légende et son cadre",
                 Buttons.Bar, Buttons.Look.Outline);
@@ -656,7 +659,66 @@ namespace Marabook.App
                 if (now != null) SaveImageToDisk(now);
             };
             panel.Children.Add(save);
+
+            var library = Buttons.IconText("image-square-bold", "Images du projet…",
+                "La médiathèque du projet — toutes ses images, où elles servent, leur poids, leur résolution — et le contrôle des images avant l'impression",
+                Buttons.Bar, Buttons.Look.Outline);
+            library.Tag = "image-library-open";
+            library.Margin = new Thickness(0, 8, 0, 0);
+            library.HorizontalAlignment = HorizontalAlignment.Left;
+            library.Click += delegate { OpenImageLibrary(false); };
+            panel.Children.Add(library);
             return panel;
+        }
+
+        /// <summary>LE FICHIER LIÉ d'une image (lot E, E3, 07/12) : sans lien, un
+        /// seul bouton pour en poser un ; lié, le chemin, l'état du fichier
+        /// (à jour, modifié, introuvable) et de quoi le reprendre, le relier
+        /// ou retirer le lien. L'image reste dans le projet dans tous les cas.</summary>
+        private void BuildImageLinkSection(StackPanel panel, SelectedImageInfo info)
+        {
+            panel.Children.Add(InspectorLabel("Fichier lié", 10));
+            var state = InspectorValue("");
+            state.Tag = "image-link-state";
+            panel.Children.Add(state);
+            var path = new TextBlock { Foreground = Chrome.SoftText, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0), Tag = "image-link-path" };
+            panel.Children.Add(path);
+            var row = new WrapPanel { Margin = new Thickness(0, 6, 0, 0), IsEnabled = !info.ReadOnly };
+            var link = ImageAction("image-link", "Lier à un fichier…",
+                "Choisit le fichier dont cette image vient : Marabook verra quand il change et proposera de le reprendre, partout où l'image est posée. L'image reste dans le projet",
+                delegate { LinkImageToFile(_imagePanelRun == null ? null : _imagePanelRun.ImageId); });
+            var update = ImageAction("image-link-update", "Mettre à jour",
+                "Reprend le fichier tel qu'il est maintenant, partout où l'image est posée : placements, cadres et légendes sont gardés",
+                delegate { UpdateLinkedImages(new[] { _imagePanelRun == null ? null : _imagePanelRun.ImageId }, true); });
+            var unlink = ImageAction("image-unlink", "Délier",
+                "Retire le lien : l'image reste dans le projet telle qu'elle est, son fichier n'est plus surveillé",
+                delegate { UnlinkImage(_imagePanelRun == null ? null : _imagePanelRun.ImageId); });
+            row.Children.Add(update);
+            row.Children.Add(link);
+            row.Children.Add(unlink);
+            panel.Children.Add(row);
+            ProjectImage shown = null;
+            var shownState = -1;
+            string shownPath = null;
+            _imageRefreshers.Add(delegate(SelectedImageInfo now)
+            {
+                var stored = now.Stored;
+                var linkState = ImageLinks.StateOf(stored);
+                var linkPath = stored == null ? null : stored.LinkPath;
+                if (ReferenceEquals(shown, stored) && shownState == linkState && shownPath == linkPath) return;
+                shown = stored;
+                shownState = linkState;
+                shownPath = linkPath;
+                state.Text = linkState == ImageLinks.None ? "aucun — l'image vit dans le projet" : ImageLinks.StateLabel(linkState).ToLowerInvariant();
+                state.Foreground = linkState == ImageLinks.Fresh ? Chrome.Ok : linkState == ImageLinks.Changed ? Chrome.Warn : linkState == ImageLinks.Missing ? Chrome.Danger : Chrome.SoftText;
+                path.Text = linkPath ?? "";
+                path.IsVisible = linkState != ImageLinks.None;
+                update.IsVisible = linkState == ImageLinks.Changed;
+                unlink.IsVisible = linkState != ImageLinks.None;
+                var label = link.Content as TextBlock;
+                var text = linkState == ImageLinks.None ? "Lier à un fichier…" : "Relier…";
+                if (label != null) label.Text = text; else link.Content = text;
+            });
         }
 
         /// <summary>Simple ↔ cadre. En entrant dans le cadre, la taille du
@@ -826,6 +888,33 @@ namespace Marabook.App
             panel.Children.Add(InspectorLabel("Opacité", 8));
             ImageSlider("image-opacity", 5, 100, " %", "L'opacité de l'image : à 100 % elle est pleine, en dessous le papier se voit au travers",
                 delegate(SelectedImageInfo now) { return now.Layout.Opacity * 100; }, delegate(ImageLayout layout, double value) { layout.Opacity = Math.Max(0.05, Math.Min(1, value / 100)); }, panel);
+
+            // ---------------------------------------------------- les retouches (lot E, 07/12)
+            if (info.Run == null || !info.Run.IsImageSlot)
+            {
+                panel = ImageFold(host, "retouch", "Retouches");
+                panel.Children.Add(new TextBlock
+                {
+                    Text = "Sans toucher au fichier : l'image du projet reste celle d'origine, ces réglages se reprennent à tout moment.",
+                    Foreground = Chrome.SoftText, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0)
+                });
+                panel.Children.Add(InspectorLabel("Luminosité", 8));
+                ImageSlider("image-brightness", -100, 100, "", "Éclaircit (vers la droite) ou assombrit l'image, à l'écran comme dans le PDF",
+                    delegate(SelectedImageInfo now) { return now.Layout.Brightness; }, delegate(ImageLayout layout, double value) { layout.Brightness = Math.Round(ImageRetouch.Clamp(value)); }, panel);
+                panel.Children.Add(InspectorLabel("Contraste", 8));
+                ImageSlider("image-contrast", -100, 100, "", "Creuse (vers la droite) ou adoucit l'écart entre les clairs et les sombres",
+                    delegate(SelectedImageInfo now) { return now.Layout.Contrast; }, delegate(ImageLayout layout, double value) { layout.Contrast = Math.Round(ImageRetouch.Clamp(value)); }, panel);
+                var tones = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+                tones.Children.Add(ImageToggle("image-gray", "Niveaux de gris",
+                    "Montre et imprime l'image en noir et blanc. Dans un PDF pour l'imprimeur, elle part sur le noir seul",
+                    delegate(SelectedImageInfo now) { return now.Layout.Gray; },
+                    delegate(bool on) { EditImage(delegate(ImageLayout layout) { layout.Gray = on; }); }));
+                var reset = ImageAction("image-retouch-reset", "Réinitialiser", "Retire les retouches : l'image revient telle qu'elle est dans le projet",
+                    delegate { EditImage(delegate(ImageLayout layout) { layout.Brightness = 0; layout.Contrast = 0; layout.Gray = false; }); });
+                tones.Children.Add(reset);
+                panel.Children.Add(tones);
+                _imageRefreshers.Add(delegate(SelectedImageInfo now) { reset.IsEnabled = ImageRetouch.Of(now.Layout) != null; });
+            }
         }
 
         /// <summary>LE PLACEMENT DANS LA PAGE (lot C, 05/12) : hors-texte (seule

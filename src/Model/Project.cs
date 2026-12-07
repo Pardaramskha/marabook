@@ -34,6 +34,49 @@ namespace Marabook.Model
         public bool HasOriginal { get { return PrintData.Length > 0; } }
         public string OriginalExtension;
 
+        /// <summary>LE FICHIER LIÉ (lot E, E3, 07/12/2026) : le chemin du
+        /// fichier dont l'image vient, quand l'auteur a voulu le lien, avec
+        /// la date (ticks UTC) et le poids qu'il avait à la dernière prise.
+        /// L'image reste ENTIÈRE dans le projet : le lien ne sert qu'à voir
+        /// que le fichier a changé, et à le reprendre. null = pas de lien.
+        /// Entrée « imageLinks » du manifeste.</summary>
+        public string LinkPath;
+        public long LinkTime, LinkSize;
+        public bool IsLinked { get { return !string.IsNullOrEmpty(LinkPath); } }
+
+        private int _knownWidth, _knownHeight;
+        private bool _sizeTried;
+
+        /// <summary>Ses dimensions en pixels, lues UNE fois dans son en-tête
+        /// et retenues (lot E, 07/12) — sans la garder en mémoire si elle dort
+        /// dans le .plot. Faux pour une image illisible.</summary>
+        public bool TryGetSize(out int width, out int height)
+        {
+            lock (this)
+            {
+                if (!_sizeTried)
+                {
+                    _sizeTried = true;
+                    try
+                    {
+                        var bytes = Data.Peek();
+                        int w, h;
+                        if (bytes != null && Platform.Images.TryGetSize(bytes, out w, out h)) { _knownWidth = w; _knownHeight = h; }
+                        _vector = VectorImage.IsSvg(bytes);
+                    }
+                    catch (Exception) { }
+                }
+                width = _knownWidth;
+                height = _knownHeight;
+                return width > 0 && height > 0;
+            }
+        }
+
+        private bool _vector;
+
+        /// <summary>Un dessin vectoriel (SVG) : connu après TryGetSize.</summary>
+        public bool KnownVector { get { int w, h; TryGetSize(out w, out h); return _vector; } }
+
         private AlphaPlane _alpha;
         private bool _alphaTried;
 

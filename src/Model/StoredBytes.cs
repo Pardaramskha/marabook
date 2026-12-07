@@ -98,6 +98,24 @@ namespace Marabook.Model
             }
         }
 
+        /// <summary>Les octets SANS LES GARDER (lot E, 07/12) : ceux qui sont en
+        /// mémoire, sinon une lecture du fichier que rien ne retient — pour
+        /// lire un en-tête ou fabriquer une vignette de toutes les images d'un
+        /// projet (la médiathèque) sans les charger toutes pour de bon.
+        /// null si la lecture échoue (elle ne compte pas dans Lost).</summary>
+        public byte[] Peek()
+        {
+            var bytes = _bytes;
+            if (bytes != null) return bytes;
+            var place = _place;
+            var reader = Reader;
+            if (place == null || reader == null) return null;
+            byte[] read = null;
+            for (var from = place; from != null && read == null; from = from.Previous)
+                read = reader(from.Path, from.Entry, from.Crc, from.Size);
+            return read;
+        }
+
         /// <summary>Le poids des octets, sans les lire.</summary>
         public long Length
         {

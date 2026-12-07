@@ -1154,7 +1154,9 @@ namespace Marabook.Print
                 else
                 {
                     var fadedInX = _x && frame.Framed && frame.Opacity < 0.999; // PDF/X-1a : pas de transparence, l'image est éclaircie sur blanc
-                    var entry = fadedInX ? RegisterFaded(image.Stored, image.ContentWidth, frame.Opacity) : RegisterImage(image.Stored, image.ContentWidth);
+                    // Une image RETOUCHÉE (lot E, 07/12) : ses pixels passent par la table des retouches avant d'entrer dans le fichier.
+                    var entry = frame.Retouch != null ? RegisterRetouched(image.Stored, image.ContentWidth, frame.Retouch, fadedInX ? frame.Opacity : 1)
+                        : fadedInX ? RegisterFaded(image.Stored, image.ContentWidth, frame.Opacity) : RegisterImage(image.Stored, image.ContentWidth);
                     if (entry != null)
                     {
                         if (frame.IsPlain) EmitImage(ops, entry, image.Rect.X, image.Rect.Y, image.Rect.Width, image.Rect.Height);
@@ -1366,6 +1368,7 @@ namespace Marabook.Print
             byte[] alpha;
             var rgb = Platform.Images.ToRgb24Alpha(stored.Bytes, Math.Ceiling(frame.Content.Width * scale), out width, out height, out alpha);
             if (rgb == null || width <= 0 || height <= 0 || rgb.Length < width * height * 3) return;
+            if (frame.Retouch != null) frame.Retouch.Apply(rgb, width * height); // lot E : les retouches, avant de fondre l'image dans le papier
             var full = alpha != null && alpha.Length >= width * height ? new AlphaPlane { Width = width, Height = height, Alpha = alpha } : null;
             var shape = ImageSilhouette.Of(full, frame, scale, pad);
             var shadow = frame.Shadow > 0.001 ? shape.Shadow(ImageFrame.ShadowBlur) : null;
@@ -1500,6 +1503,66 @@ namespace Marabook.Print
             _images.Add(entry);
             _faded[key] = entry;
             return entry;
+        }
+
+        /// <summary>UNE IMAGE RETOUCHÉE (lot E, 07/12) : luminosité, contraste,
+        /// niveaux de gris. Ses pixels sont décodés, passés par la table des
+        /// retouches (la même qu'à l'écran), puis écrits sans perte — un JPEG
+        /// retouché n'entre donc plus tel quel, et les encres d'origine d'un
+        /// TIFF CMJN ne servent pas : c'est sa version RVB qui est retouchée,
+        /// puis séparée. Une image passée en niveaux de gris part en
+        /// DeviceGray, sur le noir seul. opacity &lt; 1 : PDF/X-1a, l'image est
+        /// en plus fondue dans le blanc du papier. Une entrée par image et par
+        /// réglage : la même image retouchée de deux façons entre deux fois.</summary>
+        private ImageEntry RegisterRetouched(ProjectImage stored, double targetWidthPx, ImageRetouch retouch, double opacity)
+        {
+            if (stored == null || stored.Bytes == null) return null;
+            var percent = (int)Math.Round(Math.Max(0, Math.Min(1, opacity)) * 100);
+            var key = ImageIdOf(stored) + "/" + percent + "/" + retouch.Key;
+            ImageEntry entry;
+            if (_faded.TryGetValue(key, out entry)) return entry;
+            double widest;
+            if (_widestUse.TryGetValue(stored, out widest) && widest > targetWidthPx) targetWidthPx = widest;
+            int pixelWidth, pixelHeight;
+            double maxWidthPx = 0;
+            if (VectorImage.IsSvg(stored.Bytes)) maxWidthPx = VectorWidth(targetWidthPx);
+            else if (Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight)
+                && ImageQuality.EffectivePpi(pixelWidth, targetWidthPx) > ImageQuality.ResampleAbovePpi)
+                maxWidthPx = targetWidthPx * ImageQuality.PrintPpi / ImageQuality.ScreenDpi;
+            int width, height;
+            byte[] alpha;
+            var rgb = Platform.Images.ToRgb24Alpha(stored.Bytes, maxWidthPx, out width, out height, out alpha);
+            if (rgb == null || width <= 0 || height <= 0 || rgb.Length < width * height * 3) return null;
+            retouch.Apply(rgb, width * height);
+            if (alpha != null && alpha.Length < width * height) alpha = null;
+            if (percent < 100)
+            {
+                var faded = new byte[width * height];
+                for (var i = 0; i < faded.Length; i++)
+                    faded[i] = (byte)Math.Round((alpha != null ? alpha[i] : 255) * percent / 100.0);
+                OverWhite(rgb, faded);
+                alpha = null;
+            }
+            else if (alpha != null && _x)
+            {
+                OverWhite(rgb, alpha);
+                alpha = null;
+            }
+            entry = Encode(rgb, width, height, true);
+            if (alpha != null) entry.Mask = Zlib(alpha);
+            entry.Res = "Im" + (_images.Count + 1);
+            _images.Add(entry);
+            _faded[key] = entry;
+            return entry;
+        }
+
+        /// <summary>Le nom court d'une image du projet dans ce fichier : la clé de ses variantes (fondue, retouchée).</summary>
+        private string ImageIdOf(ProjectImage stored)
+        {
+            foreach (var kv in _imageIds) if (ReferenceEquals(kv.Key, stored)) return kv.Value;
+            var id = "i" + _imageIds.Count;
+            _imageIds.Add(new KeyValuePair<ProjectImage, string>(stored, id));
+            return id;
         }
 
         private readonly List<KeyValuePair<ProjectImage, string>> _imageIds = new List<KeyValuePair<ProjectImage, string>>();

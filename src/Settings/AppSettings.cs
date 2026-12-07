@@ -263,6 +263,9 @@ namespace Marabook.Settings
         public static bool ShowLooseLines;         // lignes lâches signalées à l'écran (09/10) — CACHÉES par défaut, opt-in (13/10) : clé « looseLinesVisible », l'ancienne « showLooseLines » (vraie d'office) est ignorée
         public static bool ShowWidowMarks = true;  // les marqueurs de veuves et d'orphelines (Mise en page › Veuves/Orphelines, 29/10) — visibles par défaut ; l'affichage seul, jamais la composition
         public static bool ImageGrid;               // grille de placement des images (0.50.0)
+        /// <summary>LIER LES IMAGES INSÉRÉES À LEUR FICHIER (lot E, 07/12) : éteint d'office. Allumé, une image
+        /// insérée dans un écrit depuis un fichier retient son chemin — Marabook voit quand il change.</summary>
+        public static bool LinkImages;
         // Les [[liens]] du texte (18/09) : marques visibles et texte du lien
         // en évidence, ou marques masquées (défaut). Jamais persisté : chaque
         // session repart cachée, l'insertion d'un lien les montre.
@@ -835,6 +838,7 @@ namespace Marabook.Settings
                         if (!string.IsNullOrWhiteSpace(linkTitle) && !string.IsNullOrWhiteSpace(linkUrl)) UsefulLinks.Add(new[] { linkTitle.Trim(), linkUrl.Trim() });
                     }
                 ImageGrid = Json.AsBool(Json.Field(root, "imageGrid"), false);
+                LinkImages = Json.AsBool(Json.Field(root, "linkImages"), false);
                 LexiconPinned = Json.AsBool(Json.Field(root, "lexiconPinned"), true);
                 CalculatorPinned = Json.AsBool(Json.Field(root, "calculatorPinned"), false);
                 LibraryList = Json.AsBool(Json.Field(root, "libraryList"), false);
@@ -1075,6 +1079,7 @@ namespace Marabook.Settings
                     root["usefulLinks"] = usefulLinks;
                 }
                 root["imageGrid"] = ImageGrid;
+                if (LinkImages) root["linkImages"] = true;
                 root["lexiconPinned"] = LexiconPinned;
                 if (CalculatorPinned) root["calculatorPinned"] = true;
                 if (LibraryList) root["libraryList"] = true;

@@ -405,6 +405,7 @@ namespace Marabook.App
             file.Items.Add(Entry(null, "Ouvrir le dossier des sauvegardes", OpenBackupFolder, delegate { return HasProjectPath; })); // les copies horodatées (1.1.0, 30/10)
             file.Items.Add(new Separator());
             file.Items.Add(Entry("preferences", "Préférences…", OpenPreferences));
+            file.Items.Add(Entry(null, "Images du projet…", delegate { OpenImageLibrary(false); }, delegate { return _project != null; })); // la médiathèque et le contrôle (lot E, 07/12)
             file.Items.Add(new Separator());
             // « Aperçu des pages » a quitté le menu (22/09) : il vit dans le
             // ruban (onglet Composition) ; son raccourci reste à la fenêtre.
@@ -858,6 +859,9 @@ namespace Marabook.App
             _editor.Edited += OnEditorEdited;
             _editor.ImageSelectionChanged += UpdateInspectorForImage; // l'onglet « Image » du rail (05/12 ; avant, le Général)
             _editor.ImageActivated += OpenImagePanel;                 // double-clic sur l'image, « Réglages de l'image… »
+            _editor.ImageLibraryRequested += OpenImageLibrary;        // « Images du projet », « Contrôle des images » (lot E, 07/12)
+            // Un fichier lié retouché ailleurs : au retour dans Marabook, on propose de le reprendre.
+            Activated += delegate { Ui.Post(DispatcherPriority.Background, new Action(CheckImageLinks)); };
             _editor.ImageChanged += RefreshInspectorImageSize;        // …et suit sa taille en direct
             _editor.ImageSaveRequested += delegate                    // menu contextuel de l'image
             {
@@ -1546,6 +1550,9 @@ namespace Marabook.App
             // Un import depuis un .plot (04/12) : posé, défait ou refait, tout le projet a pu bouger.
             var imported = action as History.PlotImportAction;
             if (imported != null) { AfterPlotImport(imported.Outcome); return; }
+            // Une image remplacée partout, ou un fichier lié repris (lot E des images, 07/12).
+            var imageSwap = action as History.ImageSwapAction;
+            if (imageSwap != null) { OnImageSwapApplied(imageSwap, undone); return; }
             // Une épingle (b41) défaite ou refaite : l'Accueil suit s'il est affiché.
             if (action is History.PinItemAction)
             {
@@ -2418,6 +2425,8 @@ namespace Marabook.App
             // Batch 30 : les textes se préparent dès l'ouverture, par
             // tranches oisives — le premier clic sur un chapitre est chaud.
             StartTextWarmup();
+            _linkNoticeKey = null;
+            Ui.Post(DispatcherPriority.Background, new Action(CheckImageLinks)); // des fichiers liés ont-ils changé depuis la dernière fois ? (lot E, 07/12)
             try { _lastSavedBytes = path != null && File.Exists(path) ? new FileInfo(path).Length : 0; }
             catch (IOException) { _lastSavedBytes = 0; }
             ScheduleAchievementCheck();

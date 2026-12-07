@@ -1747,6 +1747,7 @@ namespace Marabook.App
                 if (kept == null || kept.Bytes == null) continue; // un TIFF que Marabook ne lit pas
                 if (placed == 0) PushUndo(false);
                 var id = _project.AddImage(kept.Bytes, kept.Extension, kept.Original, kept.OriginalExtension);
+                MainWindow.NoteImageSource(_project, id, file); // le lien à son fichier, si l'auteur le veut (lot E, 07/12)
                 var run = new TextRun
                 {
                     ImageId = id,

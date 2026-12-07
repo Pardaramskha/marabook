@@ -122,6 +122,15 @@ namespace Marabook.Model
         /// <summary>L'opacité, de 0 à 1.</summary>
         public double Opacity = 1;
 
+        // ---- lot E (07/12) : les retouches légères, non destructives. Réglages du mode cadre, qui dorment en mode simple.
+
+        /// <summary>La luminosité, de -100 à 100 (0 = l'image telle quelle).</summary>
+        public double Brightness;
+        /// <summary>Le contraste, de -100 à 100 (0 = l'image telle quelle).</summary>
+        public double Contrast;
+        /// <summary>L'image est montrée et imprimée en niveaux de gris.</summary>
+        public bool Gray;
+
         /// <summary>« Derrière le texte » et « devant le texte » : le texte ne s'écarte pas (cadre seulement).</summary>
         public const string WrapBehind = "behind";
         public const string WrapFront = "front";
@@ -274,7 +283,8 @@ namespace Marabook.Model
                 && Close(Corner, other.Corner) && Close(Shadow, other.Shadow) && Close(Opacity, other.Opacity)
                 && Numbered == other.Numbered && (Plate ?? "") == (other.Plate ?? "")
                 && (PinV ?? "") == (other.PinV ?? "") && (PinH ?? "") == (other.PinH ?? "")
-                && ColumnSpan == other.ColumnSpan;
+                && ColumnSpan == other.ColumnSpan
+                && Close(Brightness, other.Brightness) && Close(Contrast, other.Contrast) && Gray == other.Gray;
         }
 
         private static bool Close(double a, double b) { return Math.Abs(a - b) < 0.01; }

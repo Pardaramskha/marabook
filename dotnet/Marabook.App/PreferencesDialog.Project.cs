@@ -123,6 +123,13 @@ namespace Marabook.App
             panel.Children.Add(actions);
             BuildEmbedFontsRow(panel, shell);
 
+            // LES IMAGES LIÉES (lot E des images, 07/12) : un réglage du poste, éteint d'office.
+            var linkImages = new CheckBox { Content = "Lier les images insérées à leur fichier", IsChecked = Settings.AppSettings.LinkImages, Margin = new Thickness(0, 6, 0, 0), Tag = "project-link-images" };
+            ToolTip.SetTip(linkImages, "Une image insérée dans un écrit depuis un fichier retient d'où elle vient : quand ce fichier change,\nMarabook propose de le reprendre partout où l'image est posée. L'image reste entière dans le projet.");
+            linkImages.IsCheckedChanged += delegate { Settings.AppSettings.LinkImages = linkImages.IsChecked == true; };
+            panel.Children.Add(linkImages);
+            panel.Children.Add(Note("Vaut pour tous les projets de ce poste, et pour les images insérées ensuite. Une image se lie aussi à la main, depuis son panneau ou « Images du projet ».", 4, 10));
+
             BuildBackupsSection(panel); // dans cet onglet depuis le 22/11 (elles étaient dans « Général »)
 
             panel.Children.Add(Caption("Modèles de projet", 18));

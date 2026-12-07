@@ -44,6 +44,9 @@ namespace Marabook.Model
         public double Shadow;      // 0 à 1
         public double Opacity = 1; // 0 à 1
 
+        /// <summary>Les retouches du contenu (lot E, 07/12) : luminosité, contraste, niveaux de gris — null = aucune.</summary>
+        public ImageRetouch Retouch;
+
         /// <summary>L'emprise du cadre TOURNÉ : le rectangle droit qui le contient.</summary>
         public Box Bounds;
 
@@ -60,7 +63,7 @@ namespace Marabook.Model
             get
             {
                 return !Clips && Math.Abs(Rotation) < 0.01 && !FlipH && !FlipV && Corner < 0.01 && BorderWidth < 0.01
-                    && Shadow < 0.001 && Opacity > 0.999 && Same(Content, Frame);
+                    && Shadow < 0.001 && Opacity > 0.999 && Retouch == null && Same(Content, Frame);
             }
         }
 
@@ -85,6 +88,7 @@ namespace Marabook.Model
             result.BorderColor = string.IsNullOrEmpty(layout.BorderColor) ? DefaultBorderColor : layout.BorderColor;
             result.Shadow = Math.Max(0, Math.Min(1, layout.Shadow));
             result.Opacity = Math.Max(0, Math.Min(1, layout.Opacity));
+            result.Retouch = ImageRetouch.Of(layout);
             result.Bounds = RotatedBounds(frame, result.Rotation);
             if (pixelWidth <= 0 || pixelHeight <= 0 || frame.Width <= 0 || frame.Height <= 0) return result;
 
