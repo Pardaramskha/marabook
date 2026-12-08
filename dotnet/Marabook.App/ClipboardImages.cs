@@ -29,7 +29,10 @@ namespace Marabook.App
     /// — sur Windows, l'image « brute » du presse-papiers (CF_DIB) : capture
     ///   d'écran (Impr. écran, Win+Maj+S), historique du presse-papiers
     ///   (Win+V), Paint — lue directement auprès du système, puis gardée en
-    ///   PNG sans perte.</summary>
+    ///   PNG sans perte ;
+    /// — en dernier recours, et c'est le chemin de macOS (08/12) : l'image que
+    ///   le système sait rendre lui-même (capture d'écran, image copiée dans
+    ///   Aperçu ou un navigateur), gardée en PNG sans perte.</summary>
     public static class ClipboardImages
     {
         public const string PastedName = "Image collée";
@@ -97,6 +100,27 @@ namespace Marabook.App
                 var native = ReadWindows();
                 if (native != null) images.Add(native);
             }
+            if (images.Count > 0 || clipboard == null) return images;
+
+            // 4 — l'image du presse-papiers telle que le système la tend (08/12). Sur macOS, une capture
+            // d'écran ou une image copiée dans Aperçu, Safari, Photos… s'annonce sous les types du Mac
+            // (« Apple PNG pasteboard type », « public.tiff ») : les lire par leur nom ne rend rien, seule
+            // la lecture en image aboutit. Elle est gardée en PNG, sans perte — ⌘V ne collait rien.
+            try
+            {
+                using (var bitmap = await Avalonia.Input.Platform.ClipboardExtensions.TryGetBitmapAsync(clipboard))
+                {
+                    if (bitmap != null && bitmap.PixelSize.Width > 0 && bitmap.PixelSize.Height > 0)
+                        using (var stream = new MemoryStream())
+                        {
+                            bitmap.Save(stream); // PNG
+                            var png = stream.ToArray();
+                            if (Sniff(png) == ".png" && png.LongLength <= ImportedImages.MaxBytes)
+                                images.Add(new ClipboardImage { Bytes = png, Extension = ".png", Name = PastedName + ".png" });
+                        }
+                }
+            }
+            catch { }
             return images;
         }
 

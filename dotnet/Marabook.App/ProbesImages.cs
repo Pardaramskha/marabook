@@ -354,17 +354,18 @@ namespace Marabook.App
                 {
                     var top = TopLevel.GetTopLevel(shell);
                     // MARABOOK_PROBE_CLIPBOARD=« 64x48 » : une image brute de cette taille a été posée dans le
-                    // presse-papiers de Windows AVANT la sonde (comme le fait une capture d'écran) — elle est lue
-                    // auprès du système, puis collée par Ctrl+V.
+                    // presse-papiers du système AVANT la sonde (comme le fait une capture d'écran) — elle est lue
+                    // auprès du système, puis collée par Ctrl+V. Sur macOS (08/12), jouer la sonde avec « --visible » :
+                    // sans écran, le presse-papiers est celui de la sonde, pas celui du Mac.
                     var expected = Environment.GetEnvironmentVariable("MARABOOK_PROBE_CLIPBOARD");
                     if (string.IsNullOrEmpty(expected))
-                        Console.WriteLine("  pas d'image brute posée d'avance (MARABOOK_PROBE_CLIPBOARD) : la lecture auprès de Windows n'est pas jouée.");
+                        Console.WriteLine("  pas d'image brute posée d'avance (MARABOOK_PROBE_CLIPBOARD) : la lecture auprès du système n'est pas jouée.");
                     else
                     {
                         var raw = await ClipboardImages.Read(top);
                         int rawWidth = 0, rawHeight = 0;
                         var rawOk = raw.Count == 1 && raw[0].Extension == ".png" && ImageHeader.TryReadSize(raw[0].Bytes, out rawWidth, out rawHeight) && rawWidth + "x" + rawHeight == expected;
-                        Check(rawOk, "l'image brute du presse-papiers de Windows (capture d'écran) est lue en PNG de " + rawWidth + " × " + rawHeight + " px");
+                        Check(rawOk, "l'image brute du presse-papiers du système (capture d'écran) est lue en PNG de " + rawWidth + " × " + rawHeight + " px");
                         var storeBefore = project.Images.Count;
                         composed.PlaceCaret(2, 4, false);
                         await composed.PasteAsync();
