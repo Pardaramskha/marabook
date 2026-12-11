@@ -221,8 +221,30 @@ namespace Marabook.App
                 Check(composed.PanningForProbe && Math.Abs(composed.Offset.Y - (offsetBefore.Y + 160)) < 1.5, "le clic molette maintenu attrape la page : tirée de 160 px vers le haut, elle défile d'autant (" + (composed.Offset.Y - offsetBefore.Y).ToString("0") + " px)");
                 composed.PanForProbe(new Point(300, 300), new Point(300, 9000));
                 Check(Math.Abs(composed.Offset.Y) < 0.5, "…et s'arrête au bout du défilement");
+                // Dans le vide (11/12) : au-delà du défilement, jusqu'à 60 % d'une page, dans toutes les directions.
+                var voidY = Math.Min(0.6 * Math.Min(composed.CurrentComposition.PageHeightPx, 1123) * composed.ZoomForProbe, composed.Viewport.Height - 96); // sans jamais perdre la page de vue
+                var voidX = Math.Min(0.6 * composed.CurrentComposition.PageWidthPx * composed.ZoomForProbe, composed.Viewport.Width - 96);
+                Check(Math.Abs(composed.PanShiftForProbe.Y + voidY) < 1.5, "…puis la page descend dans le vide, jusqu'à 60 % de sa hauteur (" + composed.PanShiftForProbe.Y.ToString("0") + " px)");
                 composed.EndPanForProbe();
                 Check(!composed.PanningForProbe, "…relâché, la main rend la souris");
+                var centredX = composed.Offset.X;
+                composed.PanForProbe(new Point(300, 300), new Point(420, 300));
+                Check(Math.Abs((composed.Offset.X + composed.PanShiftForProbe.X) - (centredX - 120)) < 1.5, "la main va aussi de côté : tirée de 120 px vers la droite, la page suit (" + composed.PanShiftForProbe.X.ToString("0") + " px hors défilement)");
+                composed.PanForProbe(new Point(300, 300), new Point(-9000, 300));
+                var maxPanX = Math.Max(0, composed.Extent.Width - composed.Viewport.Width);
+                Check(Math.Abs(composed.Offset.X - maxPanX) < 0.5 && Math.Abs(composed.PanShiftForProbe.X - voidX) < 1.5, "…et de l'autre côté, jusqu'à 60 % de sa largeur hors champ");
+                composed.EndPanForProbe();
+                await Settle();
+                await Settle();
+                Check(composed.PanOffCentre && editor.CentreFloatWantedForProbe && editor.CentreFloatForProbe.IsVisible, "la page n'est plus à sa place : le bouton flottant « Recentrer la page » paraît, à côté de « Retour en haut »");
+                Shot(shell, "main-dans-le-vide.png");
+                editor.CentreFloatForProbe.FindDescendantOfType<Button>().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Settle();
+                var pagesMiddle = composed.PageRects(composed).Select(delegate(Rect page) { return page.X + page.Width / 2; }).DefaultIfEmpty(-1).First();
+                var slack = Math.Max(0, composed.Extent.Width - composed.Viewport.Width) / 2 + 1.5; // le défilement ne va pas plus loin que ses bornes
+                Check(composed.PanShiftForProbe == default(Vector) && !composed.PanOffCentre && !editor.CentreFloatWantedForProbe && Math.Abs(pagesMiddle - composed.Viewport.Width / 2) < slack + 12,
+                    "…un clic dessus : la page revient du vide, au milieu de la fenêtre, et le bouton s'en va (milieu de la page à " + pagesMiddle.ToString("0") + " px, fenêtre de " + composed.Viewport.Width.ToString("0") + " px)");
+                Shot(shell, "main-recentree.png");
                 composed.Offset = offsetBefore;
                 await Settle();
 

@@ -2451,6 +2451,7 @@ namespace Marabook.App
             centerHost.Children.Add(_rulerH);
             BuildFloating(centerHost); // « Retour en haut » et « Annoter » (02/12)
             _composed.ScrollChanged += delegate { _lastScrollTick = Environment.TickCount64; UpdateRulers(); SyncTopFloat(); };
+            _composed.PanShiftChanged += delegate { UpdateRulers(); SyncCentreFloat(); }; // la page tirée dans le vide (11/12)
             Children.Add(centerHost); // last child fills the remaining space
 
             AddHandler(PointerWheelChangedEvent, delegate(object sender, PointerWheelEventArgs e)

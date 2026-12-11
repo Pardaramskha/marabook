@@ -532,6 +532,7 @@ namespace Marabook.App
                 item.Document.Paragraphs.Add(new TextParagraph());
             if (_topTimer != null) { _topTimer.Stop(); _topTimer = null; }
             RememberView(); // l'écrit qu'on quitte — ou celui-ci même, rechargé — garde sa place (02/12)
+            if (_item != item) ResetPan(); // un autre écrit : la page revient du vide (11/12)
             _item = item;
             _styles = styles;
             _setup = setup;
@@ -585,6 +586,7 @@ namespace Marabook.App
         {
             if (_topTimer != null) { _topTimer.Stop(); _topTimer = null; }
             RememberView(); // 02/12
+            ResetPan();
             CloseNoteEditor(false);
             DeselectImage(false);
             _item = null;
@@ -2678,6 +2680,7 @@ namespace Marabook.App
         {
             if (_item == null) return;
             if (_topTimer != null) { _topTimer.Stop(); _topTimer = null; }
+            SetPanShift(new Vector(_panShift.X, 0)); // le vide du haut ou du bas se referme (11/12)
             Action land = delegate
             {
                 if (_item == null) return;
