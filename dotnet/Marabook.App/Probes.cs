@@ -160,6 +160,97 @@ namespace Marabook.App
             finally { RelationKinds.Active = saved; }
         }
 
+        /// <summary>2.0.0 (21/12, Rémi) — sonde ciblée MARABOOK_PROBE_ONLY=genealogie :
+        /// pas de filiation d'office (le grand-père maternel), les relations
+        /// étendues et leur pastille, le code couleur des liens du même niveau.</summary>
+        private static async Task ProbeGenealogyBonds()
+        {
+            var saved = RelationKinds.Active;
+            RelationKinds.Active = null;
+            Window window = null;
+            try
+            {
+                var project = Project.CreateNew();
+                var template = project.CharacterTemplate();
+                var sheets = project.Category(Project.KeySheets);
+                Func<string, string, BinderItem> make = delegate(string title, string gender)
+                {
+                    var item = new BinderItem { Kind = ItemKind.Sheet, Title = title, TemplateId = template.Id };
+                    foreach (var field in template.Fields)
+                        if (field.Name == SheetDefaults.FieldGender) item.FieldValues[field.Id] = gender;
+                    sheets.Children.Add(item);
+                    project.RelinkParents();
+                    return item;
+                };
+                Action<BinderItem, string, BinderItem> link = delegate(BinderItem from, string kind, BinderItem to)
+                {
+                    var relation = new SheetRelation { Kind = kind, TargetId = to.Id };
+                    from.Relations.Add(relation);
+                    RelationSync.Mirror(project, from, relation, null);
+                };
+                var view = new GenealogyView();
+                window = new Window { Width = 1500, Height = 900, Content = view, Title = "Généalogie (sonde)", ShowInTaskbar = false };
+                window.Show();
+                await Settle();
+                Func<string, int> tagged = delegate(string tag) { return view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Count(l => Equals(l.Tag, tag)); };
+                Func<string, int> badges = delegate(string tag) { return view.GetVisualDescendants().OfType<Border>().Count(b => Equals(b.Tag, tag)); };
+
+                // — Le grand-père côté mère ; un autre grand-père dont on ne sait pas le côté.
+                var lina = make("Lina", "Femme"); var paul = make("Paul", "Homme"); var marie = make("Marie", "Femme");
+                var georges = make("Georges", "Homme"); var odette = make("Odette", "Femme");
+                link(lina, "Père", paul); link(lina, "Mère", marie); link(paul, "Femme", marie);
+                link(marie, "Père", georges); link(georges, "Femme", odette);
+                view.Load(project, lina);
+                await Settle();
+                Check(tagged("genealogy-dashed") == 0 && tagged("genealogy-bond:spouse") >= 2, "grand-père maternel seul : tout se rattache, deux couples d'époux, aucun tiret (" + tagged("genealogy-dashed") + " tirets)");
+                Check(badges("genealogy-extended") == 2, "…Georges et Odette, que la fiche de Lina ne nomme pas, portent la pastille « relation étendue » (" + badges("genealogy-extended") + ")");
+                Shot(view, "genealogie-2-grand-pere-maternel.png");
+                lina.Relations.Add(new SheetRelation { Kind = "Grand-père", Name = "Léon" });
+                view.Refresh();
+                await Settle();
+                Check(tagged("genealogy-dashed") >= 3, "un grand-père sans côté connu, deux parents : il pend en tirets du personnage, sans filiation d'office (" + tagged("genealogy-dashed") + " traits)");
+                Shot(view, "genealogie-2-grand-pere-sans-cote.png");
+
+                // — Les relations étendues : l'ex de la mère, et le fils de l'ex.
+                var keira = make("Keira", "Femme"); var zoe = make("Zoé", "Femme"); var judith = make("Judith", "Femme"); var ugo = make("Ugo", "Homme");
+                link(keira, "Mère", zoe); link(zoe, "Ex", judith); link(judith, "Fils", ugo);
+                view.Load(project, keira);
+                await Settle();
+                var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+                Check(texts.Contains("Judith") && texts.Contains("Ex de Zoé") && texts.Contains("Ugo"), "Keira, fille de Zoé ; Zoé, ex de Judith : Judith (« Ex de Zoé ») et son fils sont dans l'arbre de Keira");
+                Check(badges("genealogy-extended") == 2, "…tous deux marqués d'une pastille (" + badges("genealogy-extended") + ")");
+                var exLines = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Where(l => Equals(l.Tag, "genealogy-bond:ex")).ToList();
+                Check(exLines.Count >= 1 && exLines.All(l => l.StrokeDashArray != null && l.StrokeDashArray.Count == 2), "…le lien Zoé–Judith est celui des ex : gris, en pointillé (" + exLines.Count + ")");
+                Check(texts.Any(t => t != null && t.StartsWith("Relation étendue")) && view.GetVisualDescendants().OfType<StackPanel>().Any(p => Equals(p.Tag, "genealogy-legend-bonds")), "…la légende explique la pastille et la couleur des liens");
+                Shot(view, "genealogie-2-relations-etendues.png");
+
+                // — Le code couleur des liens du même niveau.
+                var ada = make("Ada", "Femme"); var bo = make("Bo", "Homme"); var cy = make("Cy", "Homme"); var dee = make("Dee", "Femme");
+                var eve = make("Eve", "Femme"); var gus = make("Gus", "Homme"); var hal = make("Hal", "Homme"); var ivy = make("Ivy", "Femme");
+                link(ada, "Mari", bo); link(ada, "Ex", cy); link(ada, "Sœur", dee); link(ada, "Cousine", eve);
+                link(ada, "Amoureux", gus); link(ada, "Amant", hal); link(ada, "Sœur", ivy); link(dee, "Sœur", ivy);
+                view.Load(project, ada);
+                await Settle();
+                var missingTags = new List<string>();
+                foreach (var family in new[] { "spouse", "ex", "sibling", "cousin", "lover", "amant" })
+                    if (tagged("genealogy-bond:" + family) == 0) missingTags.Add(family);
+                Check(missingTags.Count == 0, "mari, ex, sœur, cousine, amoureux, amant : un lien par famille" + (missingTags.Count > 0 ? " (manque : " + string.Join(", ", missingTags.ToArray()) + ")" : ""));
+                var colors = new HashSet<Avalonia.Media.Color>();
+                foreach (var family in new[] { "spouse", "ex", "sibling", "cousin", "lover", "amant" }) colors.Add(GenealogyView.BondColor(family));
+                Check(colors.Count == 6, "…et six teintes distinctes");
+                Check(tagged("genealogy-dashed") == 0, "…la sœur et la cousine sans parents connus ne pendent plus en tirets : leur lien est tracé (" + tagged("genealogy-dashed") + ")");
+                var legend = view.GetVisualDescendants().OfType<StackPanel>().FirstOrDefault(p => Equals(p.Tag, "genealogy-legend-bonds"));
+                Check(legend != null && legend.Children.Count == 6, "…la légende nomme les six familles de liens (" + (legend == null ? 0 : legend.Children.Count) + ")");
+                Shot(view, "genealogie-2-code-couleur-des-liens.png");
+            }
+            catch (Exception error) { Failures++; Console.WriteLine("  ÉCHEC  sonde de la généalogie 2.0.0 : " + error); }
+            finally
+            {
+                RelationKinds.Active = saved;
+                if (window != null) { window.Close(); await Settle(); }
+            }
+        }
+
         private static async Task Settle()
         {
             await Task.Delay(120);
@@ -174,6 +265,7 @@ namespace Marabook.App
             {
                 await Settle();
                 // MARABOOK_PROBE_ONLY=export : la sonde de l'export seule (mise au point, 18/11).
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "genealogie") { await ProbeGenealogyBonds(); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "export") { await ProbeExport(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "rattrapages") { await ProbeCatchUp(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot23") { await ProbeLot23(shell); throw new OperationCanceledException(); }
@@ -3527,7 +3619,7 @@ namespace Marabook.App
                     Check(!view.AnimatingForProbe, "animations coupées dans les Préférences : pas de tracé progressif");
                     AppSettings.Animations = savedAnimations;
                 }
-                // Une étape manquante de la ligne directe : la case grise « ??? » ; un lien non rattaché : des tirets coudés.
+                // Une étape manquante de la ligne directe : la case grise « ??? » ; un lien du même niveau : sa teinte.
                 var kept = new List<SheetRelation>(sheet.Relations);
                 sheet.Relations.Clear();
                 sheet.Relations.Add(new SheetRelation { Kind = "Grand-père", Name = "Zenxix (sonde)" });
@@ -3539,8 +3631,10 @@ namespace Marabook.App
                 var gapTexts = gaps.SelectMany(b => b.GetVisualDescendants().OfType<TextBlock>()).Select(t => t.Text).ToList();
                 Check(gaps.Count == 1 && gapTexts.Contains("???") && gapTexts.Contains("parent"), "grand-père sans parents connus : une case grise « ??? », nature « parent » (" + string.Join(" / ", gapTexts) + ")");
                 var dashes = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Where(l => Equals(l.Tag, "genealogy-dashed")).ToList();
-                Check(dashes.Count >= 1 && dashes.All(l => l.StrokeThickness >= 1.6 && l.Opacity >= 0.9), "la cousine sans oncle ni tante connus pend en tirets nets (" + dashes.Count + " traits)");
-                var unionLines = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Count(l => !Equals(l.Tag, "genealogy-dashed") && Math.Abs(l.StartPoint.Y - l.EndPoint.Y) < 0.5 && Math.Abs(l.StartPoint.Y - (view.SelfCenterForProbe.Y - view.OriginForProbe.Y)) < 4.5);
+                // 2.0.0 : la cousine n'est plus un lien « non rattaché » — c'est un lien du même niveau, plein, dans la teinte des cousins.
+                var cousinLines = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Where(l => Equals(l.Tag, "genealogy-bond:cousin")).ToList();
+                Check(dashes.Count == 0 && cousinLines.Count >= 1 && cousinLines.All(l => l.StrokeThickness >= 1.6 && l.Opacity >= 0.9 && l.StrokeDashArray == null), "la cousine sans oncle ni tante connus tient au personnage par un lien plein, celui des cousins (" + cousinLines.Count + " traits, " + dashes.Count + " tirets)");
+                var unionLines = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Count(l => Equals(l.Tag, "genealogy-bond:spouse") && Math.Abs(l.StartPoint.Y - l.EndPoint.Y) < 0.5 && Math.Abs(l.StartPoint.Y - (view.SelfCenterForProbe.Y - view.OriginForProbe.Y)) < 4.5);
                 Check(unionLines == 1, "le personnage et son mari : UN trait d'union, plus de double lien (" + unionLines + ")");
                 Check(view.GetVisualDescendants().OfType<Border>().Any(b => Equals(b.Tag, "genealogy-legend") && b.IsVisible), "la légende du code couleur est affichée");
                 sheet.Relations.Clear();
@@ -3548,6 +3642,7 @@ namespace Marabook.App
                 view.Load(project, sheet);
                 await Settle();
                 await GenealogyShots();
+                await ProbeGenealogyBonds();
                 {
                     // Le fond de l'arbre suit le thème sombre, même avec « papier blanc malgré le mode sombre » (1.1.1).
                     var wasDark = Chrome.Dark; var wasWhite = AppSettings.WhitePaperInDark;

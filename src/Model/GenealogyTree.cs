@@ -30,6 +30,20 @@ namespace Marabook.Model
         public List<string> ParentKeys = new List<string>();
         public List<string> PartnerKeys = new List<string>();
         public List<string> SiblingKeys = new List<string>();
+        /// <summary>Les liens DU MÊME NIVEAU (2.0.0) : la clé de l'autre nœud → la
+        /// famille de la relation (« spouse », « amant », « ex », « sibling »,
+        /// « cousin »…) — c'est elle qui donne sa couleur au trait.</summary>
+        public Dictionary<string, string> PeerFamilies = new Dictionary<string, string>(StringComparer.Ordinal);
+    }
+
+    /// <summary>Un lien du même niveau entre deux nœuds de l'arbre (2.0.0) : un
+    /// couple (époux, amoureux, amants, ex), une fratrie, des cousins… Family
+    /// est la famille du schéma ; Partner dit si c'est un lien de couple.</summary>
+    public class GenealogyBond
+    {
+        public GenealogyNode A, B;
+        public string Family = "";
+        public bool Partner;
     }
 
     /// <summary>La nature d'un nœud pour le code couleur de la vue (1.1.1) :
@@ -60,12 +74,17 @@ namespace Marabook.Model
     /// personnage au centre, ses relations réparties par génération, et les
     /// personnes que les fiches liées déclarent à leur tour (parents de
     /// parents, enfants de la fratrie, parents de la fratrie — le demi-frère
-    /// amène son autre parent), jusqu'à MaxDepth rebonds. Modèle pur,
-    /// testable ; GenealogyView le dessine.</summary>
+    /// amène son autre parent), jusqu'à MaxDepth rebonds. Depuis la 2.0.0
+    /// (21/12, Rémi), TOUTES les relations généalogiques des fiches liées
+    /// entrent dans l'arbre : Keira est la fille de Zoé, Zoé est l'ex de
+    /// Judith — Judith figure dans l'arbre de Keira, marquée « relation
+    /// étendue » (Inferred) puisque la fiche de Keira n'en dit rien. Seules
+    /// les natures libres (Mentor, Rivale) restent celles du personnage.
+    /// Modèle pur, testable ; GenealogyView le dessine.</summary>
     public static class Genealogy
     {
         public const int MaxDepth = 4;
-        public const int MaxNodes = 80;
+        public const int MaxNodes = 120;
 
         private sealed class Pending { public BinderItem Item; public GenealogyNode Node; }
 
@@ -81,7 +100,6 @@ namespace Marabook.Model
             };
             nodes.Add(selfNode);
             byKey[selfNode.Key] = selfNode;
-            var pendingPartners = new List<KeyValuePair<string, string>>();
             var queue = new Queue<Pending>();
             queue.Enqueue(new Pending { Item = self, Node = selfNode });
             while (queue.Count > 0)
@@ -110,26 +128,16 @@ namespace Marabook.Model
                         byKey[key] = free;
                         continue;
                     }
-                    if (!source.IsSelf)
-                    {
-                        // Par rebond : les partenaires des autres ne font pas de
-                        // nœud (ils ne sont dessinés que s'ils sont aussi parents
-                        // d'un enfant de l'arbre) ; les collatéraux de même
-                        // génération non plus, hors la fratrie.
-                        if (info.Lane == RelationLane.Partner)
-                        {
-                            pendingPartners.Add(new KeyValuePair<string, string>(source.Key, key));
-                            continue;
-                        }
-                        if (info.Lane == RelationLane.Side && info.Generation == 0 && info.Family != "sibling") continue;
-                        if (source.Depth + 1 > MaxDepth || byKey.Count >= MaxNodes) continue;
-                    }
                     GenealogyNode existing;
                     if (byKey.TryGetValue(key, out existing))
                     {
                         Link(source, existing, info);
                         continue;
                     }
+                    // Par rebond (2.0.0) : tout ce qu'une fiche liée déclare entre
+                    // dans l'arbre — ses partenaires, ses ex, ses cousins compris —,
+                    // dans la limite de MaxDepth rebonds et de MaxNodes personnes.
+                    if (!source.IsSelf && (source.Depth + 1 > MaxDepth || byKey.Count >= MaxNodes)) continue;
                     var lineal = source.IsSelf ? info.Lane == RelationLane.Direct
                         : source.Lineal && info.Lane == RelationLane.Direct
                             && ((source.Generation <= 0 && info.Generation < 0) || (source.Generation >= 0 && info.Generation > 0));
@@ -141,6 +149,7 @@ namespace Marabook.Model
                         Generation = source.Generation + info.Generation,
                         Kind = source.IsSelf ? RelationKinds.Canonical(relation.Kind) : "",
                         Family = info.Family,
+                        // Le conjoint d'un autre n'est pas celui du personnage : collatéral.
                         Lane = source.IsSelf ? info.Lane : lineal ? RelationLane.Direct : RelationLane.Side,
                         Inferred = !source.IsSelf, ViaKey = source.Key, Depth = source.Depth + 1, Lineal = lineal,
                         Gender = gender, ImageId = target != null ? target.ImageId : null
@@ -151,11 +160,6 @@ namespace Marabook.Model
                     if (target != null && created.Depth < MaxDepth && target.Relations.Count > 0)
                         queue.Enqueue(new Pending { Item = target, Node = created });
                 }
-            }
-            foreach (var pair in pendingPartners)
-            {
-                GenealogyNode a, b;
-                if (byKey.TryGetValue(pair.Key, out a) && byKey.TryGetValue(pair.Value, out b)) Partner(a, b);
             }
             foreach (var node in nodes)
                 if (node.Inferred) node.Kind = InferredKind(node, byKey);
@@ -176,6 +180,7 @@ namespace Marabook.Model
         /// source est parent de la cible), la fratrie, les partenaires.</summary>
         private static void Link(GenealogyNode source, GenealogyNode target, RelationKindInfo info)
         {
+            if (info.Generation == 0 && info.Lane != RelationLane.Other) Peer(source, target, info);
             if (info.Lane == RelationLane.Partner) { Partner(source, target); return; }
             switch (info.Family)
             {
@@ -189,6 +194,32 @@ namespace Marabook.Model
         {
             AddOnce(a.PartnerKeys, b.Key);
             AddOnce(b.PartnerKeys, a.Key);
+        }
+
+        /// <summary>Note la famille d'un lien du même niveau, dans les deux sens.
+        /// Deux relations pour la même paire (Amant, puis Ex) : « ex » l'emporte
+        /// — c'est fini —, puis un lien de couple sur un lien de parenté ; à
+        /// rang égal, la première déclarée (la plus proche du personnage).</summary>
+        private static void Peer(GenealogyNode a, GenealogyNode b, RelationKindInfo info)
+        {
+            string known;
+            if (a.PeerFamilies.TryGetValue(b.Key, out known) && PeerRank(known) >= PeerRank(info.Family)) return;
+            a.PeerFamilies[b.Key] = info.Family;
+            b.PeerFamilies[a.Key] = info.Family;
+        }
+
+        private static int PeerRank(string family)
+        {
+            if (family == "ex") return 2;
+            return IsPartnerFamily(family) ? 1 : 0;
+        }
+
+        /// <summary>La famille est-elle un lien de couple (voie « partenaires » du schéma) ?</summary>
+        public static bool IsPartnerFamily(string family)
+        {
+            foreach (var kind in RelationKinds.Schema.Kinds)
+                if (kind.Family == family) return kind.Lane == RelationLane.Partner;
+            return false;
         }
 
         private static void AddOnce(List<string> list, string key)
@@ -416,50 +447,115 @@ namespace Marabook.Model
                 }
                 if (!changed) break;
             }
-            // Un seul parent connu : ses partenaires sont présumés co-parents —
-            // tous ceux du personnage (comme avant la 1.1.1), le partenaire
-            // d'un autre nœud seulement s'il n'en a qu'un.
+            // Un seul parent connu : son partenaire est présumé co-parent — s'il
+            // n'en a QU'UN, et que ce n'est pas un ex (2.0.0 : un enfant ne pend
+            // plus d'office de tous les partenaires du personnage).
             foreach (var node in byKey.Values)
             {
                 var mine = result[node.Key];
                 if (mine.Count != 1) continue;
                 GenealogyNode parent;
                 if (!byKey.TryGetValue(mine[0], out parent)) continue;
-                var mates = new List<string>();
-                foreach (var key in parent.PartnerKeys) if (byKey.ContainsKey(key) && key != node.Key) AddOnce(mates, key);
-                if (parent.IsSelf || mates.Count == 1) foreach (var key in mates) AddOnce(mine, key);
+                var mate = CoParent(parent, byKey);
+                if (mate != null && mate != node.Key) AddOnce(mine, mate);
             }
-            // Les présomptions, pour ce que les fiches ne disent pas.
+            // Les présomptions, pour ce que les fiches ne disent pas — et
+            // seulement quand il n'y a qu'UNE lecture possible (2.0.0, 21/12,
+            // Rémi) : le grand-père maternel connu ne devient plus d'office le
+            // père du père ; un grand-parent déclaré sans dire de quel côté ne
+            // se rattache à un parent que si le personnage n'en a qu'un. Ce que
+            // l'arbre ne sait pas rattacher pend en tirets (GenealogyView).
             GenealogyNode self = null;
             foreach (var node in byKey.Values) if (node.IsSelf) self = node;
+            // D'abord la ligne directe, puis les collatéraux (qui en dépendent).
             foreach (var node in byKey.Values)
             {
-                if (result[node.Key].Count > 0) continue;
+                if (result[node.Key].Count > 0 || (node.Lane != RelationLane.Direct && !node.IsSelf)) continue;
                 List<string> presumed = null;
                 if (node.IsSelf) presumed = Keys(byKey.Values, delegate(GenealogyNode n) { return !n.IsSelf && n.Lane == RelationLane.Direct && n.Generation == -1; });
                 else if (node.Inferred) presumed = null; // trouvé par rebond sans parents connus : pend de la fiche qui le déclare
-                else if (node.Lane == RelationLane.Direct && node.Generation <= -1)
+                else if (node.Generation <= -1)
                 {
-                    var above = node.Generation - 1;
-                    presumed = Keys(byKey.Values, delegate(GenealogyNode n) { return !n.IsSelf && n.Lane == RelationLane.Direct && n.Generation == above; });
+                    // Seul de sa génération en ligne directe : les ascendants du
+                    // dessus dont personne n'est déjà l'enfant sont les siens —
+                    // un couple au plus.
+                    var alone = Keys(byKey.Values, delegate(GenealogyNode n) { return !n.IsSelf && n.Lane == RelationLane.Direct && n.Generation == node.Generation; });
+                    if (alone.Count == 1)
+                    {
+                        var above = node.Generation - 1;
+                        var claimed = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var list in result.Values) foreach (var key in list) claimed.Add(key);
+                        var free = Keys(byKey.Values, delegate(GenealogyNode n) { return !n.IsSelf && n.Lane == RelationLane.Direct && n.Generation == above && !claimed.Contains(n.Key); });
+                        if (OneFamily(free, byKey)) presumed = free;
+                    }
                 }
-                else if (node.Lane == RelationLane.Direct && node.Generation == 1 && self != null)
+                else if (node.Generation == 1 && self != null)
                 {
                     presumed = new List<string> { self.Key };
-                    foreach (var key in self.PartnerKeys) if (byKey.ContainsKey(key)) AddOnce(presumed, key);
+                    var mate = CoParent(self, byKey);
+                    if (mate != null) AddOnce(presumed, mate);
                 }
-                else if (node.Lane == RelationLane.Direct && node.Generation >= 2)
+                else if (node.Generation >= 2)
                 {
+                    // Un petit-enfant sans parent connu : l'enfant du personnage, s'il n'en a qu'un.
                     var above = node.Generation - 1;
-                    presumed = Keys(byKey.Values, delegate(GenealogyNode n) { return !n.IsSelf && n.Lane == RelationLane.Direct && n.Generation == above; });
+                    var only = Keys(byKey.Values, delegate(GenealogyNode n) { return !n.IsSelf && n.Lane == RelationLane.Direct && n.Generation == above; });
+                    if (only.Count == 1) presumed = only;
                 }
-                else if (node.Family == "sibling" && node.Generation == 0 && self != null) presumed = new List<string>(result[self.Key]);
-                else if (node.Family == "uncle") presumed = Keys(byKey.Values, delegate(GenealogyNode n) { return !n.IsSelf && n.Lane == RelationLane.Direct && n.Generation == node.Generation - 1; });
-                else if (node.Family == "cousin") presumed = Keys(byKey.Values, delegate(GenealogyNode n) { return n.Family == "uncle" && n.Lane == RelationLane.Side && n.Generation == node.Generation - 1; });
-                else if (node.Family == "nephew") presumed = Keys(byKey.Values, delegate(GenealogyNode n) { return n.Family == "sibling" && n.Generation == node.Generation - 1; });
+                if (presumed != null && presumed.Count > 0) result[node.Key] = presumed;
+            }
+            foreach (var node in byKey.Values)
+            {
+                if (result[node.Key].Count > 0 || node.Lane == RelationLane.Direct || node.IsSelf || node.Inferred) continue;
+                List<string> presumed = null;
+                if (node.Family == "sibling" && node.Generation == 0 && self != null) presumed = new List<string>(result[self.Key]);
+                else if (node.Family == "uncle")
+                {
+                    // L'oncle est le frère d'un parent : il partage ses parents — si le personnage n'a qu'un parent de cette génération.
+                    var only = Keys(byKey.Values, delegate(GenealogyNode n) { return !n.IsSelf && n.Lane == RelationLane.Direct && n.Generation == node.Generation; });
+                    if (only.Count == 1) presumed = new List<string>(result[only[0]]);
+                }
+                else if (node.Family == "cousin")
+                {
+                    var uncles = Keys(byKey.Values, delegate(GenealogyNode n) { return n.Family == "uncle" && n.Lane == RelationLane.Side && n.Generation == node.Generation - 1; });
+                    if (OneFamily(uncles, byKey)) presumed = uncles;
+                }
+                else if (node.Family == "nephew")
+                {
+                    var siblings = Keys(byKey.Values, delegate(GenealogyNode n) { return n.Family == "sibling" && n.Generation == node.Generation - 1; });
+                    if (siblings.Count == 1) presumed = siblings;
+                }
                 if (presumed != null && presumed.Count > 0) result[node.Key] = presumed;
             }
             return result;
+        }
+
+        /// <summary>Le co-parent présumé d'un parent seul : son unique partenaire
+        /// présent dans l'arbre, hors ex ; null s'il n'en a pas ou en a plusieurs.</summary>
+        private static string CoParent(GenealogyNode parent, Dictionary<string, GenealogyNode> byKey)
+        {
+            string found = null;
+            foreach (var key in parent.PartnerKeys)
+            {
+                if (!byKey.ContainsKey(key)) continue;
+                string family;
+                if (parent.PeerFamilies.TryGetValue(key, out family) && family == "ex") continue;
+                if (found != null) return null;
+                found = key;
+            }
+            return found;
+        }
+
+        /// <summary>Une seule famille possible : une personne, ou un couple (deux
+        /// personnes que rien ne dit séparées — partenaires déclarés ou non).</summary>
+        private static bool OneFamily(List<string> keys, Dictionary<string, GenealogyNode> byKey)
+        {
+            if (keys.Count == 1) return true;
+            if (keys.Count != 2) return false;
+            GenealogyNode a;
+            string family;
+            if (byKey.TryGetValue(keys[0], out a) && a.PeerFamilies.TryGetValue(keys[1], out family)) return IsPartnerFamily(family);
+            return true;
         }
 
         private static List<string> Keys(IEnumerable<GenealogyNode> nodes, Func<GenealogyNode, bool> test)
@@ -640,6 +736,29 @@ namespace Marabook.Model
                     if (seen.Add(signature)) pairs.Add(new KeyValuePair<GenealogyNode, GenealogyNode>(node, mate));
                 }
             return pairs;
+        }
+
+        /// <summary>Les liens du même niveau (2.0.0), chaque paire une fois, dans
+        /// l'ordre de l'arbre : couples (époux, amoureux, amants, ex), fratries,
+        /// cousins… — la vue leur donne une couleur par famille.</summary>
+        public static List<GenealogyBond> Bonds(List<GenealogyNode> nodes)
+        {
+            var byKey = new Dictionary<string, GenealogyNode>(StringComparer.Ordinal);
+            foreach (var node in nodes) if (node.Lane != RelationLane.Other || node.IsSelf) byKey[node.Key] = node;
+            var bonds = new List<GenealogyBond>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var node in nodes)
+            {
+                if (!byKey.ContainsKey(node.Key)) continue;
+                foreach (var pair in node.PeerFamilies)
+                {
+                    GenealogyNode mate;
+                    if (!byKey.TryGetValue(pair.Key, out mate) || mate.Generation != node.Generation) continue;
+                    var signature = string.CompareOrdinal(node.Key, pair.Key) < 0 ? node.Key + "\u0001" + pair.Key : pair.Key + "\u0001" + node.Key;
+                    if (seen.Add(signature)) bonds.Add(new GenealogyBond { A = node, B = mate, Family = pair.Value, Partner = IsPartnerFamily(pair.Value) });
+                }
+            }
+            return bonds;
         }
     }
 }
