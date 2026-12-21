@@ -281,6 +281,8 @@ namespace Marabook.App
             body.Children.Add(_mapHost);
             _matrix = new PresenceMatrix(this);
             _matrixHost = new ScrollViewer { Content = _matrix, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, IsVisible = false };
+            // 2.0.0 (Rémi) : l'en-tête des écrits reste en haut quand le tableau défile.
+            _matrixHost.ScrollChanged += delegate { _matrix.ScrollY = _matrixHost.Offset.Y; };
             body.Children.Add(_matrixHost);
             _busy = new BusyIndicator(26);
             _loaderText = new TextBlock { Foreground = Chrome.SoftText, FontSize = 13, Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
@@ -1569,6 +1571,25 @@ namespace Marabook.App
             private string _hint;      // la bulle maison : le texte…
             private Point _hintAt;     // …et le point sous la souris (les infobulles d'Avalonia visaient à côté, 28/10)
 
+            private double _scrollY;
+
+            /// <summary>Le défilement vertical de la page (2.0.0, Rémi) : l'en-tête des écrits s'y
+            /// accroche — il reste en haut de ce qu'on voit, les lignes passent dessous.</summary>
+            public double ScrollY
+            {
+                get { return _scrollY; }
+                set
+                {
+                    var y = Math.Max(0, value);
+                    if (Math.Abs(y - _scrollY) < 0.01) return;
+                    _scrollY = y;
+                    InvalidateVisual();
+                }
+            }
+
+            /// <summary>Le point est-il sur l'en-tête (là où il est dessiné, défilement compris) ?</summary>
+            private bool InHeader(double y) { return y - _scrollY < Top + ColHead; }
+
             public PresenceMatrix(GraphView owner)
             {
                 _owner = owner;
@@ -1580,9 +1601,10 @@ namespace Marabook.App
                     var row = RowAt(at.Y);
                     var col = ColAt(at.X);
                     string id = null;
-                    if (row >= 0 && row < _rows.Count && at.X < Left + RowHead) id = _rows[row].Id;
-                    else if (col >= 0 && col < _cols.Count && at.Y < Top + ColHead) id = _cols[col].Id;
-                    else if (row >= 0 && row < _rows.Count && col >= 0 && col < _cols.Count) id = _rows[row].Id;
+                    var head = InHeader(at.Y);
+                    if (!head && row >= 0 && row < _rows.Count && at.X < Left + RowHead) id = _rows[row].Id;
+                    else if (head && col >= 0 && col < _cols.Count) id = _cols[col].Id;
+                    else if (!head && row >= 0 && row < _rows.Count && col >= 0 && col < _cols.Count) id = _rows[row].Id;
                     if (id == null) return;
                     if (e.ClickCount >= 2) { _owner.Open(id, false); e.Handled = true; return; }
                     _owner.Select(id);
@@ -1659,7 +1681,8 @@ namespace Marabook.App
             {
                 var row = RowAt(at.Y);
                 var col = ColAt(at.X);
-                if (row < 0 || row >= _rows.Count) row = -1;
+                var head = InHeader(at.Y);
+                if (row < 0 || row >= _rows.Count || head) row = -1;
                 if (col < 0 || col >= _cols.Count || at.X < Left + RowHead) col = -1;
                 var graph = _owner.Graph;
                 string hint = null;
@@ -1669,8 +1692,7 @@ namespace Marabook.App
                     hint = _rows[row].Title + " — " + _cols[col].Title + " : " + (count == 0 ? "absente" : count + (count > 1 ? " occurrences" : " occurrence"));
                 }
                 else if (row >= 0) hint = _rows[row].Title;
-                else if (col >= 0 && at.Y < Top + ColHead) hint = _cols[col].Title;
-                if (col >= 0 && at.Y < Top + ColHead) row = -1; // l'en-tête d'une colonne : la colonne seule
+                else if (col >= 0 && head) hint = _cols[col].Title;
                 var changed = row != _hoverRow || col != _hoverCol || hint != _hint;
                 _hoverRow = row; _hoverCol = col; _hint = hint; _hintAt = at;
                 if (changed || hint != null) InvalidateVisual();
@@ -1695,19 +1717,7 @@ namespace Marabook.App
                     context.FillRectangle(Chrome.AccentTint, new Rect(Left + RowHead + _hoverCol * Cell, Top, Cell, ColHead + gridHeight));
                 if (_hoverRow >= 0)
                     context.FillRectangle(Chrome.AccentTint, new Rect(Left, Top + ColHead + _hoverRow * Cell, RowHead + _cols.Count * Cell + TotalWidth, Cell));
-                // Les en-têtes de colonnes, inclinés.
-                for (var c = 0; c < _cols.Count; c++)
-                {
-                    var x = Left + RowHead + c * Cell + Cell / 2;
-                    var text = new FormattedText(Shorten(_cols[c].Title, 22), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, c == _hoverCol ? Chrome.Ink : Chrome.SoftText);
-                    var m = Matrix.CreateRotation(-Math.PI / 3) * Matrix.CreateTranslation(x - 4, Top + ColHead - 6);
-                    using (context.PushTransform(m))
-                        context.DrawText(text, new Point(0, -text.Height / 2));
-                }
-                // L'en-tête de la colonne des totaux, à plat.
                 var totalsX = Left + RowHead + _cols.Count * Cell + 8;
-                var totalHead = new FormattedText("Total", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, Chrome.SoftText);
-                context.DrawText(totalHead, new Point(totalsX, Top + ColHead - totalHead.Height - 4));
                 for (var r = 0; r < _rows.Count; r++)
                 {
                     var y = Top + ColHead + r * Cell;
@@ -1731,6 +1741,29 @@ namespace Marabook.App
                     // Le nombre d'occurrences total, en bout de ligne (29/10, Rémi).
                     var sum = new FormattedText(total.ToString("N0", CultureInfo.CurrentCulture), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 12, r == _hoverRow ? Chrome.Ink : Chrome.SoftText);
                     context.DrawText(sum, new Point(totalsX, y + (Cell - sum.Height) / 2));
+                }
+                // L'en-tête, PAR-DESSUS les lignes et accroché au défilement (2.0.0, Rémi) : on sait toujours
+                // de quel écrit est la colonne. Un fond plein dès que des lignes passent dessous.
+                using (context.PushTransform(Matrix.CreateTranslation(0, _scrollY)))
+                {
+                    if (_scrollY > 0)
+                    {
+                        context.FillRectangle(Chrome.WindowBg, new Rect(0, -1, Bounds.Width, Top + ColHead + 1));
+                        context.FillRectangle(Chrome.Border, new Rect(0, Top + ColHead - 1, Bounds.Width, 1));
+                        if (_hoverCol >= 0) context.FillRectangle(Chrome.AccentTint, new Rect(Left + RowHead + _hoverCol * Cell, Top, Cell, ColHead - 1));
+                    }
+                    // Les en-têtes de colonnes, inclinés.
+                    for (var c = 0; c < _cols.Count; c++)
+                    {
+                        var x = Left + RowHead + c * Cell + Cell / 2;
+                        var text = new FormattedText(Shorten(_cols[c].Title, 22), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, c == _hoverCol ? Chrome.Ink : Chrome.SoftText);
+                        var m = Matrix.CreateRotation(-Math.PI / 3) * Matrix.CreateTranslation(x - 4, Top + ColHead - 6);
+                        using (context.PushTransform(m))
+                            context.DrawText(text, new Point(0, -text.Height / 2));
+                    }
+                    // L'en-tête de la colonne des totaux, à plat.
+                                    var totalHead = new FormattedText("Total", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, Chrome.SoftText);
+                    context.DrawText(totalHead, new Point(totalsX, Top + ColHead - totalHead.Height - 4));
                 }
                 // La bulle, posée près de la souris et retenue dans la zone.
                 if (!string.IsNullOrEmpty(_hint))

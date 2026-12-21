@@ -24,6 +24,7 @@ namespace Marabook.App
     public class PlanView : DockPanel
     {
         private const string DragFormat = "MarabookPlanEntry";
+        private const string ColumnDragFormat = "MarabookPlanColumn"; // 2.0.0 : une colonne saisie par sa tête
         private static readonly IBrush NoteBg = new SolidColorBrush(Color.FromRgb(0xFF, 0xF3, 0xA8));
         private static readonly IBrush NoteInk = new SolidColorBrush(Color.FromRgb(0x5C, 0x4A, 0x10));
 
@@ -67,7 +68,9 @@ namespace Marabook.App
         private PlanColumn _dragColumn;
         private Point _dragStart;
         private Border _dropTarget;
-        private InsertionAdorner _dropAdorner;
+        private Control _dropAdorner;
+        private bool _dropAfter;                     // le trait d'insertion d'une colonne : à sa droite
+        private PlanColumn _columnCandidate;         // la colonne dont la tête est tenue
 
         public event Action Edited;                          // le modèle a changé
         public event Action<BinderItem> NavigateRequested;   // ouvrir un écrit / livre / dossier
@@ -347,11 +350,38 @@ namespace Marabook.App
         private Control BuildColumn(PlanColumn column, int index)
         {
             var body = new StackPanel();
+            var columnRef = column;
+
+            // — La poignée (2.0.0, Rémi) : la colonne se saisit par sa tête et se dépose entre deux autres, comme une tuile.
+            var grip = new Border
+            {
+                Height = 14, Margin = new Thickness(-10, -10, -10, 2), Background = Brushes.Transparent, CornerRadius = new CornerRadius(8, 8, 0, 0),
+                Cursor = new Cursor(StandardCursorType.SizeAll), Tag = "plan-column-grip",
+                Child = new Border { Width = 34, Height = 4, CornerRadius = new CornerRadius(2), Background = Chrome.BorderStrong, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                [ToolTip.TipProperty] = "Glisser pour déplacer la colonne"
+            };
+            grip.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
+            {
+                if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+                _columnCandidate = columnRef;
+                _dragStart = e.GetPosition(this);
+                e.Handled = true;
+            };
+            grip.PointerMoved += delegate(object sender, PointerEventArgs e)
+            {
+                if (_columnCandidate != columnRef || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+                var position = e.GetPosition(this);
+                if (Math.Abs(position.X - _dragStart.X) < 4.0 && Math.Abs(position.Y - _dragStart.Y) < 4.0) return;
+                _columnCandidate = null;
+                DragDrop.DoDragDrop(e, Ui.DataOf(ColumnDragFormat, columnRef.Id), DragDropEffects.Move);
+                HideDropBar();
+            };
+            grip.PointerReleased += delegate { _columnCandidate = null; };
+            body.Children.Add(grip);
 
             // — Tête de colonne : titre, lien vers un écrit, menu.
             var titleRow = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             var menu = Buttons.Icon("dots-three-vertical-bold", "Déplacer, supprimer la colonne", Buttons.Compact, Buttons.Look.Calm);
-            var columnRef = column;
             menu.Click += delegate { Ui.ShowMenu(ColumnMenu(columnRef), menu); }; // une cible, sinon Avalonia lève (28/09)
             DockPanel.SetDock(menu, Dock.Right);
             titleRow.Children.Add(menu);
@@ -452,17 +482,35 @@ namespace Marabook.App
                 [DragDrop.AllowDropProperty] = true,
                 Tag = column
             };
-            // Déposer dans le vide de la colonne : en fin de liste.
+            // Déposer dans le vide de la colonne : en fin de liste. Une COLONNE glissée se pose à
+            // gauche ou à droite de celle-ci, selon la moitié survolée (2.0.0).
             frame.AddHandler(DragDrop.DragOverEvent, delegate(object sender, DragEventArgs e)
             {
+                if (e.Data.Contains(ColumnDragFormat))
+                {
+                    var own = (string)e.Data.Get(ColumnDragFormat) == columnRef.Id;
+                    e.DragEffects = own ? DragDropEffects.None : DragDropEffects.Move;
+                    if (own) HideDropBar(); else ShowColumnBar(frame, e.GetPosition(frame).X > frame.Bounds.Width / 2);
+                    e.Handled = true;
+                    return;
+                }
                 e.DragEffects = CanAccept(e, columnRef) ? DragDropEffects.Move : DragDropEffects.None;
                 if (e.DragEffects == DragDropEffects.Move) HideDropBar(); // le vide : dépôt en fin de liste
                 e.Handled = true;
             });
             frame.AddHandler(DragDrop.DropEvent, delegate(object sender, DragEventArgs e)
             {
+                if (e.Data.Contains(ColumnDragFormat))
+                {
+                    var after = e.GetPosition(frame).X > frame.Bounds.Width / 2;
+                    HideDropBar();
+                    var moved = _item == null ? null : _item.Plan.FindColumn((string)e.Data.Get(ColumnDragFormat));
+                    if (moved != null && moved != columnRef) MoveColumnTo(moved, _item.Plan.Columns.IndexOf(columnRef) + (after ? 1 : 0));
+                    e.Handled = true;
+                    return;
+                }
                 if (!CanAccept(e, columnRef)) return;
-                MoveEntry(columnRef, DraggedEntry(e), columnRef.Entries.Count);
+                MoveEntry(SourceColumn(e), DraggedEntry(e), columnRef, columnRef.Entries.Count);
                 e.Handled = true;
             });
             return frame;
@@ -508,6 +556,22 @@ namespace Marabook.App
             if (_chartToggle.IsChecked == true) _chart.Show(_item);
             NotifyEdited();
             _scroll.Offset = new Vector(_scroll.Extent.Width, _scroll.Offset.Y);
+        }
+
+        /// <summary>Pose la colonne AVANT l'index donné (public : la sonde déplace sans souris).</summary>
+        public void MoveColumnTo(PlanColumn column, int index)
+        {
+            if (_item == null || column == null) return;
+            var columns = _item.Plan.Columns;
+            var old = columns.IndexOf(column);
+            if (old < 0) return;
+            if (old < index) index--;
+            index = Math.Max(0, Math.Min(columns.Count - 1, index));
+            if (index == old) return;
+            columns.RemoveAt(old);
+            columns.Insert(index, column);
+            Rebuild();
+            NotifyEdited();
         }
 
         private void MoveColumn(PlanColumn column, int delta)
@@ -584,8 +648,8 @@ namespace Marabook.App
                 [DragDrop.AllowDropProperty] = true,
                 Tag = entry,
                 Child = content,
-                [ToolTip.TipProperty] = entry.IsNote ? "Note — clic : modifier, glisser : réordonner"
-                    : "Élément — clic : modifier, glisser : réordonner"
+                [ToolTip.TipProperty] = entry.IsNote ? "Note — clic : modifier, glisser : déplacer, même vers une autre colonne"
+                    : "Élément — clic : modifier, glisser : déplacer, même vers une autre colonne"
             };
             _bricks[entry.Id] = brick;
             if (entry.IsNote)
@@ -626,6 +690,7 @@ namespace Marabook.App
             };
             brick.AddHandler(DragDrop.DragOverEvent, delegate(object sender, DragEventArgs e)
             {
+                if (e.Data.Contains(ColumnDragFormat)) return; // une colonne glissée : c'est le cadre de la colonne qui répond
                 e.DragEffects = CanAccept(e, columnRef) ? DragDropEffects.Move : DragDropEffects.None;
                 if (e.DragEffects == DragDropEffects.Move) ShowDropBar(brick);
                 e.Handled = true;
@@ -636,9 +701,10 @@ namespace Marabook.App
             // fin du glisser.
             brick.AddHandler(DragDrop.DropEvent, delegate(object sender, DragEventArgs e)
             {
+                if (e.Data.Contains(ColumnDragFormat)) return;
                 HideDropBar();
                 if (!CanAccept(e, columnRef)) return;
-                MoveEntry(columnRef, DraggedEntry(e), columnRef.Entries.IndexOf(entryRef));
+                MoveEntry(SourceColumn(e), DraggedEntry(e), columnRef, columnRef.Entries.IndexOf(entryRef));
                 e.Handled = true;
             });
             brick.ContextMenu = BrickMenu(columnRef, entryRef);
@@ -699,6 +765,20 @@ namespace Marabook.App
             NotifyEdited();
         }
 
+        /// <summary>2.0.0 (Rémi) : la brique passe d'une colonne à l'autre — posée AVANT l'index
+        /// donné de la colonne d'arrivée (public : la sonde déplace sans souris).</summary>
+        public void MoveEntry(PlanColumn from, PlanEntry entry, PlanColumn to, int index)
+        {
+            if (from == null || to == null || entry == null) return;
+            if (from == to) { MoveEntry(to, entry, index); return; }
+            if (!from.Entries.Remove(entry)) return;
+            index = Math.Max(0, Math.Min(to.Entries.Count, index));
+            to.Entries.Insert(index, entry);
+            RebuildColumn(from);
+            RebuildColumn(to);
+            NotifyEdited();
+        }
+
         // ---------------------------------------------------------- glisser
 
         private void OnBrickMouseMove(object sender, PointerEventArgs e)
@@ -713,18 +793,60 @@ namespace Marabook.App
             HideDropBar();
         }
 
-        /// <summary>Le réordonnancement reste DANS la colonne d'origine.</summary>
+        /// <summary>Une brique se dépose dans n'importe quelle colonne du plan (2.0.0 — elle restait dans la sienne).</summary>
         private bool CanAccept(DragEventArgs e, PlanColumn column)
         {
             if (!e.Data.Contains(DragFormat)) return false;
-            var payload = (string)e.Data.Get(DragFormat);
-            return payload != null && payload.StartsWith(column.Id + "|", StringComparison.Ordinal);
+            return SourceColumn(e) != null && DraggedEntry(e) != null;
+        }
+
+        private PlanColumn SourceColumn(DragEventArgs e)
+        {
+            var payload = e.Data.Get(DragFormat) as string;
+            if (payload == null || _item == null) return null;
+            return _item.Plan.FindColumn(payload.Split('|')[0]);
+        }
+
+        /// <summary>Le trait d'insertion d'une colonne glissée : vertical, à gauche ou à droite de la colonne survolée.</summary>
+        private void ShowColumnBar(Border frame, bool after)
+        {
+            if (_dropTarget == frame && _dropAfter == after && _dropAdorner is ColumnAdorner) return;
+            HideDropBar();
+            var layer = AdornerLayer.GetAdornerLayer(frame);
+            if (layer == null) return;
+            _dropTarget = frame;
+            _dropAfter = after;
+            _dropAdorner = new ColumnAdorner(frame, after);
+            layer.Children.Add(_dropAdorner);
+        }
+
+        /// <summary>Un trait accent de 3 px, sur toute la hauteur, dans l'entre-deux des colonnes.</summary>
+        private sealed class ColumnAdorner : Control
+        {
+            private readonly Control _adorned;
+            private readonly bool _after;
+
+            public ColumnAdorner(Control adorned, bool after)
+            {
+                _adorned = adorned;
+                _after = after;
+                IsHitTestVisible = false;
+                AdornerLayer.SetAdornedElement(this, adorned);
+            }
+
+            public override void Render(DrawingContext dc)
+            {
+                var x = _after ? _adorned.Bounds.Width + 5.5 : -8.5;
+                dc.DrawRectangle(Chrome.Accent, null, new Rect(x, 0, 3, _adorned.Bounds.Height), 1.5, 1.5);
+            }
         }
 
         private PlanEntry DraggedEntry(DragEventArgs e)
         {
-            var payload = (string)e.Data.Get(DragFormat);
+            var payload = e.Data.Get(DragFormat) as string;
+            if (payload == null || _item == null) return null;
             var parts = payload.Split('|');
+            if (parts.Length < 2) return null;
             var column = _item.Plan.FindColumn(parts[0]);
             if (column == null) return null;
             foreach (var entry in column.Entries) if (entry.Id == parts[1]) return entry;

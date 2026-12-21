@@ -172,6 +172,7 @@ namespace Marabook.App
                         }
                     }
                 }
+                if (_launch.HelpImages != null) { await GenerateHelpImages(_launch.HelpImages); QuitNow(); return; }
                 if (_launch.CapturePath != null) await CaptureAndQuit(_launch.CapturePath);
                 else if (_launch.Lab) BuildLab().Show(this);
             };

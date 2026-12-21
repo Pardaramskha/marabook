@@ -234,7 +234,10 @@ namespace Marabook.App
         {
             card.BorderBrush = selected ? (IBrush)Chrome.Accent : Chrome.Border;
             card.BorderThickness = new Thickness(selected ? 2 : 1);
-            card.Margin = selected ? new Thickness(-1, -1, 9, 9) : new Thickness(0, 0, 10, 10);
+            // Une LIGNE de la vue Liste a sa propre marge (0, 0, 8, 3) : lui donner celle des tuiles écartait
+            // toutes les lignes au premier clic (2.0.0, Rémi).
+            if (card.Classes.Contains("library-row")) card.Margin = selected ? new Thickness(-1, -1, 7, 2) : new Thickness(0, 0, 8, 3);
+            else card.Margin = selected ? new Thickness(-1, -1, 9, 9) : new Thickness(0, 0, 10, 10);
         }
 
         public void ClearSelection()

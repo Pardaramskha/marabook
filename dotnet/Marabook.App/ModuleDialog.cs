@@ -72,7 +72,7 @@ namespace Marabook.App
             if (!string.IsNullOrEmpty(state.Source.Pitch))
             {
                 var pitch = new TextBlock { FontSize = 13.5, Foreground = Chrome.Ink, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0), LineHeight = 20 };
-                pitch.Inlines = TutorialWindow.Inlines(state.Source.Pitch);
+                pitch.Inlines = HelpWindow.Inlines(state.Source.Pitch);
                 panel.Children.Add(pitch);
             }
             panel.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 12, 0, 12) });

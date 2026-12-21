@@ -64,9 +64,16 @@ namespace Marabook.App
                     "la racine « Astrolabe » ouvre sa page : deux systèmes temporels (" + hub.SystemCardsForProbe + ")");
                 Check(hub.GetVisualDescendants().OfType<TextBlock>().Any(delegate(TextBlock b) { return b.Text == "Astrolabe" && b.FontSize >= 16; }), "la page s'appelle « Astrolabe »");
                 Check(hub.GetVisualDescendants().OfType<Button>().Count(delegate(Button b) { return Equals(b.Tag, "hub-system-calculator"); }) == 2, "chaque tuile de système a son bouton « Calculateur de dates »");
-                Check(hub.ChainNodesForProbe == 2 && hub.NewWorldEnabledForProbe && !hub.LocksShownForProbe
-                    && !hub.GetVisualDescendants().OfType<Control>().Any(delegate(Control c) { return Equals(c.Tag, "hub-timeline") || Equals(c.Tag, "hub-new-timeline"); }),
-                    "la chaîne n'a plus que deux étapes (système, monde) ; aucune frise sur cette page");
+                Check(hub.NewWorldEnabledForProbe && !hub.LocksShownForProbe
+                    && !hub.GetVisualDescendants().OfType<Control>().Any(delegate(Control c) { return Equals(c.Tag, "hub-timeline") || Equals(c.Tag, "hub-new-timeline") || Equals(c.Tag, "hub-chain") || Equals(c.Tag, "hub-chain-node"); }),
+                    "2.0.0 : plus de chaîne numérotée ; aucune frise sur cette page");
+                {
+                    var newSystem = hub.GetVisualDescendants().OfType<Button>().First(delegate(Button b) { return Equals(b.Tag, "hub-new-system"); });
+                    var newWorld = hub.GetVisualDescendants().OfType<Button>().First(delegate(Button b) { return Equals(b.Tag, "hub-new-world"); });
+                    var firstCard = hub.GetVisualDescendants().OfType<Control>().First(delegate(Control c) { return Equals(c.Tag, "hub-system"); });
+                    var top = newSystem.TranslatePoint(new Point(0, 0), hub); var cardTop = firstCard.TranslatePoint(new Point(0, 0), hub);
+                    Check(top != null && cardTop != null && top.Value.Y < cardTop.Value.Y && newWorld.Bounds.Height > 0, "« Nouveau système » et « Nouveau monde » sont en haut de leur colonne, sous le titre, avant les tuiles");
+                }
                 // Lot 12 (Rémi) : ni l'avis « les frises ont leur propre racine », ni le raccourci vers la Chronologie.
                 Check(!hub.GetVisualDescendants().OfType<Control>().Any(delegate(Control c) { return Equals(c.Tag, "hub-elsewhere") || Equals(c.Tag, "hub-to-chronology"); })
                     && !hub.GetVisualDescendants().OfType<TextBlock>().Any(delegate(TextBlock b) { return (b.Text ?? "").Contains("propre racine"); }),
@@ -92,7 +99,10 @@ namespace Marabook.App
                 await Settle();
                 var view = shell.TimelineForProbe;
                 Check(view.IsVisible && view.ShowsItem(timeline), "une frise s'ouvre dans sa vue");
-                Check(view.TabCountForProbe == 4 && view.TabForProbe == -1, "quatre onglets : « Tout » et les trois ères (" + view.TabCountForProbe + ")");
+                Check(view.TabCountForProbe == 4 && view.TabForProbe == -1, "quatre étendues : « Tout » et les trois ères (" + view.TabCountForProbe + ")");
+                Check(shell.GetVisualDescendants().OfType<Button>().Any(delegate(Button b) { return Equals(b.Tag, "timeline-zoom-fit") && b.IsEffectivelyVisible; })
+                    && !view.GetVisualDescendants().OfType<Button>().Any(delegate(Button b) { return Equals(b.Tag, "timeline-zoom-fit"); }), "− + « Tout voir » se tiennent en bas à droite de la fenêtre, dans la barre d'état");
+                Check(view.SpanShownForProbe && view.SpanLabelForProbe == "Étendue : Tout" && view.SpanChoicesForProbe() == 4, "…dans le bouton « Étendue », quatre boutons radio (" + view.SpanLabelForProbe + ", " + view.SpanChoicesForProbe() + ")");
                 Check(view.PlacedCountForProbe == 15, "les quinze briques sont posées : douze de la frise, trois nées des fiches (" + view.PlacedCountForProbe + ")");
                 Check(view.MinimapShownForProbe, "la minimap est là");
                 var labels = view.RulerLabelsForProbe();
@@ -199,7 +209,7 @@ namespace Marabook.App
                     var calendar = view.CalendarForProbe;
                     Func<string, TimePoint> date = delegate(string notation) { TimePoint point; view.System.TryParse(notation, out point); return point; };
                     Check(view.ModeLabelForProbe == "Frise" && view.ModeChoicesForProbe().Count == 3 && view.ModeChoicesForProbe()[0] == "Frise (icône)" && view.ModeChoicesForProbe()[1] == "Calendrier (icône)" && view.ModeChoicesForProbe()[2] == "Liste (icône)"
-                        && Icons.Has("frise") && Icons.Has("fiche-evenement"), "le menu « Mode » offre Frise, Calendrier et Liste, chacun avec son icône (" + string.Join(", ", view.ModeChoicesForProbe().ToArray()) + ")");
+                        && Icons.Has("frise") && Icons.Has("fiche-evenement"), "le mode : trois boutons-icônes à infobulle — Frise, Calendrier, Liste (" + string.Join(", ", view.ModeChoicesForProbe().ToArray()) + ")");
                     view.SetCalendarMode(true);
                     await Settle();
                     Check(view.CalendarMode && calendar.IsVisible && !view.SurfaceShownForProbe && view.ModeLabelForProbe == "Calendrier", "« Calendrier » remplace la frise et sa minimap ; le bouton dit le mode");
@@ -540,12 +550,20 @@ namespace Marabook.App
                             "le 1er Aubemer : une étoile dit tout ce que le ciel fait — lunes rousses, lunes pleines ensemble, la comète (" + stars + ")");
                         Check(calendar.StarTipsForProbe(2).Count == 0, "…le 2 : rien de particulier, pas d'étoile");
                         Check(calendar.SkyGlyphBoxForProbe(1) >= 19, "un glyphe du ciel répond sur toute sa case de 19 pixels, plus seulement sur son dessin (16/11 soir) (" + calendar.SkyGlyphBoxForProbe(1) + ")");
-                        Check(view.FilterRowSingleLineForProbe && (view.TypesLabelForProbe ?? "").StartsWith("Types  ") && view.TypesMenuCountForProbe() == view.FilterChipsForProbe && view.FilterChipsForProbe >= 2,
-                            "la ligne des filtres : le Mode en tête, les types sur une seule ligne, et un bouton « Types » qui les liste tous (" + view.TypesLabelForProbe + ", " + view.FilterChipsForProbe + " types)");
+                        // 2.0.0 (21/12, Rémi) : plus de ligne de pastilles — un bouton « Filtres » qui déroule des cases à cocher.
+                        Check(view.TypesLabelForProbe == "Filtres" && view.FilterBoxesForProbe() >= 2 && !view.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Any(delegate(Avalonia.Controls.Primitives.ToggleButton b) { return Equals(b.Tag, "timeline-filter"); }),
+                            "les filtres : un bouton « Filtres » qui déroule une case à cocher par type, plus aucune pastille dans la barre (" + view.TypesLabelForProbe + ", " + view.FilterBoxesForProbe() + " types)");
+                        view.OpenFiltersForProbe();
+                        await Settle();
+                        Check(view.DropOpenForProbe, "…le menu déroulant s'ouvre sous le bouton");
+                        view.CloseDropForProbe();
+                        await Settle();
+                        Check(!view.DropOpenForProbe && view.RailHasActionsForProbe && !view.GetVisualDescendants().OfType<Button>().Any(delegate(Button b) { return Equals(b.Tag, "timeline-extent") || Equals(b.Tag, "timeline-parallel") || Equals(b.Tag, "timeline-zoom-fit"); }),
+                            "« Étendue… » et « Parallélisme » sont dans le Général du rail, le zoom dans la barre d'état : plus rien de cela dans la barre du haut");
                         var typesBefore = view.TypesLabelForProbe;
                         view.ToggleTypeForProbe(0);
                         await Settle();
-                        Check(view.TypesLabelForProbe != typesBefore, "un type masqué : le bouton « Types » le compte (" + typesBefore + " → " + view.TypesLabelForProbe + ")");
+                        Check(view.TypesLabelForProbe != typesBefore, "un type masqué : le bouton « Filtres » le compte (" + typesBefore + " → " + view.TypesLabelForProbe + ")");
                         view.ShowAllTypesForProbe();
                         await Settle();
                         Check(view.TypesLabelForProbe == typesBefore, "…« Tout montrer » les ramène tous");

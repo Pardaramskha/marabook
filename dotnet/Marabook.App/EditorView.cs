@@ -736,7 +736,7 @@ namespace Marabook.App
             dialogues.Click += delegate { RunDialogues(); };
             panel.Children.Add(dialogues);
             // « Trimmer » (04/12, Rémi) : toutes les lignes vides de l'écrit, d'un coup.
-            var trimmer = BigSquare("caret-line-up-bold", "Trimmer",
+            var trimmer = BigSquare("scissors-bold", "Trimmer",
                 "Supprime toutes les lignes vides de l'écrit — utile après un import Word, où l'espace après "
                 + "un paragraphe devient souvent un saut de ligne. Annulable");
             trimmer.Tag = "ribbon-trimmer";

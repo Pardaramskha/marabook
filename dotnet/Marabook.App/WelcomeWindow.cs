@@ -409,13 +409,13 @@ namespace Marabook.App
             // projet d'exemple temporaire et la visite guidée.
             var tutorialRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 14) };
             var tutorial = Buttons.IconText("play-fill", "Démarrer le tutoriel",
-                "Ouvre un projet d'exemple temporaire et vous guide à travers les grandes fonctionnalités de Marabook",
+                "Le tour d'horizon de Marabook en images, au niveau de votre choix",
                 Buttons.Bar, Buttons.Look.Primary);
             tutorial.Tag = "welcome-tutorial"; // sonde
             tutorial.Click += delegate
             {
                 if (_opening) return;
-                if (_shell.StartTutorial()) Release();
+                _shell.StartTutorial(); // une fenêtre d'aide par-dessus l'accueil : plus de projet d'exemple à ouvrir (21/12)
             };
             tutorialRow.Children.Add(tutorial); // sans phrase d'aide à côté (1/11, Rémi : le bouton parle de lui-même)
             center.Children.Add(tutorialRow);

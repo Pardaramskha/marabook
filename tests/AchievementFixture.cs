@@ -32,7 +32,8 @@ namespace Marabook.Tests
             "archiviste-debutant", "academicien", "tolkienniste",
             "profiler", "liberticide", "fier-parent", "pas-de-petit-detail", "maitre-planificateur", "genealogiste",
             "jamais-content", "toujours-plus", "doppleganger", "chirurgien", "accessible", "incertitude",
-            "illustrateur", "pointilliste", "sniffeur-de-papier", "sanderson", "speedrunner"
+            "illustrateur", "pointilliste", "sniffeur-de-papier", "sanderson", "speedrunner",
+            "reste-bien-propre", "archeos", "multiverse-of-madness", "mister-frises", "weekend-man"
         };
 
         // Un PNG 1×1 valide (l'image de couverture du roman illustré).
@@ -190,6 +191,20 @@ namespace Marabook.Tests
                     plan.Plan.Columns.Add(column);
                 }
                 plans.Children.Add(plan);
+            }
+
+            // — Cinq temporalités (la première à la semaine de six jours), cinq frises, vingt et un événements.
+            var friezes = project.Category(Project.KeyTimelines);
+            for (var s = 1; s <= 5; s++)
+            {
+                var system = TimeSystem.Gregorian();
+                system.Name = "Temporalité " + s;
+                if (s == 1) system.WeekDays.RemoveAt(system.WeekDays.Count - 1);
+                project.TimeSystems.Add(system);
+                var frieze = new BinderItem { Kind = ItemKind.Timeline, Title = "Frise " + s, Timeline = new TimelineInfo { SystemId = system.Id } };
+                if (s == 1)
+                    for (var e = 1; e <= 21; e++) frieze.Timeline.Events.Add(new TimelineEvent { Title = "Événement " + e, Start = new TimePoint(e) });
+                friezes.Children.Add(frieze);
             }
 
             // — Deux cents entrées de dictionnaire.

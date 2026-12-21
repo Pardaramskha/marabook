@@ -266,6 +266,7 @@ namespace Marabook.App
                 await Settle();
                 // MARABOOK_PROBE_ONLY=export : la sonde de l'export seule (mise au point, 18/11).
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "genealogie") { await ProbeGenealogyBonds(); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "aide") { await ProbeTutorial(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "export") { await ProbeExport(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "rattrapages") { await ProbeCatchUp(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot23") { await ProbeLot23(shell); throw new OperationCanceledException(); }
@@ -1397,6 +1398,35 @@ namespace Marabook.App
                     planView.Refresh();
                     await Settle();
                     Check(planItem.Plan.Columns.Count == columnsBefore && planView.ColumnControls == Math.Max(1, columnsBefore), "plan : les colonnes de la sonde sont retirées");
+                    // 2.0.0 (21/12, Rémi) : une colonne se déplace par sa tête, une brique passe d'une colonne à l'autre.
+                    if (planItem.Plan.Columns.Count >= 2)
+                    {
+                        var plan = planItem.Plan;
+                        var grips = planView.GetVisualDescendants().OfType<Border>().Count(delegate(Border b) { return "plan-column-grip".Equals(b.Tag); });
+                        Check(grips == plan.Columns.Count, "plan : chaque colonne porte sa poignée, en tête (" + grips + " pour " + plan.Columns.Count + " colonnes)");
+                        var firstColumn = plan.Columns[0];
+                        var secondColumn = plan.Columns[1];
+                        var carried = new PlanEntry { Kind = PlanEntry.KindElement, Text = "Brique de la sonde", Intensity = 1 };
+                        firstColumn.Entries.Add(carried);
+                        planView.Refresh();
+                        await Settle();
+                        var inSecond = secondColumn.Entries.Count;
+                        planView.MoveEntry(firstColumn, carried, secondColumn, 0);
+                        await Settle();
+                        Check(!firstColumn.Entries.Contains(carried) && secondColumn.Entries.Count == inSecond + 1 && secondColumn.Entries[0] == carried,
+                            "plan : une brique glissée passe dans une AUTRE colonne, à la place visée");
+                        var shownBricks = planView.GetVisualDescendants().OfType<Border>().Count(delegate(Border b) { return ReferenceEquals(b.Tag, carried); });
+                        Check(shownBricks == 1, "…et ne paraît qu'une fois à l'écran (" + shownBricks + ")");
+                        planView.MoveColumnTo(firstColumn, plan.Columns.Count);
+                        await Settle();
+                        Check(plan.Columns[plan.Columns.Count - 1] == firstColumn && plan.Columns[0] == secondColumn && planView.ColumnControls == plan.Columns.Count,
+                            "plan : une colonne glissée par sa tête se pose en bout de plan, les autres se resserrent");
+                        planView.MoveColumnTo(firstColumn, 0);
+                        secondColumn.Entries.Remove(carried);
+                        planView.Refresh();
+                        await Settle();
+                        Check(plan.Columns[0] == firstColumn && plan.Columns[1] == secondColumn && !secondColumn.Entries.Contains(carried), "plan : tout est remis en place");
+                    }
                 }
 
                 BinderItem sheet = null;
@@ -2898,7 +2928,7 @@ namespace Marabook.App
                 await ProbeDialogues(shell);
                 // ================================================== 1.1.0 : le lot de correctifs du 29/10
                 await ProbeFixes2910(shell);
-                // ================================================== 1.1.0 : le tutoriel (29/10) — en dernier : il change de projet
+                // ================================================== 2.0.0 : l'aide — tutoriel général, F1, Centre d'aide (21/12 ; ex-tutoriel du 29/10)
                 await ProbeTutorial(shell);
                 // ================================================== 2.0.0 : le projet neuf s'ouvre à sa création (21/11) — après tout : il change de projet
                 await ProbeNewProject(shell);
@@ -4287,104 +4317,143 @@ namespace Marabook.App
             else Console.WriteLine("  (aucun gabarit dans la démo : export .marag non vérifié)");
         }
 
-        /// <summary>Le tutoriel (1.1.0, 29/10) : démarre sur le projet d'exemple
-        /// embarqué, parcourt toutes les étapes par « Suivant » (chaque consigne
-        /// s'exécute sans faute), vérifie les mises en valeur, qu'aucun succès
-        /// ne tombe en route, et qu'au « Terminer » l'accueil revient avec
-        /// « Tour du proprio ». Les consignes incomprises sont listées.</summary>
+        /// <summary>2.0.0 (21/12, Rémi) — L'AIDE, qui remplace la visite guidée : le tutoriel général
+        /// demande un niveau (trois tuiles, jamais « Moi-même »), montre les étapes de ce niveau en
+        /// fenêtres illustrées, finit par les raccourcis et débloque « Tour du proprio » quand on va
+        /// au bout (pas quand on ferme) ; F1 ouvre l'aide de la page courante ; le Centre d'aide liste
+        /// les aides du niveau, cherche, et porte la FAQ. Sonde ciblée : MARABOOK_PROBE_ONLY=aide.</summary>
         private static async Task ProbeTutorial(MainWindow shell)
         {
-            var achievementsBefore = AppSettings.Achievements.Count;
-            Check(MainWindow.TutorialAsset("PROJET-TEST.plot") != null && MainWindow.TutorialAsset("Tutoriel.md") != null, "le projet d'exemple et le script du tutoriel sont trouvés (assets/tutoriel)");
-            Check(shell.StartTutorial() && shell.TutorialActive, "« Démarrer le tutoriel » ouvre le projet d'exemple et pose le tuto");
-            await Settle();
-            var window = shell.TutorialWindowForProbe;
-            var veil = shell.TutorialVeilForProbe;
-            Check(window != null && window.IsVisible && veil != null && veil.IsVisible, "la fenêtre du tuto est là, le voile posé sur la coquille");
-            Check(shell.Project != null && shell.Project.Name == "Tutoriel" && (shell.TutorialPathForProbe ?? "").Contains("tutoriel"), "le projet ouvert est la copie temporaire « Tutoriel » (" + shell.TutorialPathForProbe + ")");
-            Check(!AppSettings.RecentFiles.Contains(shell.TutorialPathForProbe), "…absente des projets récents");
-            var total = shell.TutorialStepCountForProbe;
-            Check(total >= 40 && window.ChapterForProbe.StartsWith("Bienvenue") && !window.PreviousEnabledForProbe, "l'accueil du script d'abord (" + total + " étapes, Précédent inerte)");
-            foreach (var gap in shell.TutorialGapsForProbe) Console.WriteLine("  [tutoriel] consigne incomprise : " + gap);
-            Check(shell.TutorialGapsForProbe.Count == 0, "aucune consigne incomprise dans le script embarqué (" + shell.TutorialGapsForProbe.Count + ")");
-
-            window.ClickNextForProbe();
-            await Settle();
-            Check(window.ChapterForProbe.StartsWith("1.") && shell.TutorialIndexForProbe == 1, "Suivant : le chapitre 1 (" + window.ChapterForProbe + ")");
-            Check(veil.HoleCount == 1, "« highlight pile » : un trou dans le voile (" + veil.HoleCount + ")");
-            Check(veil.HoleCount == 1 && shell.TutorialVeilCatchesForProbe(veil.Holes[0].Center), "…ce qui est mis en valeur se regarde sans se toucher : le voile attrape le clic dans le trou");
-            Check(shell.TutorialWindowTopmostForProbe, "la fenêtre du tuto est toujours au-dessus (Topmost)");
-            var capture = Environment.GetEnvironmentVariable("MARABOOK_TUTORIAL_CAPTURE");
-            if (!string.IsNullOrEmpty(capture)) shell.CaptureForProbe(capture);
-            var windowCapture = Environment.GetEnvironmentVariable("MARABOOK_TUTORIAL_WINDOW_CAPTURE"); // la fenêtre du tuto, à part
-            if (!string.IsNullOrEmpty(windowCapture)) window.CaptureForProbe(windowCapture);
-            window.ClickPreviousForProbe();
-            await Settle();
-            Check(shell.TutorialIndexForProbe == 0 && veil.HoleCount == 0, "Précédent : retour à l'accueil du script, plus de trou");
-            window.ClickNextChapterForProbe();
-            await Settle();
-            Check(window.ChapterForProbe.StartsWith("1."), "la flèche de chapitre depuis l'accueil : le chapitre 1");
-            window.ClickNextChapterForProbe();
-            await Settle();
-            Check(window.ChapterForProbe.StartsWith("2."), "…puis le chapitre 2 (les étapes internes sautées)");
-
-            // Tout le parcours : chaque étape s'exécute sans faute ; quelques
-            // jalons vérifiés au passage.
-            var faults = 0;
-            var seenRibbon = false; var seenSheetWiki = false; var seenTemplates = false; var seenJournal = false; var seenChart = false;
-            var seenEntryDialog = false; var seenUnknownDialog = false; var seenBrick = false;
-            var guard = 0;
-            while (!window.NextLabelForProbe.StartsWith("Terminer") && guard++ < 200) // « Terminer (↵) » (1/11)
-            {
-                window.ClickNextForProbe();
-                await Settle();
-                var actions = shell.TutorialCurrentActionsForProbe;
-                if (actions.Contains("ribbon-tab:Prépresse") && shell.Editor.IsVisible && veil.HoleCount >= 1) seenRibbon = true;
-                if (actions.Contains("sheet:wiki") && shell.Sheet.IsVisible && shell.Sheet.PreviewOnForProbe) seenSheetWiki = true;
-                if (actions.Contains("templates-tab:Champs") && shell.TemplatesOpenForProbe) seenTemplates = true;
-                if (actions.Contains("plan:chart") && shell.PlanChartOnForProbe) seenChart = true;
-                if (actions.Contains("journal:achievements") && shell.JournalAchievementsShownForProbe) seenJournal = true;
-                if (actions.Contains("dictionary:new") && shell.TutorialOpenWindowsForProbe >= 1) seenEntryDialog = true;
-                if (actions.Contains("dictionary:unknown") && shell.TutorialOpenWindowsForProbe >= 1) seenUnknownDialog = true;
-                if (actions.Contains("plan:entry") && shell.TutorialOpenWindowsForProbe >= 1) seenBrick = true;
-                if (shell.TutorialWindowForProbe == null) { faults++; break; }
-            }
-            Check(seenEntryDialog, "jalon : « Nouvelle entrée » ouverte sans bloquer, inerte");
-            Check(seenUnknownDialog, "jalon : « Mots inconnus » ouverte sans bloquer, inerte");
-            Check(seenBrick, "jalon : la fiche d'une brique existante du plan, ouverte sans bloquer, inerte");
-            Check(shell.TutorialOpenWindowsForProbe == 0, "au dernier pas, les fenêtres ouvertes par le tuto sont refermées (" + shell.TutorialOpenWindowsForProbe + ")");
-            Check(window.NextLabelForProbe.StartsWith("Terminer") && shell.TutorialIndexForProbe == total - 1, "le parcours entier par Suivant mène au « Terminer (↵) » (" + shell.TutorialIndexForProbe + "/" + (total - 1) + ")");
-            var endCapture = Environment.GetEnvironmentVariable("MARABOOK_TUTORIAL_END_CAPTURE"); // la fenêtre du tuto à l'avant-dernière étape (les blocs de raccourcis)
-            if (!string.IsNullOrEmpty(endCapture))
-            {
-                window.ClickPreviousForProbe();
-                await Settle();
-                window.CaptureForProbe(endCapture);
-                window.ClickNextForProbe();
-                await Settle();
-            }
-            Check(seenRibbon, "jalon : l'onglet Prépresse du ruban, mis en valeur");
-            Check(seenSheetWiki, "jalon : le mode wiki de la fiche");
-            Check(seenTemplates, "jalon : l'éditeur de modèles ouvert sur Champs");
-            Check(seenChart, "jalon : le graphique d'intensité du plan");
-            Check(seenJournal, "jalon : les succès du journal");
-            Check(AppSettings.Achievements.Count == achievementsBefore, "aucun succès débloqué pendant le tutoriel (" + AppSettings.Achievements.Count + ")");
-            window.ClickNextForProbe(); // Terminer
-            await Settle();
-            Check(!shell.TutorialActive && shell.TutorialWindowForProbe == null && !veil.IsVisible, "Terminer : le tuto se range, le voile se lève");
-            Check(shell.WelcomeShownForProbe, "…l'accueil revient");
-            Check(AppSettings.Achievements.ContainsKey(Achievements.Tutorial), "…et « Tour du proprio » est débloqué");
-            Check(!shell.TemplatesOpenForProbe, "l'éditeur de modèles ouvert par le tuto est refermé");
-            shell.CloseWelcomeForProbe();
-            await Settle();
-            // Fermer sans terminer : pas de succès de plus.
+            Console.WriteLine("— L'aide : tutoriel général, F1, Centre d'aide (21/12)");
+            Check(MainWindow.TutorialAsset("Tutoriel.md") != null && MainWindow.TutorialAsset("Aide.md") != null && MainWindow.TutorialAsset("FAQ.md") != null, "les trois fichiers de l'aide sont embarqués");
+            var book = MainWindow.HelpBookNow();
+            var profileBefore = AppSettings.Profile;
             AppSettings.Achievements.Remove(Achievements.Tutorial);
-            Check(shell.StartTutorial(), "le tuto se relance");
+            var achievementsBefore = AppSettings.Achievements.Count;
+
+            // — Le tutoriel général : le choix du niveau d'abord.
+            Check(shell.StartTutorial() && shell.HelpWindowForProbe != null, "« Tutoriel général » ouvre une fenêtre d'aide (plus de projet d'exemple)");
             await Settle();
-            shell.TutorialWindowForProbe.ClickCloseForProbe();
+            var window = shell.HelpWindowForProbe;
+            Check(window.AskingForProbe && window.LevelTilesForProbe == 3, "elle demande d'abord le niveau : trois tuiles, sans « Moi-même » (" + window.LevelTilesForProbe + ")");
+            Shot(window, "aide-choix-du-niveau");
+            window.ChooseLevelForProbe(1);
             await Settle();
-            Check(!shell.TutorialActive && shell.WelcomeShownForProbe && !AppSettings.Achievements.ContainsKey(Achievements.Tutorial), "Fermer : fin du tuto, accueil, sans le succès");
-            shell.CloseWelcomeForProbe();
+            var writer = book.Tutorial(1);
+            Check(!window.AskingForProbe && window.StepCountForProbe == writer.Count && writer.Count < book.Tutorial(3).Count, "niveau Écrivain : " + window.StepCountForProbe + " étapes, moins que le Cinglé (" + book.Tutorial(3).Count + ")");
+            Check(window.StepTitleForProbe == "Bienvenue dans Marabook" && !window.PreviousEnabledForProbe, "première étape : « Bienvenue dans Marabook », Précédent grisé");
+            Check(window.PictureShownForProbe, "…avec son image");
+            window.NextForProbe();
+            await Settle();
+            Check(window.BackdropForProbe && ModalChrome.Applies(window), "la fenêtre d'où elle vient est voilée et floutée tant que l'aide est ouverte");
+            Check(window.StepTitleForProbe == "Comment ça fonctionne" && window.FrameCountForProbe >= 2, "deuxième étape : « Comment ça fonctionne », en animation (" + window.FrameCountForProbe + " vues)");
+            Shot(window, "aide-tutoriel-etape");
+            window.PreviousForProbe();
+            await Settle();
+            Check(window.IndexForProbe == 0, "Précédent revient à la première étape");
+            var withoutPicture = 0;
+            for (var i = 0; i < writer.Count - 1; i++)
+            {
+                window.NextForProbe();
+                await Settle();
+                if (writer[window.IndexForProbe].Images.Count > 0 && !window.PictureShownForProbe) withoutPicture++;
+            }
+            Check(withoutPicture == 0, "chaque étape illustrée montre son image (" + withoutPicture + " sans)");
+            Check(window.IndexForProbe == writer.Count - 1 && (window.NextLabelForProbe ?? "").StartsWith("Terminer"), "le parcours mène à la dernière étape, « Terminer »");
+            Check(writer[writer.Count - 1].Items.Count >= 9, "…qui liste les raccourcis (" + writer[writer.Count - 1].Items.Count + ")");
+            Shot(window, "aide-tutoriel-raccourcis");
+            Check(AppSettings.Achievements.Count == achievementsBefore, "aucun succès débloqué en route");
+            window.NextForProbe(); // Terminer
+            await Settle();
+            Check(shell.HelpWindowForProbe == null && (shell.Content as Visual).Effect == null, "Terminer : la fenêtre se ferme, le flou se lève");
+            Check(AppSettings.Achievements.ContainsKey(Achievements.Tutorial), "…et « Tour du proprio » est débloqué");
+            // Fermer sans terminer : pas de succès.
+            AppSettings.Achievements.Remove(Achievements.Tutorial);
+            shell.StartTutorial();
+            await Settle();
+            shell.HelpWindowForProbe.ChooseLevelForProbe(3);
+            await Settle();
+            Check(shell.HelpWindowForProbe.StepCountForProbe == book.Tutorial(3).Count, "niveau Cinglé : " + shell.HelpWindowForProbe.StepCountForProbe + " étapes");
+            shell.HelpWindowForProbe.Close();
+            await Settle();
+            Check(shell.HelpWindowForProbe == null && !AppSettings.Achievements.ContainsKey(Achievements.Tutorial), "Fermer avant la fin : pas de succès");
+
+            // — F1 : l'aide de la page où l'on se trouve.
+            BinderItem text = null, sheet = null;
+            foreach (var item in shell.Project.AllItems())
+            {
+                if (item.RootCategory() == null || item.RootCategory().CategoryKey == Project.KeyTrash) continue;
+                if (text == null && item.Kind == ItemKind.Text && item.RootCategory().CategoryKey == Project.KeyWritings) text = item;
+                if (sheet == null && item.Kind == ItemKind.Sheet) sheet = item;
+            }
+            if (text != null)
+            {
+                shell.Binder.SelectItem(text.Id, true);
+                await Settle();
+                Check(shell.HelpPage() == "editeur", "un écrit ouvert : la page « editeur » (" + shell.HelpPage() + ")");
+                shell.OpenPageHelp();
+                await Settle();
+                var help = shell.HelpWindowForProbe;
+                Check(help != null && help.HeadingForProbe == book.ForPage("editeur").Title && !help.AskingForProbe, "F1 y ouvre « " + book.ForPage("editeur").Title + " », sans demander de niveau");
+                if (help != null) Shot(help, "aide-f1-editeur");
+                shell.OpenPageHelp();
+                await Settle();
+                Check(shell.HelpWindowForProbe == null, "F1 de nouveau la referme");
+            }
+            if (sheet != null)
+            {
+                shell.Binder.SelectItem(sheet.Id, true);
+                await Settle();
+                Check(shell.HelpPage() == "fiche", "une fiche ouverte : la page « fiche » (" + shell.HelpPage() + ")");
+            }
+            shell.ShowAtelier();
+            await Settle();
+            Check(shell.HelpPage() == "atelier", "l'Atelier : la page « atelier »");
+            shell.Binder.SelectItem(shell.Project.Category(Project.KeyWritings).Id, true);
+            await Settle();
+            Check(shell.HelpPage() == "ecrits", "le tableau des écrits : la page « ecrits » (" + shell.HelpPage() + ")");
+            Check(AppSettings.Gesture("help") == "F1", "le raccourci d'origine de l'aide est F1 (" + AppSettings.Gesture("help") + ")");
+
+            // — Le Centre d'aide : une page de la section Outils.
+            shell.ShowHelpCenter();
+            await Settle();
+            var center = shell.HelpCenterForProbe;
+            Check(center != null && center.IsVisible && shell.HelpPage() == "centre-aide", "le Centre d'aide s'ouvre depuis la Pile, section Outils");
+            Check(center.TileCountForProbe == book.TopicsFor(3).Count && center.TileCountForProbe >= 15, "sans profil, toutes les aides : " + center.TileCountForProbe + " tuiles");
+            var questions = 0;
+            foreach (var section in book.Faq) questions += section.Steps.Count;
+            Check(center.QuestionCountForProbe == questions && questions >= 12, "la FAQ : " + center.QuestionCountForProbe + " questions");
+            Shot(center, "aide-centre");
+            AppSettings.Profile = Profiles.Publisher;
+            center.Load(book);
+            Check(center.TileCountForProbe == book.TopicsFor(2).Count && center.TileCountForProbe < book.TopicsFor(3).Count, "niveau Éditeur : " + center.TileCountForProbe + " tuiles seulement");
+            center.EverythingForProbe(true);
+            Check(center.TileCountForProbe == book.TopicsFor(3).Count, "« Montrer les aides de tous les niveaux » les rend toutes");
+            center.EverythingForProbe(false);
+            AppSettings.Profile = profileBefore;
+            center.Load(book);
+            center.SearchForProbe("parallélisme");
+            Check(center.TileCountForProbe >= 1 && center.TileCountForProbe < book.TopicsFor(3).Count, "la recherche « parallélisme » ne garde que ce qui en parle (" + center.TileCountForProbe + ")");
+            center.SearchForProbe("xyzzy introuvable");
+            Check(center.TileCountForProbe == 0 && center.QuestionCountForProbe == 0 && center.EmptyShownForProbe, "une recherche sans résultat le dit");
+            center.SearchForProbe("");
+            center.OpenTopicForProbe("frises");
+            await Settle();
+            Check(shell.HelpWindowForProbe != null && shell.HelpWindowForProbe.HeadingForProbe == "Les frises" && shell.HelpWindowForProbe.StepCountForProbe == book.Topic("frises").Steps.Count,
+                "une tuile ouvre sa fenêtre d'aide, toutes étapes comprises");
+            if (shell.HelpWindowForProbe != null) { Shot(shell.HelpWindowForProbe, "aide-frises"); shell.HelpWindowForProbe.Close(); }
+            await Settle();
+
+            // — Un .gif posé à la main se lit vue par vue.
+            var gif = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-aide.gif");
+            try
+            {
+                System.IO.File.WriteAllBytes(gif, Convert.FromBase64String("R0lGODlhBAAEAPEAAAAAAP8AAAD/AAAA/yH/C05FVFNDQVBFMi4wAwEAAAAh+QQEMgAAACwAAAAABAAEAAACCkyYMGHChAkTJgUAIfkEBB4AAAAsAAAAAAQABAAAAgqUKFGiRIkSJUoFADs="));
+                using (var media = HelpMedia.Load(new[] { gif }))
+                    Check(media != null && media.Frames.Count == 2 && media.Durations[0] == 500 && media.Durations[1] == 300, "un .gif de deux vues : " + (media == null ? "illisible" : media.Frames.Count + " vues, " + media.Durations[0] + " puis " + media.Durations[1] + " ms"));
+            }
+            finally { try { System.IO.File.Delete(gif); } catch (Exception) { } }
+            shell.Binder.SelectItem(shell.Project.Category(Project.KeyWritings).Id, true);
             await Settle();
         }
 

@@ -557,6 +557,10 @@ namespace Marabook.App
             // --- Aide ---
             var help = new MenuItem { Header = "Aid_e" };
             _updatesMenu = Entry(null, "Vérifier les mises à jour…", CheckUpdates); // porte un ● quand une mise à jour est prête (01/10)
+            help.Items.Add(Entry("help", "Aide de cette page", OpenPageHelp, delegate { return _project != null; })); // F1 (21/12, Rémi)
+            help.Items.Add(Entry(null, "Centre d'aide", ShowHelpCenter, delegate { return _project != null; }));
+            help.Items.Add(Entry(null, "Tutoriel général…", delegate { StartTutorial(); }));
+            help.Items.Add(new Separator());
             help.Items.Add(_updatesMenu);
             help.Items.Add(Entry(null, "Nouveautés…", ShowCurrentNotes)); // les patch notes de la version installée (07/10)
             help.Items.Add(Entry(null, "Rapports de plantage…", ShowCrashReports));
@@ -1139,6 +1143,7 @@ namespace Marabook.App
             center.Children.Add(BuildGraphView()); // le graphe relationnel (1.1.0)
             center.Children.Add(BuildAtelierView()); // l'Atelier, section Outils (2.0.0, 21/11)
             center.Children.Add(BuildReviewsView()); // les Relectures, section Outils (2.0.0, 02/12)
+            center.Children.Add(BuildHelpView()); // le Centre d'aide, section Outils (2.0.0, 21/12)
 
             // Le Journal perso : sa vue n'est plus dans la grille du centre (25/11) — la fenêtre du
             // journal (JournalDialog) l'héberge le temps qu'elle est ouverte.
@@ -2191,6 +2196,8 @@ namespace Marabook.App
             zoomPanel.Children.Add(_zoomLabel);
             DockPanel.SetDock(zoomPanel, Dock.Right);
             dock.Children.Add(zoomPanel);
+            _statusDock = dock;
+            AttachTimelineZoom();
 
             // L'objectif de session (à droite, avant le zoom) — le chemin du
             // fichier n'est plus affiché (07/10, demande de Rémi).
@@ -2334,6 +2341,24 @@ namespace Marabook.App
 
         /// <summary>Le curseur de zoom suit la vue : visible pour les pages et les
         /// cartes mentales, bornes et valeur de la vue montrée.</summary>
+        private DockPanel _statusDock;
+
+        /// <summary>Le zoom de la frise (− + « Tout voir ») prend, dans la barre d'état, la place
+        /// du zoom des pages (2.0.0, Rémi : le zoom est toujours en bas à droite). Appelé quand la
+        /// barre d'état puis la vue des frises existent — dans un ordre ou dans l'autre.</summary>
+        private void AttachTimelineZoom()
+        {
+            if (_statusDock == null || _timelineView == null) return;
+            var zoom = _timelineView.ZoomControls;
+            if (zoom.Parent != null) return;
+            // Un hôte : la visibilité de la vue commande la sienne, sans toucher à celle que la vue règle elle-même (calendrier, liste).
+            var host = new Border { Child = zoom };
+            host.IsVisible = _timelineView.IsVisible;
+            DockPanel.SetDock(host, Dock.Right);
+            _statusDock.Children.Insert(0, host);
+            Ui.OnVisibilityChanged(_timelineView, delegate { host.IsVisible = _timelineView.IsVisible; });
+        }
+
         private void SyncZoomForView()
         {
             if (_zoomPanel == null || _zoomSlider == null) return;
@@ -3668,6 +3693,8 @@ namespace Marabook.App
                 return _atelierView != null && _atelierView.IsVisible;
             if (IsReviewsItem(item))
                 return _reviewsView != null && _reviewsView.IsVisible;
+            if (IsHelpItem(item))
+                return _helpView != null && _helpView.IsVisible;
             if (item.Kind == ItemKind.Text)
                 return _editor.IsVisible && _editor.ShowsItem(item);
             if (item.Kind == ItemKind.Sheet)
@@ -3754,6 +3781,11 @@ namespace Marabook.App
             if (IsGraphItem(item)) // le graphe relationnel, une page comme une autre (28/10)
             {
                 ShowGraphCore();
+                return;
+            }
+            if (IsHelpItem(item)) // le Centre d'aide (21/12)
+            {
+                ShowHelpCore();
                 return;
             }
             if (IsAtelierItem(item)) // l'Atelier, la première page de la section Outils (21/11)
@@ -3957,6 +3989,7 @@ namespace Marabook.App
             _mediaView.IsVisible = false;
             if (_graphView != null) _graphView.IsVisible = false; // le graphe relationnel (1.1.0)
             if (_reviewsView != null) _reviewsView.IsVisible = false; // les Relectures (02/12)
+            if (_helpView != null) _helpView.IsVisible = false; // le Centre d'aide (21/12)
             if (_atelierView != null && _atelierView.IsVisible) { _atelierView.IsVisible = false; AtelierHidden(); } // l'Atelier (2.0.0) ; quitté, son outil rend son PDF (22/11)
             _placeholder.IsVisible = false;
         }
@@ -6736,7 +6769,40 @@ namespace Marabook.App
                 composed.RedrawPages();
                 composed.RefreshCaretNow();
             }
+            ScheduleAppearanceReload();
         }
+
+        private Avalonia.Threading.DispatcherTimer _appearanceReload;
+
+        /// <summary>Un skin ou un mode changé (2.0.0, 21/12, Rémi) : la page ouverte se RECHARGE, pour que
+        /// tout ce qui fige ses teintes à la fabrication (tuiles, cartes, tableaux) prenne aussitôt le
+        /// nouvel habit. Une seule fois par rafale : un curseur des Préférences prévient à chaque cran,
+        /// le rechargement attend un quart de seconde de calme. L'écrit ouvert — au centre comme dans le
+        /// volet scindé — vient d'être redessiné sur place : son curseur, sa note ouverte et son image
+        /// choisie ne bougent pas.</summary>
+        private void ScheduleAppearanceReload()
+        {
+            if (_appearanceReload == null)
+            {
+                // En sonde, sans attendre : un rechargement différé tomberait au milieu du contrôle suivant.
+                _appearanceReload = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(_launch != null && _launch.Probe ? 1 : 250) };
+                _appearanceReload.Tick += delegate { _appearanceReload.Stop(); ReloadForAppearance(); };
+            }
+            _appearanceReload.Stop();
+            _appearanceReload.Start();
+        }
+
+        private void ReloadForAppearance()
+        {
+            if (_project == null || _current == null || _staging) return;
+            if (SplitOpen) _split.OnThemeChanged(); // une fiche dans le volet : son arbre fige ses teintes au dessin
+            if (_current.Kind == ItemKind.Text && _editor.IsVisible) return;
+            if (!IsItemViewVisible(_current)) return; // un écran basculé (Tableau, Accueil…) : il se relit à son retour
+            CommitActive();
+            ReloadCurrentView();
+        }
+
+        internal void ReloadForAppearanceForProbe() { if (_appearanceReload != null) _appearanceReload.Stop(); ReloadForAppearance(); }
 
         private string _preferencesTab; // l'onglet à montrer d'abord (Aide › Catalogue de DLC…, 1/11)
 
@@ -6924,6 +6990,7 @@ namespace Marabook.App
                                : IsGraphItem(item) ? "Graphe relationnel"
                                : IsAtelierItem(item) ? "Outils"
                                : IsReviewsItem(item) ? "Bêta-lectures et comités de lecture"
+                               : IsHelpItem(item) ? "Aides, tutoriel et FAQ"
                                : item.IsCategory ? "Catégorie"
                                : item.Kind == ItemKind.Folder ? "Dossier"
                                : item.Kind == ItemKind.Sheet

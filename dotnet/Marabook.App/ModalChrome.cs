@@ -58,7 +58,7 @@ namespace Marabook.App
         /// <summary>Vrai pour une fenêtre qui prend l'habit (toutes, sauf la principale, l'accueil et le tutoriel).</summary>
         public static bool Applies(Window window)
         {
-            return window != null && !(window is MainWindow) && !(window is WelcomeWindow) && !(window is TutorialWindow) && !(window is OfferedWorldDialog) && !(window is ReviewWindow) && !(window is LaunchSplash); // « Vous avez réussi » a sa propre silhouette
+            return window != null && !(window is MainWindow) && !(window is WelcomeWindow) && !(window is OfferedWorldDialog) && !(window is ReviewWindow) && !(window is LaunchSplash); // « Vous avez réussi » a sa propre silhouette
         }
 
         /// <summary>Au démarrage : toute fenêtre qui naît est habillée — dès qu'elle reçoit son
@@ -158,6 +158,7 @@ namespace Marabook.App
             // Le voile de la fenêtre parente : posé à l'ouverture, levé à la fermeture.
             window.Opened += delegate
             {
+                StripSystemEdge(window);
                 if (!Open.Contains(window)) Open.Add(window);
                 var owner = window.Owner as Window;
                 if (owner == null) return;
@@ -171,6 +172,29 @@ namespace Marabook.App
                 Window owner;
                 if (Owners.TryGetValue(window, out owner)) { Owners.Remove(window); Refresh(owner, window, null); }
             };
+        }
+
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        /// <summary>LE LISERÉ NOIR (21/12, Rémi) : Windows 11 trace un filet sombre autour de toute fenêtre, même
+        /// sans cadre — il dessinait un rectangle autour de nos panneaux arrondis. On le lui retire (couleur
+        /// « aucune »), on lui demande de ne pas arrondir ni ombrer : le cadre, c'est le nôtre.</summary>
+        internal static void StripSystemEdge(Window window)
+        {
+            if (window == null || !OperatingSystem.IsWindows()) return;
+            try
+            {
+                var handle = window.TryGetPlatformHandle();
+                if (handle == null || handle.Handle == IntPtr.Zero) return;
+                var none = unchecked((int)0xFFFFFFFE);   // DWMWA_COLOR_NONE
+                DwmSetWindowAttribute(handle.Handle, 34, ref none, sizeof(int));   // DWMWA_BORDER_COLOR
+                var square = 1;                          // DWMWCP_DONOTROUND
+                DwmSetWindowAttribute(handle.Handle, 33, ref square, sizeof(int)); // DWMWA_WINDOW_CORNER_PREFERENCE
+                var off = 1;                             // DWMNCRP_DISABLED
+                DwmSetWindowAttribute(handle.Handle, 2, ref off, sizeof(int));     // DWMWA_NCRENDERING_POLICY
+            }
+            catch { } // un Windows plus ancien ignore ces attributs
         }
 
         /// <summary>La barre de titre vivait hors de la fenêtre : une fenêtre de taille FIXE grandit

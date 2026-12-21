@@ -26,10 +26,9 @@ namespace Marabook.App
     /// ne se retire que lorsque plus rien n'en dépend.</summary>
     public class TimelineHubView : DockPanel
     {
-        private readonly StackPanel _timelines, _systems, _worlds, _chain;
+        private readonly StackPanel _timelines, _systems, _worlds;
         private readonly Button _newTimeline, _newWorld, _newSystem, _ourSystem;
         private readonly Control _timelinesLock, _worldsLock;
-        private readonly Border _stepSystems, _stepTimelines, _stepWorlds;
         private Project _project;
         // 16/11 (Rémi : « les frises SORTENT de l'astrolabe ») : la même page sert deux racines —
         // l'ASTROLABE (systèmes temporels et mondes) et la CHRONOLOGIE (les frises, rien qu'elles).
@@ -60,47 +59,43 @@ namespace Marabook.App
             SetDock(head, Dock.Top);
             Children.Add(head);
 
-            // LA CHAÎNE : les trois étapes, dans l'ordre, et qui dépend de qui.
-            _chain = new StackPanel { Orientation = Orientation.Horizontal, Tag = "hub-chain" };
-            var chainBox = new Border
-            {
-                Child = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _chain },
-                Background = Chrome.CardBg, BorderBrush = Chrome.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(14, 10, 14, 10), Margin = new Thickness(0, 0, 0, 18)
-            };
-
             _systems = new StackPanel { Spacing = 8 };
             _timelines = new StackPanel { Spacing = 8 };
             _worlds = new StackPanel { Spacing = 8 };
 
             // 1 — Les systèmes temporels.
-            _newSystem = Buttons.IconText("plus-bold", "Nouveau système", "Un calendrier, ses segments (ères) et sa notation", Buttons.Compact, Buttons.Look.Outline);
+            // 2.0.0 (21/12, Rémi) : plus de chaîne numérotée ni de pastilles « 1 », « 2 » — elles encombraient ;
+            // « Nouveau système » et « Nouveau monde » sont des boutons principaux, en haut, sous leur titre ;
+            // le calendrier de notre monde, une action secondaire, plus petite.
+            _newSystem = Buttons.IconText("plus-bold", "Nouveau système", "Un calendrier, ses segments (ères) et sa notation", Buttons.Compact, Buttons.Look.Primary);
             _newSystem.Tag = "hub-new-system";
             _newSystem.Click += delegate { var h = NewSystemRequested; if (h != null) h(); };
-            _ourSystem = Buttons.Text("Calendrier de notre monde", "Ajouter tel quel le calendrier grégorien : douze mois, années bissextiles, semaine de sept jours", Buttons.Compact, Buttons.Look.Outline);
+            _ourSystem = Buttons.Text("Insérer le calendrier de notre monde", "Ajouter tel quel le calendrier grégorien : douze mois, années bissextiles, semaine de sept jours", 22, Buttons.Look.Calm);
+            _ourSystem.FontSize = 11.5;
+            _ourSystem.VerticalAlignment = VerticalAlignment.Center;
             _ourSystem.Tag = "hub-our-system";
             _ourSystem.Click += delegate { var h = OurSystemRequested; if (h != null) h(); };
-            var systemButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
+            var systemButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 12) };
             systemButtons.Children.Add(_newSystem);
             systemButtons.Children.Add(_ourSystem);
             var systemsColumn = new StackPanel();
-            systemsColumn.Children.Add(Heading("1", "Systèmes temporels", "La fondation : comment le temps se compte. Frises et mondes s'y appuient.", out _stepSystems));
-            systemsColumn.Children.Add(_systems);
+            systemsColumn.Children.Add(Heading("Systèmes temporels", "La fondation : comment le temps se compte. Frises et mondes s'y appuient."));
             systemsColumn.Children.Add(systemButtons);
+            systemsColumn.Children.Add(_systems);
 
             // 3 — Les mondes (sous les systèmes : ils leur donnent un ciel).
-            _newWorld = Buttons.IconText("plus-bold", "Nouveau monde", "Un monde : sa taille, ses saisons, ses soleils, ses lunes", Buttons.Compact, Buttons.Look.Outline);
+            _newWorld = Buttons.IconText("plus-bold", "Nouveau monde", "Un monde : sa taille, ses saisons, ses soleils, ses lunes", Buttons.Compact, Buttons.Look.Primary);
             _newWorld.HorizontalAlignment = HorizontalAlignment.Left;
-            _newWorld.Margin = new Thickness(0, 8, 0, 0);
+            _newWorld.Margin = new Thickness(0, 0, 0, 12);
             _newWorld.Tag = "hub-new-world";
             _newWorld.Click += delegate { var h = EditWorldRequested; if (h != null) h(null); };
-            _worldsLock = LockLine("Créez d'abord un système temporel (étape 1) : les saisons et les lunes d'un monde se comptent dans un calendrier.");
-            var worldsHeading = Heading("2", "Mondes", "Facultatif : le ciel que voient les calendriers — saisons, soleils, lunes, éclipses. Une carte peut s'y lier.", out _stepWorlds);
+            _worldsLock = LockLine("Créez d'abord un système temporel : les saisons et les lunes d'un monde se comptent dans un calendrier.");
+            var worldsHeading = Heading("Mondes", "Facultatif : le ciel que voient les calendriers — saisons, soleils, lunes, éclipses. Une carte peut s'y lier.");
             var worldsColumn = new StackPanel();
             worldsColumn.Children.Add(worldsHeading);
-            worldsColumn.Children.Add(_worlds);
-            worldsColumn.Children.Add(_worldsLock);
             worldsColumn.Children.Add(_newWorld);
+            worldsColumn.Children.Add(_worldsLock);
+            worldsColumn.Children.Add(_worlds);
 
             // 2 — Les frises.
             _newTimeline = Buttons.IconText("plus-bold", "Nouvelle frise", "Une frise chronologique posée sur un système temporel", Buttons.Compact, Buttons.Look.Primary);
@@ -127,7 +122,6 @@ namespace Marabook.App
             timelineButtons.Children.Add(_newTimeline);
             timelineButtons.Children.Add(_parallel);
             var timelinesColumn = new StackPanel();
-            _stepTimelines = AstrolabeUi.Step("", false);
             timelinesColumn.Children.Add(_timelines);
             timelinesColumn.Children.Add(_timelinesLock);
             timelinesColumn.Children.Add(timelineButtons);
@@ -149,26 +143,18 @@ namespace Marabook.App
                 Grid.SetColumn(worldsColumn, 2);
                 grid.Children.Add(systemsColumn);
                 grid.Children.Add(worldsColumn);
-                page.Children.Add(chainBox);
                 page.Children.Add(grid);
             }
             Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = page });
         }
 
-        /// <summary>L'en-tête d'une étape : sa pastille numérotée, son nom, ce qu'elle est en une ligne.</summary>
-        private static Control Heading(string number, string title, string subtitle, out Border step)
+        /// <summary>L'en-tête d'une colonne : son nom, ce qu'elle est en une ligne.</summary>
+        private static Control Heading(string title, string subtitle)
         {
-            step = AstrolabeUi.Step(number, false);
-            var text = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
+            var text = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             text.Children.Add(new TextBlock { Text = title, Foreground = Chrome.Ink, FontSize = 15, FontWeight = FontWeight.SemiBold });
             text.Children.Add(new TextBlock { Text = subtitle, Foreground = Chrome.SoftText, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) });
-            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-            step.VerticalAlignment = VerticalAlignment.Top;
-            step.Margin = new Thickness(0, 1, 0, 0);
-            DockPanel.SetDock(step, Dock.Left);
-            row.Children.Add(step);
-            row.Children.Add(text);
-            return row;
+            return text;
         }
 
         /// <summary>La ligne qui dit pourquoi une étape est bloquée (un cadenas, la raison).</summary>
@@ -185,13 +171,6 @@ namespace Marabook.App
             return row;
         }
 
-        private static void SetStep(Border step, bool done)
-        {
-            step.Background = done ? Chrome.Accent : Brushes.Transparent;
-            step.BorderBrush = done ? Chrome.Accent : Chrome.BorderStrong;
-            ((TextBlock)step.Child).Foreground = done ? Brushes.White : Chrome.SoftText;
-        }
-
         public void Load(Project project)
         {
             _project = project;
@@ -203,23 +182,9 @@ namespace Marabook.App
             _timelines.Children.Clear();
             _systems.Children.Clear();
             _worlds.Children.Clear();
-            _chain.Children.Clear();
             if (_project == null) return;
             var all = Timelines.All(_project);
             var hasSystem = _project.TimeSystems.Count > 0;
-
-            // La chaîne et les étapes : ce qui est fait, ce qui attend.
-            SetStep(_stepSystems, hasSystem);
-            SetStep(_stepTimelines, all.Count > 0);
-            SetStep(_stepWorlds, _project.Worlds.Count > 0);
-            ChainNode("1", "Système temporel", hasSystem ? TimeSystem.Count(_project.TimeSystems.Count, "système", "systèmes") : "à créer en premier", hasSystem, true);
-            ChainArrow("et, au choix");
-            ChainNode("2", "Monde",_project.Worlds.Count > 0 ? TimeSystem.Count(_project.Worlds.Count, "monde", "mondes") : hasSystem ? "facultatif" : "bloqué sans système", _project.Worlds.Count > 0, hasSystem);
-            _chain.Children.Add(new TextBlock
-            {
-                Text = "Le système temporel est le point de référence : le modifier relit toutes les dates qui s'y appuient.",
-                Foreground = Chrome.SoftText, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 0, 0)
-            });
 
             // Les actions bloquées tant que la fondation manque.
             _newTimeline.IsEnabled = hasSystem;
@@ -249,25 +214,6 @@ namespace Marabook.App
                 Padding = new Thickness(14, 11, 14, 12), CornerRadius = new CornerRadius(10), BorderBrush = Chrome.Border, BorderThickness = new Thickness(1), Tag = "hub-empty",
                 Child = new TextBlock { Text = text, Foreground = Chrome.SoftText, TextWrapping = TextWrapping.Wrap, FontSize = 12.5 }
             };
-        }
-
-        private void ChainNode(string number, string title, string state, bool done, bool open)
-        {
-            var text = new StackPanel { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            text.Children.Add(new TextBlock { Text = title, Foreground = open ? Chrome.Ink : Chrome.FaintText, FontSize = 12.5, FontWeight = FontWeight.SemiBold });
-            text.Children.Add(new TextBlock { Text = state, Foreground = open ? Chrome.SoftText : Chrome.FaintText, FontSize = 11 });
-            var node = new StackPanel { Orientation = Orientation.Horizontal, Tag = "hub-chain-node" };
-            node.Children.Add(AstrolabeUi.Step(number, done));
-            node.Children.Add(text);
-            _chain.Children.Add(node);
-        }
-
-        private void ChainArrow(string verb)
-        {
-            var arrow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 16, 0) };
-            arrow.Children.Add(new TextBlock { Text = verb, Foreground = Chrome.FaintText, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-            arrow.Children.Add(Icons.Make("arrow-right-bold", 12, Chrome.FaintText));
-            _chain.Children.Add(arrow);
         }
 
         private Control TimelineRow(BinderItem timeline)
@@ -412,7 +358,6 @@ namespace Marabook.App
         internal bool NewTimelineEnabledForProbe { get { return _newTimeline.IsEnabled; } }
         internal bool NewWorldEnabledForProbe { get { return _newWorld.IsEnabled; } }
         internal bool LocksShownForProbe { get { return _chronology ? _timelinesLock.IsVisible : _worldsLock.IsVisible; } }
-        internal int ChainNodesForProbe { get { var n = 0; foreach (var child in _chain.Children) if (Equals((child as Control).Tag, "hub-chain-node")) n++; return n; } }
         internal bool OurSystemOfferedForProbe { get { return _ourSystem.IsVisible; } }
         internal void AddOurSystemForProbe() { var h = OurSystemRequested; if (h != null) h(); }
 

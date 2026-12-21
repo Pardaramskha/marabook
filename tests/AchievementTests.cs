@@ -68,6 +68,43 @@ namespace Marabook.Tests
             frieze.Timeline.To = new TimePoint(10001);
             t.Check(Achievements.Gather(project, null, null, null, DateTime.Now).LongOriginalTimeline, "…un fragment de 10 001 ans, si");
 
+            // Les cinq succès des frises (2.0.0, 21/12).
+            {
+                var p2 = Project.CreateNew();
+                var lane = p2.Category(Project.KeyTimelines);
+                Func<AchievementFacts> facts = delegate { return Achievements.Gather(p2, null, null, null, DateTime.Now); };
+                t.Check(!Achievements.Holds("reste-bien-propre", facts()), "ni temporalité ni frise : pas de « Reste bien propre »");
+                var calendar = TimeSystem.Gregorian();
+                p2.TimeSystems.Add(calendar);
+                t.Check(!Achievements.Holds("reste-bien-propre", facts()), "…une temporalité seule ne suffit pas");
+                var line = new BinderItem { Kind = ItemKind.Timeline, Title = "Frise", Timeline = new TimelineInfo { SystemId = calendar.Id } };
+                lane.Children.Add(line);
+                p2.RelinkParents();
+                t.Check(Achievements.Holds("reste-bien-propre", facts()), "…une temporalité et une frise : « Reste bien propre »");
+                for (var e = 0; e < 20; e++) line.Timeline.Events.Add(new TimelineEvent { Title = "E" + e, Start = new TimePoint(e) });
+                line.Timeline.Events.Add(new TimelineEvent { Title = "Naissance", TypeId = TimelineInfo.BirthTypeId, Start = new TimePoint(30) });
+                line.Timeline.Events.Add(new TimelineEvent { Title = "Décès", TypeId = TimelineInfo.DeathTypeId, Start = new TimePoint(31) });
+                t.Check(facts().OwnEvents == 20 && !Achievements.Holds("archeos", facts()), "vingt événements, plus une naissance et un décès : pas encore « Les archéo »");
+                line.Timeline.Events.Add(new TimelineEvent { Title = "E21", Start = new TimePoint(40) });
+                t.Check(Achievements.Holds("archeos", facts()), "…le vingt et unième le donne");
+                t.Check(!Achievements.Holds("weekend-man", facts()) && !Achievements.HasCustomWeekDays(calendar), "la semaine de notre monde : pas de « Weekend-man »");
+                calendar.WeekDays[6] = "repos";
+                t.Check(Achievements.Holds("weekend-man", facts()), "…un jour renommé : « Weekend-man »");
+                calendar.WeekDays.Clear();
+                t.Check(!Achievements.Holds("weekend-man", facts()), "…une semaine vidée ne compte pas");
+                for (var n = 0; n < 3; n++)
+                {
+                    p2.TimeSystems.Add(TimeSystem.Gregorian());
+                    lane.Children.Add(new BinderItem { Kind = ItemKind.Timeline, Title = "Frise " + n, Timeline = new TimelineInfo() });
+                }
+                p2.RelinkParents();
+                t.Check(!Achievements.Holds("multiverse-of-madness", facts()) && !Achievements.Holds("mister-frises", facts()), "quatre temporalités, quatre frises : ni « Multiverse of madness » ni « Mister frises »");
+                p2.TimeSystems.Add(TimeSystem.Gregorian());
+                lane.Children.Add(new BinderItem { Kind = ItemKind.Timeline, Title = "Cinquième", Timeline = new TimelineInfo() });
+                p2.RelinkParents();
+                t.Check(Achievements.Holds("multiverse-of-madness", facts()) && Achievements.Holds("mister-frises", facts()), "…la cinquième de chaque les donne");
+            }
+
             // Faiseur de Bois Blanc : un plan relié à un livre, autant de colonnes que de chapitres prévus.
             var book = new BinderItem { Kind = ItemKind.Book, Title = "Le livre", Book = new BookInfo { ChapterGoal = 3 } };
             project.Category(Project.KeyWritings).Children.Add(book);
@@ -169,7 +206,7 @@ namespace Marabook.Tests
                 if (!ids.Add(achievement.Id)) duplicates++;
                 if (string.IsNullOrEmpty(achievement.Name) || string.IsNullOrEmpty(achievement.Description)) duplicates++;
             }
-            t.Equal(68, Achievements.All.Length, "soixante-huit succès, paliers compris (« Tour du proprio » du tutoriel, 29/10 ; « Crétin des alpes » passé chez les secrets, 26/11)");
+            t.Equal(73, Achievements.All.Length, "soixante-treize succès, paliers compris (« Tour du proprio » du tutoriel, 29/10 ; « Crétin des alpes » passé chez les secrets, 26/11 ; les cinq des frises, 21/12)");
             t.Equal(0, duplicates, "ids uniques, noms et descriptions remplis");
             t.Check(Achievements.Find(Achievements.Emperor) != null && Achievements.Find("inconnu") == null, "Find retrouve un id, ignore l'inconnu");
             var curious = Achievements.Find(Achievements.Curious);

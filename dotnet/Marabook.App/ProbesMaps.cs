@@ -61,7 +61,7 @@ namespace Marabook.App
                 view.ZoomForProbe(0.2);
                 await Settle();
                 Check(view.ViewStartForProbe > min - 5 && view.ViewEndForProbe < max + 5, "…et le dézoom ne sort pas de ses bornes");
-                Check(view.GetVisualDescendants().OfType<Button>().Any(delegate(Button b) { return Equals(b.Tag, "timeline-extent") && Equals(b.Content, "Fragment"); }), "le bouton d'étendue dit « Fragment »");
+                Check(view.ExtentLabelForProbe == "Fragment…", "le bouton d'étendue, dans le rail, dit « Fragment… »");
                 Shot(view, "frises-13-fragment.png");
                 shell.Binder.SelectItem(root.Id);
                 await Settle();

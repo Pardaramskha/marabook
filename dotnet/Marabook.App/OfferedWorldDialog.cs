@@ -100,8 +100,31 @@ namespace Marabook.App
             Content = layers;
             // On la déplace en la tirant par son arche ; Échap ne la ferme pas (elle n'a que son bouton).
             layers.PointerPressed += delegate(object sender, PointerPressedEventArgs e) { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed && e.GetPosition(this).Y < Arch + 60) BeginMoveDrag(e); };
-            Opened += delegate { _forward.Focus(); };
+            Opened += delegate { _forward.Focus(); StripSystemEdge(); };
         }
+
+        /// <summary>2.0.0 (21/12, Rémi : « on voit le contour noir par-dessus les bords courbes ») : Windows 11
+        /// cerne toute fenêtre d'un liseré, d'une ombre et de coins arrondis à LUI, au rectangle de la fenêtre —
+        /// ils dépassaient de l'arche. On les lui retire : il ne reste que la silhouette peinte.</summary>
+        private void StripSystemEdge()
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            try
+            {
+                var handle = TryGetPlatformHandle();
+                if (handle == null || handle.Handle == IntPtr.Zero) return;
+                var none = unchecked((int)0xFFFFFFFE);   // DWMWA_COLOR_NONE : pas de liseré
+                DwmSetWindowAttribute(handle.Handle, 34, ref none, sizeof(int));   // DWMWA_BORDER_COLOR
+                var square = 1;                          // DWMWCP_DONOTROUND
+                DwmSetWindowAttribute(handle.Handle, 33, ref square, sizeof(int)); // DWMWA_WINDOW_CORNER_PREFERENCE
+                var off = 1;                             // DWMNCRP_DISABLED : ni cadre ni ombre du système
+                DwmSetWindowAttribute(handle.Handle, 2, ref off, sizeof(int));     // DWMWA_NCRENDERING_POLICY
+            }
+            catch { } // un Windows plus ancien ignore ces attributs : rien à retirer
+        }
+
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
         private static TextBlock Paragraph(string text, IBrush ink, double above)
         {

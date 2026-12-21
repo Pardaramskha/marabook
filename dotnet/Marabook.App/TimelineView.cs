@@ -7,6 +7,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Marabook.History;
@@ -38,11 +39,17 @@ namespace Marabook.App
         private readonly TextBlock _title;
         private readonly Button _systemButton;
         private readonly TextBox _goTo;
-        private readonly StackPanel _tabs;
-        private readonly Border _tabsBar;
-        private readonly StackPanel _filters;       // les pastilles des types : UNE ligne, qui défile (16/11)
-        private readonly ScrollViewer _filterScroll;
-        private readonly Button _typesButton;       // « Types 5/7 » : tous les types, même ceux que la ligne ne montre pas
+        // 2.0.0 (21/12, Rémi) : la barre du haut s'allège — les types ne sont plus une ligne de
+        // pastilles mais un bouton « Filtres » qui déroule des cases à cocher ; les segments ne sont
+        // plus une barre d'onglets mais un bouton « Étendue » qui déroule des boutons radio ; le
+        // mode, trois boutons-icônes ; le zoom, en bas à droite de la fenêtre (ZoomControls, que la
+        // barre d'état héberge comme le zoom des pages) ; l'étendue de la frise (fragment) et le
+        // parallélisme, dans le Général du rail.
+        private readonly Button _spanButton;        // « Étendue : Tout ▾ » — les segments, en boutons radio
+        private readonly Button _typesButton;       // « Filtres 5/7 ▾ » — les types (cases à cocher), les tags
+        private readonly StackPanel _zoomBar;       // − + « Tout voir »
+        private readonly WrapPanel _railActions;    // « Étendue… » et « Parallélisme », en tête du Général du rail
+        private Popup _drop;                        // le menu déroulant ouvert (Filtres, Étendue)
         private readonly Surface _surface;
         private readonly Minimap _minimap;
         private readonly TextBlock _empty;
@@ -72,7 +79,7 @@ namespace Marabook.App
         // (TimelineCalendar). Les boutons de zoom, les onglets d'ère et la minimap
         // n'y ont pas de sens : ils se cachent.
         private readonly TimelineCalendar _calendar;
-        private readonly Button _mode;               // « Mode : Frise ▾ » — un menu (14/11 soir, Rémi), plus deux boutons
+        private readonly ToggleButton[] _modeButtons = new ToggleButton[3]; // Frise, Calendrier, Liste : trois boutons-icônes (2.0.0)
         private readonly List<Control> _timelineOnly = new List<Control>();
         private bool _calendarMode;
         // LA VUE LISTE et LE FILTRE PAR FICHE (20/11) : les événements un par ligne, cherchables ;
@@ -115,6 +122,7 @@ namespace Marabook.App
 
         private TimelineView(bool embedded)
         {
+            Ui.OnVisibilityChanged(this, delegate { if (!IsVisible) CloseDrop(); }); // la page quittée au clavier : le panneau ne flotte pas sur la suivante
             _embedded = embedded;
             Skin.Ground(this); // Chrome.WindowBg, ou transparent sur le fond d'un skin (21/11)
             Focusable = true;
@@ -143,18 +151,18 @@ namespace Marabook.App
             };
             _goTo.TextChanged += delegate { _goTo.ClearValue(TextBox.ForegroundProperty); };
             right.Children.Add(_goTo);
-            var zoomOut = Buttons.Text("−", "Dézoomer", Buttons.Compact, Buttons.Look.Calm); // les actions secondaires en boutons discrets (26/11) : seul « Nouvel événement » est principal
+            // Le zoom (2.0.0) : en bas à droite de la fenêtre, là où se tient le zoom des pages.
+            var zoomOut = new Button { Content = "−", Width = 22, Height = 20, Padding = new Thickness(0), Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Center, Tag = "timeline-zoom-out", [ToolTip.TipProperty] = "Dézoomer la frise" };
             zoomOut.Click += delegate { ZoomBy(1 / 1.5, _surface.Bounds.Width / 2); };
-            var zoomIn = Buttons.Text("+", "Zoomer", Buttons.Compact, Buttons.Look.Calm);
+            var zoomIn = new Button { Content = "+", Width = 22, Height = 20, Padding = new Thickness(0), Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Center, Tag = "timeline-zoom-in", [ToolTip.TipProperty] = "Zoomer la frise" };
             zoomIn.Click += delegate { ZoomBy(1.5, _surface.Bounds.Width / 2); };
-            var fit = Buttons.Text("Tout voir", "Ramener tout l'onglet dans la page", Buttons.Compact, Buttons.Look.Calm);
+            var fit = new Button { Content = "Tout voir", Height = 20, Padding = new Thickness(8, 0, 8, 0), FontSize = 12, Focusable = false, Tag = "timeline-zoom-fit", [ToolTip.TipProperty] = "Ramener toute l'étendue dans la page" };
             fit.Click += delegate { FitAll(); };
-            right.Children.Add(zoomOut);
-            right.Children.Add(zoomIn);
-            right.Children.Add(fit);
-            _timelineOnly.Add(zoomOut);
-            _timelineOnly.Add(zoomIn);
-            _timelineOnly.Add(fit);
+            _zoomBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "timeline-zoom" };
+            _zoomBar.Children.Add(zoomOut);
+            _zoomBar.Children.Add(zoomIn);
+            _zoomBar.Children.Add(fit);
+            _timelineOnly.Add(_zoomBar);
             var add = Buttons.IconText("plus-bold", "Nouvel événement", "Poser un événement sur la frise (ou double-clic sur la frise, à la date voulue)", Buttons.Compact, Buttons.Look.Primary);
             add.Tag = "timeline-add";
             add.Click += delegate { NewEvent(null); };
@@ -191,72 +199,58 @@ namespace Marabook.App
             _systemButton.HorizontalAlignment = HorizontalAlignment.Left;
             _systemButton.Click += delegate { var h = SystemEditRequested; if (h != null && _item != null) h(_system); };
             left.Children.Add(_systemButton);
-            _extentButton = Buttons.Text("Étendue", "Ce que la frise couvre : toute la durée du système, ou un fragment", Buttons.Compact, Buttons.Look.Calm);
-            _extentButton.Margin = new Thickness(6, 0, 0, 0);
+            _extentButton = Buttons.Text("Étendue…", "Ce que la frise couvre : toute la durée du système, ou un fragment", Buttons.Compact, Buttons.Look.Calm);
+            _extentButton.Margin = new Thickness(0, 0, 6, 6);
             _extentButton.Tag = "timeline-extent";
             _extentButton.Click += delegate { EditExtent(); };
             _parallelButton = Buttons.IconText("frise", "Parallélisme", "Superposer une autre frise du même système : années alignées, repère du survol sur les deux", Buttons.Compact, Buttons.Look.Calm);
-            _parallelButton.Margin = new Thickness(6, 0, 0, 0);
+            _parallelButton.Margin = new Thickness(0, 0, 0, 6);
             _parallelButton.Tag = "timeline-parallel";
             _parallelButton.Click += delegate { Ui.ShowMenu(ParallelMenu(), _parallelButton); };
-            _mode = new Button { Padding = new Thickness(9, 0, 9, 0), Height = Buttons.Compact, MinHeight = Buttons.Compact, Focusable = false, Tag = "timeline-mode" };
-            _mode.Click += delegate { Ui.ShowMenu(ModeMenu(), _mode); };
+            _railActions = new WrapPanel { Margin = new Thickness(0, 0, 0, 6), Tag = "timeline-rail-actions" };
+            _railActions.Children.Add(_extentButton);
+            _railActions.Children.Add(_parallelButton);
             row.Children.Add(left);
             head.Child = row;
             Children.Add(head);
 
-            // ================================================== onglets (les segments)
-            _tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            _tabsBar = new Border
-            {
-                [!Border.BackgroundProperty] = Skin.BarBinding, BorderBrush = Chrome.Border, BorderThickness = new Thickness(0, 0, 0, 1),
-                Padding = new Thickness(16, 6, 16, 6),
-                Child = new ScrollViewer
-                {
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                    Content = _tabs
-                }
-            };
-            SetDock(_tabsBar, Dock.Top);
-            Children.Add(_tabsBar);
-
-            // ================================================== filtres (les types)
-            // 16/11 (Rémi : « les filtres par type peuvent rapidement bonder leur ligne et noyer le
-            // bouton de switch de mode ») : le MODE passe en tête de ligne, à place fixe ; les types
-            // tiennent sur UNE ligne qui défile (molette), et le bouton « Types » les liste tous.
-            _filters = new StackPanel { Orientation = Orientation.Horizontal };
-            _filterScroll = new ScrollViewer
-            {
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Content = _filters, VerticalAlignment = VerticalAlignment.Center, Tag = "timeline-filter-scroll"
-            };
-            _filterScroll.PointerWheelChanged += delegate(object sender, PointerWheelEventArgs e)
-            {
-                var room = Math.Max(0, _filterScroll.Extent.Width - _filterScroll.Viewport.Width);
-                if (room <= 0) return;
-                _filterScroll.Offset = new Vector(Math.Max(0, Math.Min(room, _filterScroll.Offset.X - (e.Delta.Y + e.Delta.X) * 70)), 0);
-                e.Handled = true;
-            };
+            // ================================================== la ligne des vues et des filtres
+            // Le mode en trois boutons-icônes ; puis « Étendue » (les segments), « Filtres » (les
+            // types, les tags) et « Fiche » : trois menus déroulants, rien qui déborde.
             var modes = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            modes.Children.Add(new TextBlock { Text = "Mode :", Foreground = Chrome.SoftText, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-            modes.Children.Add(_mode);
-            // L'étendue et le parallélisme (16/11) : sur la ligne du mode — l'en-tête, lui, déborde vite en fenêtre étroite.
-            modes.Children.Add(_extentButton);
-            modes.Children.Add(_parallelButton);
-            modes.Children.Add(new Border { Width = 1, Background = Chrome.Border, Margin = new Thickness(12, 2, 12, 2) });
+            string[] modeIcons = { TimelineIcon, CalendarIcon, ListIcon };
+            string[] modeTips = { "Frise", "Calendrier", "Liste" };
+            string[] modeTags = { "timeline-mode-timeline", "timeline-mode-calendar", "timeline-mode-list" };
+            for (var i = 0; i < 3; i++)
+            {
+                var index = i;
+                var toggle = new ToggleButton
+                {
+                    Classes = { Marabook.App.Theme.Owned },
+                    Content = Icons.Make(modeIcons[i], 15, Chrome.Ink),
+                    Width = Buttons.Compact + 8, Height = Buttons.Compact, MinHeight = Buttons.Compact, Padding = new Thickness(0),
+                    HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 4, 0), Focusable = false, Tag = modeTags[i],
+                    [ToolTip.TipProperty] = modeTips[i]
+                };
+                toggle.Click += delegate { ChooseMode(index); ApplyMode(); };
+                _modeButtons[i] = toggle;
+                modes.Children.Add(toggle);
+            }
+            modes.Children.Add(new Border { Width = 1, Background = Chrome.Border, Margin = new Thickness(8, 2, 12, 2) });
+            _spanButton = new Button { Padding = new Thickness(9, 0, 9, 0), Height = Buttons.Compact, MinHeight = Buttons.Compact, Focusable = false, Tag = "timeline-span", Margin = new Thickness(0, 0, 10, 0) };
+            ToolTip.SetTip(_spanButton, "Ce que la frise montre : toute la temporalité, ou un seul de ses segments");
+            _spanButton.Click += delegate { OpenDrop(_spanButton, SpanPanel); };
+            modes.Children.Add(_spanButton);
             _typesButton = new Button { Padding = new Thickness(9, 0, 9, 0), Height = Buttons.Compact, MinHeight = Buttons.Compact, Focusable = false, Tag = "timeline-types", Margin = new Thickness(0, 0, 10, 0) };
-            ToolTip.SetTip(_typesButton, "Tous les types d'événement : les montrer, les masquer, les gérer");
-            _typesButton.Click += delegate { Ui.ShowMenu(TypesMenu(), _typesButton); };
+            ToolTip.SetTip(_typesButton, "Les types d'événement et les tags : les montrer, les masquer, les gérer");
+            _typesButton.Click += delegate { OpenDrop(_typesButton, FiltersPanel); };
             modes.Children.Add(_typesButton);
             _sheetButton = new Button { Padding = new Thickness(9, 0, 9, 0), Height = Buttons.Compact, MinHeight = Buttons.Compact, Focusable = false, Tag = "timeline-sheet-filter", Margin = new Thickness(0, 0, 10, 0) };
             ToolTip.SetTip(_sheetButton, "Ne montrer que les événements qui concernent une fiche : elle leur est assignée, ou leur texte la cite");
             _sheetButton.Click += delegate { Ui.ShowMenu(SheetMenu(), _sheetButton); };
             modes.Children.Add(_sheetButton);
-            DockPanel.SetDock(modes, Dock.Left);
-            var filterRow = new DockPanel();
-            filterRow.Children.Add(modes);
-            filterRow.Children.Add(_filterScroll);
-            var filterBar = new Border { Padding = new Thickness(16, 6, 16, 6), Child = filterRow };
+            var filterBar = new Border { Padding = new Thickness(16, 6, 16, 6), Child = modes };
             SetDock(filterBar, Dock.Top);
             Children.Add(filterBar);
 
@@ -326,7 +320,6 @@ namespace Marabook.App
             {
                 head.IsVisible = false;
                 filterBar.IsVisible = false;
-                _tabsBar.IsVisible = false;
                 _minimap.IsVisible = false;
                 _surface.Margin = new Thickness(16, 4, 16, 8);
             }
@@ -357,6 +350,7 @@ namespace Marabook.App
         public void Load(BinderItem timeline, Project project, HistoryManager history = null)
         {
             var same = _item == timeline;
+            if (!same) CloseDrop(); // « Filtres » ou « Étendue » resté ouvert : il parlait de l'autre frise
             _item = timeline;
             _project = project;
             _history = history;
@@ -380,6 +374,7 @@ namespace Marabook.App
 
         public void Clear()
         {
+            CloseDrop();
             _item = null;
             _selected = null;
             StopFlash();
@@ -420,7 +415,7 @@ namespace Marabook.App
             systemLabel.Children.Add(new TextBlock { Text = _system.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
             _systemButton.Content = systemLabel;
             ToolTip.SetTip(_systemButton, _system.Name + " — le système temporel de cette frise : segments, notation, calendrier");
-            _extentButton.Content = _item.Timeline.HasFragment ? "Fragment" : "Étendue";
+            _extentButton.Content = _item.Timeline.HasFragment ? "Fragment…" : "Étendue…";
             ToolTip.SetTip(_extentButton, "Ce que la frise couvre : " + Timelines.FragmentLabel(_system, _item.Timeline) + ". Cliquer pour changer.");
             if (!_embedded)
             {
@@ -499,18 +494,13 @@ namespace Marabook.App
 
         private void ApplyMode()
         {
-            var face = new StackPanel { Orientation = Orientation.Horizontal };
-            var modeIcon = Icons.Make(_listMode ? ListIcon : _calendarMode ? CalendarIcon : TimelineIcon, 14, Chrome.Ink) as Control;
-            if (modeIcon != null) { modeIcon.VerticalAlignment = VerticalAlignment.Center; modeIcon.Margin = new Thickness(0, 0, 6, 0); face.Children.Add(modeIcon); }
-            face.Children.Add(new TextBlock { Text = _listMode ? "Liste" : _calendarMode ? "Calendrier" : "Frise", Foreground = Chrome.Ink, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
-            face.Children.Add(new TextBlock { Text = "▾", Foreground = Chrome.SoftText, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 0, 0) });
-            _mode.Content = face;
+            for (var i = 0; i < _modeButtons.Length; i++) _modeButtons[i].IsChecked = ModeIndex == i;
             _calendar.IsVisible = _calendarMode;
             _list.IsVisible = _listMode;
             var axis = !_calendarMode && !_listMode;
             _surface.IsVisible = axis;
             foreach (var control in _timelineOnly) control.IsVisible = axis && !(_embedded && control == _minimap);
-            _tabsBar.IsVisible = axis && _system.HasSegments && !_embedded && _peer == null;
+            _spanButton.IsVisible = axis && _system.HasSegments && !_embedded && _peer == null;
         }
 
         // ================================================== l'étendue, le parallélisme
@@ -666,6 +656,7 @@ namespace Marabook.App
 
         private void ApplyModeIndex(int mode)
         {
+            CloseDrop();
             if (mode == 1) SetCalendarMode(true);
             else if (mode == 2) SetListMode(true);
             else { _listMode = false; SetCalendarMode(false); }
@@ -681,19 +672,141 @@ namespace Marabook.App
             ScreenSteps.Record(this, delegate { ApplyModeIndex(before); }, delegate { ApplyModeIndex(mode); });
         }
 
-        private ContextMenu ModeMenu()
+        private static readonly string[] ModeNames = { "Frise", "Calendrier", "Liste" };
+
+        // ================================================== les menus déroulants (2.0.0)
+
+        /// <summary>Ouvre un panneau déroulant sous un bouton de la barre : il reste ouvert tant
+        /// qu'on y coche, et se ferme au premier clic dehors.</summary>
+        private void OpenDrop(Control target, Func<Control> build)
         {
-            var menu = new ContextMenu();
-            var timeline = new MenuItem { Header = "Frise", Icon = Icons.Make(TimelineIcon, 14, Chrome.Ink), Tag = "timeline-mode-timeline" };
-            timeline.Click += delegate { ChooseMode(0); };
-            var calendar = new MenuItem { Header = "Calendrier", Icon = Icons.Make(CalendarIcon, 14, Chrome.Ink), Tag = "timeline-mode-calendar" };
-            calendar.Click += delegate { ChooseMode(1); };
-            var list = new MenuItem { Header = "Liste", Icon = Icons.Make(ListIcon, 14, Chrome.Ink), Tag = "timeline-mode-list" };
-            list.Click += delegate { ChooseMode(2); };
-            menu.Items.Add(timeline);
-            menu.Items.Add(calendar);
-            menu.Items.Add(list);
-            return menu;
+            if (_item == null) return;
+            CloseDrop();
+            var popup = new Popup
+            {
+                PlacementTarget = target, Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 4, IsLightDismissEnabled = true,
+                Child = new Border
+                {
+                    Background = Chrome.RaisedBg, BorderBrush = Chrome.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(12, 9, 12, 10), MinWidth = 210, Tag = "timeline-drop",
+                    Child = new ScrollViewer { MaxHeight = 440, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = build() }
+                }
+            };
+            try { ((ISetLogicalParent)popup).SetParent(target); } catch (Exception) { }
+            popup.Closed += delegate
+            {
+                if (_drop == popup) _drop = null;
+                try { ((ISetLogicalParent)popup).SetParent(null); } catch (Exception) { }
+            };
+            _drop = popup;
+            popup.IsOpen = true;
+        }
+
+        private void CloseDrop()
+        {
+            var open = _drop;
+            _drop = null;
+            if (open != null) open.IsOpen = false;
+        }
+
+        private static TextBlock DropCaption(string text, bool first)
+        {
+            return new TextBlock { Text = text, Foreground = Chrome.FaintText, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, first ? 0 : 10, 0, 4) };
+        }
+
+        /// <summary>« Étendue » : « Tout », puis chaque segment — un bouton radio chacun.</summary>
+        private Control SpanPanel()
+        {
+            var column = new StackPanel { Spacing = 2 };
+            column.Children.Add(DropCaption(_system.SegmentLabel.ToUpper(CultureInfo.CurrentCulture) + " À MONTRER", true));
+            column.Children.Add(SpanChoice(-1, "Tout", TimeSystem.YearsLabel(_stats.TotalYears)));
+            for (var i = 0; i < _stats.Segments.Count; i++)
+            {
+                var segment = _stats.Segments[i];
+                column.Children.Add(SpanChoice(i, segment.Name, TimeSystem.YearsLabel(segment.Length) + (segment.Open ? " (en cours)" : "")));
+            }
+            return column;
+        }
+
+        private RadioButton SpanChoice(int index, string name, string duration)
+        {
+            var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+            label.Inlines.Add(new Run(name) { FontWeight = FontWeight.SemiBold });
+            label.Inlines.Add(new Run("   " + duration) { Foreground = Chrome.SoftText, FontSize = 11 });
+            var choice = new RadioButton { GroupName = "timeline-span", Content = label, IsChecked = _tab == index, Tag = "timeline-tab", Padding = new Thickness(6, 2, 0, 2) };
+            choice.Click += delegate { CloseDrop(); SelectTab(index); };
+            return choice;
+        }
+
+        /// <summary>« Filtres » : une case à cocher par type, « tout montrer » et « tout masquer »,
+        /// les tags (un seul à la fois), et la gestion des types.</summary>
+        private Control FiltersPanel()
+        {
+            var column = new StackPanel { Spacing = 2 };
+            var types = FilterTypes();
+            var boxes = new List<CheckBox>();
+            column.Children.Add(DropCaption("TYPES D'ÉVÉNEMENT", true));
+            foreach (var type in types)
+            {
+                var captured = type;
+                var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
+                content.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(ColorOf(type)), VerticalAlignment = VerticalAlignment.Center });
+                content.Children.Add(new TextBlock { Text = type.Name, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 });
+                content.Children.Add(new TextBlock { Text = CountOf(type).ToString(CultureInfo.CurrentCulture), VerticalAlignment = VerticalAlignment.Center, FontSize = 11, Foreground = Chrome.SoftText });
+                var box = new CheckBox { Content = content, IsChecked = !_hidden.Contains(type.Id), Tag = "timeline-filter", Padding = new Thickness(6, 2, 0, 2) };
+                box.Click += delegate
+                {
+                    if (box.IsChecked == true) _hidden.Remove(captured.Id); else _hidden.Add(captured.Id);
+                    UpdateTypesButton();
+                    Redraw();
+                    RefreshInspector();
+                };
+                boxes.Add(box);
+                column.Children.Add(box);
+            }
+            var both = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 6, 0, 0) };
+            var all = Buttons.Text("Tout montrer", null, Buttons.Compact, Buttons.Look.Calm);
+            all.Tag = "timeline-types-all";
+            all.Click += delegate { _hidden.Clear(); foreach (var box in boxes) box.IsChecked = true; UpdateTypesButton(); Redraw(); RefreshInspector(); };
+            var none = Buttons.Text("Tout masquer", null, Buttons.Compact, Buttons.Look.Calm);
+            none.Tag = "timeline-types-none";
+            none.Click += delegate { foreach (var type in types) _hidden.Add(type.Id); foreach (var box in boxes) box.IsChecked = false; UpdateTypesButton(); Redraw(); RefreshInspector(); };
+            both.Children.Add(all);
+            both.Children.Add(none);
+            column.Children.Add(both);
+            // Les tags d'événement (21/11) : la section n'existe que si la frise en porte.
+            var tags = Timelines.TagsOf(_events);
+            if (tags.Count > 0)
+            {
+                column.Children.Add(DropCaption("TAGS", false));
+                var every = new RadioButton { GroupName = "timeline-tag", Content = "Tous les tags", IsChecked = _onlyTag == null, Tag = "timeline-tag-all", Padding = new Thickness(6, 2, 0, 2) };
+                every.Click += delegate { SetTagFilter(null); };
+                column.Children.Add(every);
+                foreach (var count in tags)
+                {
+                    var captured = count.Tag;
+                    var choice = new RadioButton
+                    {
+                        GroupName = "timeline-tag", Content = "#" + count.Tag + "   " + count.Count, Tag = "timeline-tag-item", Padding = new Thickness(6, 2, 0, 2),
+                        IsChecked = _onlyTag != null && Timelines.HasTag(new TimelineEvent { Tags = new List<string> { _onlyTag } }, count.Tag)
+                    };
+                    choice.Click += delegate { SetTagFilter(captured); };
+                    column.Children.Add(choice);
+                }
+            }
+            column.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 10, 0, 8) });
+            var manage = Buttons.Text("Gérer les types…", null, Buttons.Compact, Buttons.Look.Calm);
+            manage.Tag = "timeline-types-manage";
+            manage.HorizontalAlignment = HorizontalAlignment.Left;
+            manage.Click += async delegate
+            {
+                CloseDrop();
+                if (_item == null) return;
+                var before = _item.Timeline.Clone();
+                if (await TimelineTypesDialog.Edit(Ui.OwnerOf(this), _project, _item.Timeline)) Commit(before);
+            };
+            column.Children.Add(manage);
+            return column;
         }
 
         /// <summary>Le filtre des types seul (le calendrier ignore l'onglet d'ère : il a sa propre navigation).</summary>
@@ -758,7 +871,7 @@ namespace Marabook.App
         /// que des événements de la frise concernent, avec son compte.</summary>
         private ContextMenu SheetMenu()
         {
-            var menu = new ContextMenu();
+            var menu = new ContextMenu { MaxHeight = 420 }; // 2.0.0 : des dizaines de fiches ne font plus un menu de la hauteur de l'écran — il défile
             if (_item == null) return menu;
             var all = new MenuItem { Header = "Toutes les fiches", Tag = "timeline-sheet-all", IsEnabled = _onlySheet != null };
             all.Click += delegate { SetSheetFilter(null); };
@@ -824,35 +937,22 @@ namespace Marabook.App
 
         private bool SegmentOnly { get { return _tab >= 0 && _tab < _stats.Segments.Count; } }
 
+        /// <summary>Le bouton « Étendue » dit le segment montré ; en accent dès que ce n'est pas « Tout ».</summary>
         private void RebuildTabs()
         {
-            _tabs.Children.Clear();
-            _tabsBar.IsVisible = _system.HasSegments;
+            _spanButton.IsVisible = _system.HasSegments && !_calendarMode && !_listMode && !_embedded && _peer == null;
             if (!_system.HasSegments) return;
-            _tabs.Children.Add(TabButton(-1, "Tout", TimeSystem.YearsLabel(_stats.TotalYears)));
-            for (var i = 0; i < _stats.Segments.Count; i++)
+            var only = SegmentOnly;
+            var face = new StackPanel { Orientation = Orientation.Horizontal };
+            face.Children.Add(new TextBlock
             {
-                var segment = _stats.Segments[i];
-                _tabs.Children.Add(TabButton(i, segment.Name, TimeSystem.YearsLabel(segment.Length) + (segment.Open ? " (en cours)" : "")));
-            }
-        }
-
-        private ToggleButton TabButton(int index, string name, string duration)
-        {
-            var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-            label.Inlines.Add(new Run(name) { FontWeight = FontWeight.SemiBold });
-            label.Inlines.Add(new Run("  " + duration) { Foreground = Chrome.SoftText, FontSize = 11 });
-            var button = new ToggleButton
-            {
-                Classes = { Marabook.App.Theme.Owned },
-                Content = label,
-                IsChecked = _tab == index,
-                Padding = new Thickness(10, 4, 10, 4),
-                Tag = "timeline-tab",
-                [ToolTip.TipProperty] = index < 0 ? "Toute la temporalité, segments cumulés" : _system.SegmentLabel + " " + (index + 1) + " — " + name + " : elle seule, sur toute la frise"
-            };
-            button.Click += delegate { SelectTab(index); };
-            return button;
+                Text = "Étendue : " + (only ? _stats.Segments[_tab].Name : "Tout"), MaxWidth = 240, TextTrimming = TextTrimming.CharacterEllipsis,
+                Foreground = only ? Chrome.AccentStrong : Chrome.Ink, FontWeight = only ? FontWeight.SemiBold : FontWeight.Normal, FontSize = 13, VerticalAlignment = VerticalAlignment.Center
+            });
+            var caret = Icons.Make("caret-down-bold", 10, Chrome.SoftText);
+            caret.Margin = new Thickness(7, 1, 0, 0);
+            face.Children.Add(caret);
+            _spanButton.Content = face;
         }
 
         private void SelectTab(int index)
@@ -891,37 +991,7 @@ namespace Marabook.App
 
         private void RebuildFilters()
         {
-            _filters.Children.Clear();
             if (_item == null) return;
-            foreach (var type in FilterTypes())
-            {
-                var captured = type;
-                var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-                content.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(ColorOf(type)), VerticalAlignment = VerticalAlignment.Center });
-                content.Children.Add(new TextBlock { Text = type.Name + "  " + CountOf(type), VerticalAlignment = VerticalAlignment.Center, FontSize = 12 });
-                var builtIn = TimelineInfo.BuiltInType(type.Id) != null;
-                var chip = new ToggleButton
-                {
-                    Classes = { Marabook.App.Theme.Owned },
-                    Content = content,
-                    IsChecked = !_hidden.Contains(type.Id),
-                    Padding = new Thickness(8, 3, 9, 3),
-                    Margin = new Thickness(0, 0, 6, 0),
-                    Tag = "timeline-filter",
-                    [ToolTip.TipProperty] = builtIn
-                        ? "Montrer ou masquer les « " + type.Name + " » : les dates de " + (type.Id == TimelineInfo.BirthTypeId ? "naissance" : "décès") + " liées à cette frise sur les fiches"
-                        : "Montrer ou masquer les événements « " + type.Name + " »"
-                };
-                // Sans reconstruire la ligne depuis le clic de sa propre pastille : le bouton « Types » seul se relit.
-                chip.Click += delegate
-                {
-                    if (!_hidden.Remove(captured.Id)) _hidden.Add(captured.Id);
-                    UpdateTypesButton();
-                    Redraw();
-                    RefreshInspector();
-                };
-                _filters.Children.Add(chip);
-            }
             UpdateTypesButton();
         }
 
@@ -934,69 +1004,11 @@ namespace Marabook.App
             foreach (var type in types) if (!_hidden.Contains(type.Id)) shown++;
             var face = new StackPanel { Orientation = Orientation.Horizontal };
             var filtered = shown < types.Count || _onlyTag != null;
-            face.Children.Add(new TextBlock { Text = "Types  " + shown + "/" + types.Count + (_onlyTag == null ? "" : "  ·  #" + _onlyTag), MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = filtered ? Chrome.AccentStrong : Chrome.Ink, FontWeight = filtered ? FontWeight.SemiBold : FontWeight.Normal, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+            face.Children.Add(new TextBlock { Text = "Filtres" + (shown < types.Count ? "  " + shown + "/" + types.Count : "") + (_onlyTag == null ? "" : "  ·  #" + _onlyTag), MaxWidth = 260, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = filtered ? Chrome.AccentStrong : Chrome.Ink, FontWeight = filtered ? FontWeight.SemiBold : FontWeight.Normal, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
             var caret = Icons.Make("caret-down-bold", 10, Chrome.SoftText);
             caret.Margin = new Thickness(7, 1, 0, 0);
             face.Children.Add(caret);
             _typesButton.Content = face;
-        }
-
-        /// <summary>Le menu « Types » : chaque type (une pastille pleine s'il est montré, creuse
-        /// s'il est masqué), puis tout montrer, tout masquer, et la gestion des types.</summary>
-        private ContextMenu TypesMenu()
-        {
-            var menu = new ContextMenu();
-            if (_item == null) return menu;
-            var types = FilterTypes();
-            foreach (var type in types)
-            {
-                var captured = type;
-                var on = !_hidden.Contains(type.Id);
-                var tint = new SolidColorBrush(ColorOf(type));
-                var entry = new MenuItem
-                {
-                    Header = type.Name + "   " + CountOf(type) + (on ? "" : "   (masqué)"), Tag = "timeline-types-item",
-                    Icon = new Border { Width = 11, Height = 11, CornerRadius = new CornerRadius(6), Background = on ? (IBrush)tint : Brushes.Transparent, BorderBrush = tint, BorderThickness = new Thickness(2) }
-                };
-                entry.Click += delegate { ToggleType(captured.Id); };
-                menu.Items.Add(entry);
-            }
-            menu.Items.Add(new Separator());
-            var all = new MenuItem { Header = "Tout montrer", IsEnabled = _hidden.Count > 0, Tag = "timeline-types-all" };
-            all.Click += delegate { _hidden.Clear(); RebuildFilters(); Redraw(); RefreshInspector(); };
-            menu.Items.Add(all);
-            var none = new MenuItem { Header = "Tout masquer", Tag = "timeline-types-none" };
-            none.Click += delegate { foreach (var type in types) _hidden.Add(type.Id); RebuildFilters(); Redraw(); RefreshInspector(); };
-            menu.Items.Add(none);
-            // Les tags d'événement (21/11) : le sous-menu n'existe que si la frise en porte.
-            var tags = Timelines.TagsOf(_events);
-            if (tags.Count > 0)
-            {
-                menu.Items.Add(new Separator());
-                var byTag = new MenuItem { Header = _onlyTag == null ? "Ne montrer qu'un tag" : "Tag : #" + _onlyTag, Tag = "timeline-tags" };
-                var every = new MenuItem { Header = "Tous les tags", IsEnabled = _onlyTag != null, Tag = "timeline-tag-all" };
-                every.Click += delegate { SetTagFilter(null); };
-                byTag.Items.Add(every);
-                byTag.Items.Add(new Separator());
-                foreach (var count in tags)
-                {
-                    var captured = count.Tag;
-                    var entry = new MenuItem { Header = "#" + count.Tag + "   " + count.Count + (Timelines.HasTag(new TimelineEvent { Tags = new List<string> { _onlyTag ?? "" } }, count.Tag) ? "   (filtre en cours)" : ""), Tag = "timeline-tag-item" };
-                    entry.Click += delegate { SetTagFilter(captured); };
-                    byTag.Items.Add(entry);
-                }
-                menu.Items.Add(byTag);
-            }
-            menu.Items.Add(new Separator());
-            var manage = new MenuItem { Header = "Gérer les types…", Tag = "timeline-types-manage" };
-            manage.Click += async delegate
-            {
-                if (_item == null) return;
-                var before = _item.Timeline.Clone();
-                if (await TimelineTypesDialog.Edit(Ui.OwnerOf(this), _project, _item.Timeline)) Commit(before);
-            };
-            menu.Items.Add(manage);
-            return menu;
         }
 
         /// <summary>« Seulement #guerre » : null rend tous les tags.</summary>
@@ -1014,12 +1026,7 @@ namespace Marabook.App
         internal List<string> TagMenuForProbe()
         {
             var names = new List<string>();
-            foreach (var item in TypesMenu().Items)
-            {
-                var entry = item as MenuItem;
-                if (entry == null || !Equals(entry.Tag, "timeline-tags")) continue;
-                foreach (var sub in entry.Items) { var leaf = sub as MenuItem; if (leaf != null && Equals(leaf.Tag, "timeline-tag-item")) names.Add(leaf.Header as string); }
-            }
+            foreach (var count in Timelines.TagsOf(_events)) names.Add("#" + count.Tag + "   " + count.Count);
             return names;
         }
         internal List<string> CardTextsForProbe()
@@ -1044,12 +1051,27 @@ namespace Marabook.App
         internal void RequestPlaceForProbe(TimelineEvent entry) { OpenPlace(entry); }
 
         internal string TypesLabelForProbe { get { var face = _typesButton.Content as StackPanel; return face == null ? null : ((TextBlock)face.Children[0]).Text; } }
-        internal int TypesMenuCountForProbe() { var n = 0; foreach (var item in TypesMenu().Items) if (item is MenuItem && Equals(((MenuItem)item).Tag, "timeline-types-item")) n++; return n; }
-        internal int FilterChipsForProbe { get { return _filters.Children.Count; } }
+        /// <summary>Sonde : les cases à cocher du menu « Filtres », et son nombre de sections de tags.</summary>
+        internal int FilterBoxesForProbe() { var n = 0; CountTagged(FiltersPanel(), "timeline-filter", ref n); return n; }
+        internal int SpanChoicesForProbe() { var n = 0; CountTagged(SpanPanel(), "timeline-tab", ref n); return n; }
+        private static void CountTagged(Control control, string tag, ref int n)
+        {
+            if (Equals(control.Tag, tag)) n++;
+            var panel = control as Panel;
+            if (panel != null) foreach (var child in panel.Children) CountTagged(child, tag, ref n);
+        }
+        internal string SpanLabelForProbe { get { var face = _spanButton.Content as StackPanel; return face == null ? null : ((TextBlock)face.Children[0]).Text; } }
+        internal bool SpanShownForProbe { get { return _spanButton.IsVisible; } }
+        internal string ExtentLabelForProbe { get { return _extentButton.Content as string; } }
+        internal bool RailHasActionsForProbe { get { return _inspector.Children.Contains(_railActions); } }
+        internal void OpenFiltersForProbe() { OpenDrop(_typesButton, FiltersPanel); }
+        internal bool DropOpenForProbe { get { return _drop != null && _drop.IsOpen; } }
+        internal void CloseDropForProbe() { CloseDrop(); }
+        internal void SetModeForProbe(int mode) { ApplyModeIndex(mode); } // 0 frise, 1 calendrier, 2 liste (fabrique d'images de l'aide)
         internal void ToggleTypeForProbe(int index) { ToggleType(FilterTypes()[index].Id); }
         internal void ShowAllTypesForProbe() { _hidden.Clear(); RebuildFilters(); Redraw(); RefreshInspector(); }
-        /// <summary>Sonde : le Mode précède les types et la ligne des types ne passe jamais à la ligne.</summary>
-        internal bool FilterRowSingleLineForProbe { get { return _mode.Bounds.Height > 0 && _filterScroll.Bounds.Height <= _mode.Bounds.Height + 12; } }
+        /// <summary>Le zoom de la frise (− + « Tout voir »), que la barre d'état de la fenêtre héberge en bas à droite.</summary>
+        public Control ZoomControls { get { return _zoomBar; } }
 
         internal static Color ColorOf(TimelineEventType type)
         {
@@ -1464,6 +1486,7 @@ namespace Marabook.App
             var shown = 0;
             foreach (var entry in _events) if (Shown(entry)) shown++;
             _inspector.Children.Add(new TextBlock { Text = "FRISE", Foreground = Chrome.FaintText, FontSize = 11, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 4) });
+            if (!_embedded) _inspector.Children.Add(_railActions); // 2.0.0 : l'étendue (fragment) et le parallélisme, ici plutôt que dans la barre du haut
             var events = TimeSystem.Count(_stats.Events, "événement", "événements");
             if (_stats.Events > 0) events += " (" + _stats.Points + " ponctuel" + (_stats.Points > 1 ? "s" : "") + ", " + _stats.Spans + " sur la durée)";
             var count = Line("Événements :", events);
@@ -1640,7 +1663,7 @@ namespace Marabook.App
 
         internal int TabForProbe { get { return _tab; } }
         internal string TitleForProbe { get { return _title.Text; } }
-        internal int TabCountForProbe { get { return _tabs.Children.Count; } }
+        internal int TabCountForProbe { get { return _system.HasSegments ? _stats.Segments.Count + 1 : 0; } }
         internal void SelectTabForProbe(int index) { SelectTab(index); }
         internal double ScaleForProbe { get { return _scale; } }
         internal static string PointShapeForProbe { get { return Surface.PointShapeForProbe; } }
@@ -1655,8 +1678,8 @@ namespace Marabook.App
         internal List<string> RulerLabelsForProbe() { return _surface.RulerLabels(); }
         internal int PendingCountForProbe { get { return _pending.Count; } }
         internal TimelineCalendar CalendarForProbe { get { return _calendar; } }
-        internal List<string> ModeChoicesForProbe() { var names = new List<string>(); foreach (var item in ModeMenu().Items) { var entry = item as MenuItem; if (entry != null) names.Add((entry.Header as string) + (entry.Icon != null ? " (icône)" : "")); } return names; }
-        internal string ModeLabelForProbe { get { var face = _mode.Content as StackPanel; if (face == null) return null; foreach (var child in face.Children) { var text = child as TextBlock; if (text != null) return text.Text; } return null; } }
+        internal List<string> ModeChoicesForProbe() { var names = new List<string>(); for (var i = 0; i < _modeButtons.Length; i++) names.Add((ToolTip.GetTip(_modeButtons[i]) as string) + (_modeButtons[i].Content != null ? " (icône)" : "")); return names; }
+        internal string ModeLabelForProbe { get { for (var i = 0; i < _modeButtons.Length; i++) if (_modeButtons[i].IsChecked == true) return ModeNames[i]; return null; } }
         internal double PointedBandWidthForProbe { get { return _surface.PointedBandWidth(); } }
         internal void RequestCalculatorForProbe(TimePoint at) { var h = CalculatorRequested; if (h != null) h(_system, at); }
         internal bool SurfaceShownForProbe { get { return _surface.IsVisible && _minimap.IsVisible; } }

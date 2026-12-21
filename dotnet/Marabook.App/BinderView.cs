@@ -72,6 +72,8 @@ namespace Marabook.App
         public BinderItem AtelierItem;
         /// <summary>Les Relectures (02/12) : la deuxième page de la section Outils — pas un item du projet non plus.</summary>
         public BinderItem ReviewsItem;
+        /// <summary>Le Centre d'aide (21/12) : la troisième page de la section Outils.</summary>
+        public BinderItem HelpItem;
         // Épingler sur le côté (b47) : la coquille tient l'épingle ; la Pile
         // demande, et sait si l'item est déjà épinglé pour libeller le menu.
         public event Action<BinderItem> SidePinRequested;
@@ -560,7 +562,7 @@ namespace Marabook.App
         {
             if (item == null) return null;
             if (item.IsCategory && (item.CategoryKey == MainWindow.GraphKey || item.CategoryKey == MainWindow.ProfilerKey)) return "Encyclopédie";
-            if (item.IsCategory && (item.CategoryKey == MainWindow.AtelierKey || item.CategoryKey == MainWindow.ReviewsKey)) return "Outils";
+            if (item.IsCategory && (item.CategoryKey == MainWindow.AtelierKey || item.CategoryKey == MainWindow.ReviewsKey || item.CategoryKey == MainWindow.HelpKey)) return "Outils";
             var section = SectionOf(item.RootCategory());
             return section == null ? null : section.Name;
         }
@@ -685,6 +687,7 @@ namespace Marabook.App
                     // sous le Dictionnaire — pas un item du projet.
                     if (section.Name == "Outils" && AtelierItem != null) _tree.Items.Add(BuildNode(AtelierItem)); // une page, comme le graphe
                     if (section.Name == "Outils" && ReviewsItem != null) _tree.Items.Add(BuildNode(ReviewsItem)); // les Relectures (02/12)
+                    if (section.Name == "Outils" && HelpItem != null) _tree.Items.Add(BuildNode(HelpItem)); // le Centre d'aide (21/12)
                     if (section.Name == "Encyclopédie" && ProfilerItem != null && GraphItem != null && Profiles.Enabled(Profiles.Graph)) { _tree.Items.Add(BuildNode(GraphItem)); _tree.Items.Add(BuildNode(ProfilerItem)); }
                     else if (section.Name == "Encyclopédie" && GraphItem != null && Profiles.Enabled(Profiles.Graph)) _tree.Items.Add(BuildNode(GraphItem)); // une racine comme les autres : sélectionnable, dans l'historique et les onglets
                 }
@@ -1529,7 +1532,7 @@ namespace Marabook.App
         private bool UnfoldFor(string id)
         {
             // L'Atelier n'est pas du projet (22/11) : sa section, Outils, est repliée au lancement — elle se déplie pour lui.
-            if ((AtelierItem != null && id == AtelierItem.Id) || (ReviewsItem != null && id == ReviewsItem.Id))
+            if ((AtelierItem != null && id == AtelierItem.Id) || (ReviewsItem != null && id == ReviewsItem.Id) || (HelpItem != null && id == HelpItem.Id))
             {
                 if (!CollapsedSections.Remove("Outils")) return false;
                 Rebuild();

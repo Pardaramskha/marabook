@@ -143,6 +143,7 @@ namespace Marabook.App
         public bool AnimateGlobe;   // --animer-globe : ouvrir la premiere carte du monde entier au globe et lancer « Animer » (captures)
         public bool Dark;           // thème sombre forcé (captures)
         public bool Prefs;          // la capture montre les Préférences
+        public string HelpImages;   // --images-aide <dossier> : fabrique les images des fenêtres d'aide sur le projet d'exemple, puis quitte (21/12)
         public string OpenTitle;    // --open <titre> : l'élément ouvert avant la capture (« journal » = le Journal)
         public string PinTitle;     // --pin <titre> : l'élément épinglé sur le côté avant la capture (hotfix 1.0.3-a)
         public bool PlanChart;      // --intensite : le plan ouvert montre son graphique d'intensité (hotfix 1.0.3-a)
@@ -180,6 +181,7 @@ namespace Marabook.App
                 if (arg == "--capture" && i + 1 < args.Length) { launch.CapturePath = args[++i]; continue; }
                 if (arg == "--settings" && i + 1 < args.Length) { launch.SettingsPath = args[++i]; continue; }
                 if (arg == "--demo") { launch.Demo = true; continue; }
+                if (arg == "--images-aide" && i + 1 < args.Length) { launch.HelpImages = args[++i]; launch.Demo = true; launch.CapturePath = System.IO.Path.Combine(launch.HelpImages, "_fabrique.png"); continue; } // sans écran, isolé, comme une capture
                 if (arg == "--probe") { launch.Probe = true; continue; }
                 if (arg == "--dark") { launch.Dark = true; continue; }
                 if (arg == "--prefs") { launch.Prefs = true; continue; }

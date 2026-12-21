@@ -43,6 +43,7 @@ namespace Marabook.App
             _timelineView.InspectorChanged += delegate { UpdateStats(); };
             _timelineView.CalculatorRequested += ShowCalculator;
             center.Children.Add(_timelineView);
+            AttachTimelineZoom();
 
             _timelineHub = new TimelineHubView(true) { IsVisible = false }; // la page « Chronologie » : les frises (16/11)
             _timelineHub.OtherPageRequested += delegate { SelectRoot(Project.KeyAstrolabe); };

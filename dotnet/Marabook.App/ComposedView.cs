@@ -1805,6 +1805,8 @@ namespace Marabook.App
             // — La césure du mot (batch 25).
             if (!severalWords && word != null && word.Length >= 2)
             {
+                // Un filet (2.0.0, Rémi) : chercher un mot et régler sa césure ne sont pas le même geste.
+                if (menu.Items.Count > 0 && !(menu.Items[menu.Items.Count - 1] is Separator)) menu.Items.Add(new Separator());
                 var excepted = false;
                 string chosen = null; // les coupes choisies à la main : « ma-ra-bout »
                 foreach (var entry in _project.HyphenExceptions)

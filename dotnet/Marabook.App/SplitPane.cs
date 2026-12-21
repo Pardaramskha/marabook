@@ -194,6 +194,12 @@ namespace Marabook.App
 
         internal bool ColumnForProbe { get { return _column; } }
 
+        /// <summary>Le skin ou le mode a changé : la fiche du volet redessine ce qui fige ses teintes. Un écrit n'a rien à refaire.</summary>
+        public void OnThemeChanged()
+        {
+            if (Item != null && Item.Kind == ItemKind.Sheet) _sheet.OnThemeChanged();
+        }
+
         /// <summary>La feuille de styles, la page ou le texte ont changé ailleurs : le volet se recompose.</summary>
         public void Reload()
         {

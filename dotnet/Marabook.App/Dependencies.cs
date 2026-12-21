@@ -23,7 +23,6 @@ namespace Marabook.App
         public string Loses;
         /// <summary>Ce qui reste disponible sans elle (peut être vide).</summary>
         public string Keeps = "";
-        public bool IsModule;
         /// <summary>Désinstalle. null si c'est fait, sinon ce qui l'a empêché.</summary>
         public Func<string> Remove;
     }
@@ -32,7 +31,7 @@ namespace Marabook.App
     /// téléchargé à la demande, pour Préférences › Dépendances — son poids, où
     /// il est, et ce que l'application perd si on le retire. Rien de tout cela
     /// n'est livré avec Marabook : un composant s'installe quand un outil en a
-    /// besoin (l'Atelier), un module depuis l'onglet DLC. Une dépendance de
+    /// besoin (l'Atelier). Une dépendance de
     /// plus s'ajoute ICI, et la liste des Préférences la montre.</summary>
     internal static class Dependencies
     {
@@ -79,27 +78,7 @@ namespace Marabook.App
                         return removed && !Pdfium.Installed ? null : "PDFium n'a pas pu être retiré : un PDF est peut-être encore ouvert. Fermez Marabook, rouvrez-le, puis réessayez.";
                     }
                 });
-            foreach (var module in new List<ModuleInfo>(Modules.Installed))
-            {
-                var info = module;
-                var features = info.Features.Count > 0 ? string.Join(", ", info.Features.ToArray()) : info.Title;
-                list.Add(new Dependency
-                {
-                    Key = "dlc:" + info.Id,
-                    Name = info.Name,
-                    Version = info.Version,
-                    Role = string.IsNullOrEmpty(info.Title) ? "Un module (DLC)." : info.Title,
-                    Source = "Module (DLC) — se réinstalle depuis l'onglet DLC",
-                    Folder = Path.Combine(Modules.Root, info.Id),
-                    Loses = "ce que ce module apporte" + (string.IsNullOrEmpty(features) ? "" : " (" + features + ")") + " ; les projets gardent leurs valeurs",
-                    IsModule = true,
-                    Remove = delegate
-                    {
-                        Modules.Uninstall(info.Id);
-                        return null;
-                    }
-                });
-            }
+            // Les modules (DLC) n'y figurent plus (2.0.0, Rémi) : ils ont leur onglet « DLC », les lister ici faisait doublon.
             return list;
         }
 

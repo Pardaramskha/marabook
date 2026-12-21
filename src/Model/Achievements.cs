@@ -52,6 +52,10 @@ namespace Marabook.Model
         public int MaxGenealogy;       // fiches liées dans un arbre
         public bool FullSheet;         // une fiche de plus de 50 champs, tous remplis
         public bool GodComplex;        // une fiche personnage au nom de l'auteur
+        public int TimeSystems;        // les temporalités du projet (2.0.0, 21/12)
+        public int TimelineCount;      // les frises, hors corbeille
+        public int OwnEvents;          // les événements posés à la main sur les frises : ni naissances ni décès
+        public bool CustomWeekDays;    // une temporalité aux jours de la semaine renommés ou recomptés
         public bool LongOriginalTimeline; // une frise d'une temporalité originale, sur plus de dix mille ans
         public bool PlanMatchesBook;      // un plan relié à un livre : autant de colonnes que de chapitres prévus
         public bool FinishedBookWithoutTen; // un livre fini où dix personnages fichés n'apparaissent pas
@@ -307,6 +311,13 @@ namespace Marabook.Model
             new Achievement("cartographieur", "Cartographieur", "Créez votre premier plan."),
             new Achievement("psychorigide", "Psychorigide", "Créez un plan avec au moins 30 colonnes ou 100 briques."),
 
+            // Les frises et les temporalités (2.0.0, 21/12, Rémi).
+            new Achievement("reste-bien-propre", "Reste bien propre", "Créez un système temporel et une frise chronologique."),
+            new Achievement("archeos", "Les archéo n'ont qu'à bien se tenir", "Créez plus de vingt événements chronologiques qui ne soient pas des naissances ou des décès."),
+            new Achievement("multiverse-of-madness", "Multiverse of madness", "Créez cinq systèmes temporels différents."),
+            new Achievement("mister-frises", "Mister frises", "Créez cinq frises."),
+            new Achievement("weekend-man", "Weekend-man", "Créez des jours personnalisés pour votre système temporel."),
+
             new Achievement("page-blanche", "Page blanche", "Créez un document et gardez-le vierge pendant au moins sept jours consécutifs."),
             new Achievement("fouille-merde", "Fouille-merde", "Créez plus de 100 annotations sur un seul document."),
             new Achievement("probleme-de-worldbuilding", "Peut-être un problème de worldbuilding", "Ayez plus de vingt notes de bas de page sur un seul document."),
@@ -416,6 +427,11 @@ namespace Marabook.Model
                 case "c-est-simple": return f.ResearchItems >= 30;
                 case "cartographieur": return f.Plans >= 1;
                 case "psychorigide": return f.MaxPlanColumns >= 30 || f.MaxPlanBricks >= 100;
+                case "reste-bien-propre": return f.TimeSystems >= 1 && f.TimelineCount >= 1;
+                case "archeos": return f.OwnEvents > 20;
+                case "multiverse-of-madness": return f.TimeSystems >= 5;
+                case "mister-frises": return f.TimelineCount >= 5;
+                case "weekend-man": return f.CustomWeekDays;
                 case "page-blanche": return f.BlankSevenDays;
                 case "fouille-merde": return f.MaxAnnotations > 100;
                 case "probleme-de-worldbuilding": return f.MaxFootnotes > 20;
@@ -670,6 +686,17 @@ namespace Marabook.Model
             // tant qu'il n'est pas obtenu.
             foreach (var timeline in Timelines.All(project))
                 if (IsLongOriginalTimeline(project, timeline)) { f.LongOriginalTimeline = true; break; }
+            // Les frises et les temporalités (2.0.0, 21/12). Les naissances et les décès naissent des fiches :
+            // ils ne sont pas enregistrés sur la frise, et un événement rangé à la main sous ces types ne compte pas non plus.
+            f.TimeSystems = project.TimeSystems.Count;
+            foreach (var system in project.TimeSystems) if (HasCustomWeekDays(system)) { f.CustomWeekDays = true; break; }
+            foreach (var timeline in Timelines.All(project))
+            {
+                f.TimelineCount++;
+                if (timeline.Timeline == null) continue;
+                foreach (var entry in timeline.Timeline.Events)
+                    if (entry != null && !entry.Derived && entry.TypeId != TimelineInfo.BirthTypeId && entry.TypeId != TimelineInfo.DeathTypeId) f.OwnEvents++;
+            }
             if (unlocked == null || !unlocked.Contains(Sworn)) f.FinishedBookWithoutTen = AnyFinishedBookWithoutTen(project);
             // Les écrits disparus (corbeille, autre projet) sortent du suivi.
             if (blankSince != null)
@@ -717,6 +744,18 @@ namespace Marabook.Model
                 span = Math.Max(span, eras);
             }
             return span;
+        }
+
+        /// <summary>« Weekend-man » : la semaine de cette temporalité n'est pas celle de notre monde — un jour
+        /// renommé, ajouté ou retiré (une semaine vidée de ses jours ne compte pas).</summary>
+        public static bool HasCustomWeekDays(TimeSystem system)
+        {
+            if (system == null || system.WeekDays.Count == 0) return false;
+            var ours = TimeSystem.Gregorian().WeekDays;
+            if (system.WeekDays.Count != ours.Count) return true;
+            for (var i = 0; i < ours.Count; i++)
+                if (!string.Equals((system.WeekDays[i] ?? "").Trim(), ours[i], StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         /// <summary>« Gardien du Feu » : une frise d'une temporalité originale, sur PLUS de dix mille ans.</summary>
