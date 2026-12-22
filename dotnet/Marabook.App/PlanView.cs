@@ -1082,10 +1082,11 @@ namespace Marabook.App
 
             // Le zoom, en haut de l'axe : −, +, Tout, et l'échelle.
             _tools = new StackPanel { Orientation = Orientation.Horizontal };
-            var zoomOut = Buttons.Text("−", "Resserrer les colonnes (Ctrl+molette)", Buttons.Compact, Buttons.Look.Outline);
+            // 22/12 : le geste affiché suit la plateforme (⌘ sur Mac, où « Ctrl+molette » ne zoome pas).
+            var zoomOut = Buttons.Text("−", "Resserrer les colonnes (" + Ui.Keys("Ctrl+molette") + ")", Buttons.Compact, Buttons.Look.Outline);
             zoomOut.Width = Buttons.Compact; zoomOut.Padding = new Thickness(0);
             zoomOut.Click += delegate { ZoomStep(-1); };
-            var zoomIn = Buttons.Text("+", "Écarter les colonnes (Ctrl+molette)", Buttons.Compact, Buttons.Look.Outline);
+            var zoomIn = Buttons.Text("+", "Écarter les colonnes (" + Ui.Keys("Ctrl+molette") + ")", Buttons.Compact, Buttons.Look.Outline);
             zoomIn.Width = Buttons.Compact; zoomIn.Padding = new Thickness(0); zoomIn.Margin = new Thickness(4, 0, 0, 0);
             zoomIn.Click += delegate { ZoomStep(1); };
             var fit = Buttons.Text("Tout", null, Buttons.Compact, Buttons.Look.Outline);

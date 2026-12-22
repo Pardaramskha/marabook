@@ -82,7 +82,8 @@ namespace Marabook.App
                 using (var shot = new Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96)))
                 {
                     shot.Render(visual);
-                    shot.Save(System.IO.Path.Combine(shots, name));
+                    // 22/12 : un nom donné sans extension (les images de l'aide) sortait sans « .png ».
+                    shot.Save(System.IO.Path.Combine(shots, System.IO.Path.HasExtension(name) ? name : name + ".png"));
                 }
             }
             catch (Exception error) { Console.Error.WriteLine("[sonde] image " + name + " : " + error.Message); }
