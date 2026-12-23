@@ -267,6 +267,7 @@ namespace Marabook.App
                 await Settle();
                 // MARABOOK_PROBE_ONLY=export : la sonde de l'export seule (mise au point, 18/11).
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "genealogie") { await ProbeGenealogyBonds(); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "sections") { await ProbeSections(); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "aide") { await ProbeTutorial(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "export") { await ProbeExport(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "rattrapages") { await ProbeCatchUp(shell); throw new OperationCanceledException(); }
@@ -3674,6 +3675,7 @@ namespace Marabook.App
                 await Settle();
                 await GenealogyShots();
                 await ProbeGenealogyBonds();
+                await ProbeSections(); // sections personnalisées d'une fiche : l'agrégat ; la touche « < > » de macOS (23/12)
                 {
                     // Le fond de l'arbre suit le thème sombre, même avec « papier blanc malgré le mode sombre » (1.1.1).
                     var wasDark = Chrome.Dark; var wasWhite = AppSettings.WhitePaperInDark;

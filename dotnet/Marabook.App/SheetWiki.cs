@@ -57,7 +57,7 @@ namespace Marabook.App
                     papers[i].Margin = new Thickness(0, 10, 0, i == papers.Count - 1 ? 12 : 0);
                     stack.Children.Add(papers[i]);
                 }
-                stack.Children.Add(BuildBody(body, project, linkClicked, taskToggled));
+                stack.Children.Add(BuildBody(SheetSections.Expand(body ?? "", project, item), project, linkClicked, taskToggled));
                 page.Child = stack;
                 return page;
             }
@@ -75,7 +75,7 @@ namespace Marabook.App
             }
             var main = new StackPanel();
             main.Children.Add(BuildHead(item, template, project, false));
-            main.Children.Add(BuildBody(body, project, linkClicked, taskToggled));
+            main.Children.Add(BuildBody(SheetSections.Expand(body ?? "", project, item), project, linkClicked, taskToggled));
             layout.Children.Add(main);
             page.Child = layout;
             return page;

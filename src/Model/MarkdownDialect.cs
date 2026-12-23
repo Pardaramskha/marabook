@@ -15,7 +15,7 @@ namespace Marabook.Model
         public string ImageUrl;   // ![alt](url) — Text = alt
     }
 
-    public enum MdBlockKind { Heading, Paragraph, Rule, Quote, Code, ListItem, Table }
+    public enum MdBlockKind { Heading, Paragraph, Rule, Quote, Code, ListItem, Table, Section }
 
     /// <summary>Un bloc du document : le modèle plat que rend la vue. Les
     /// listes sont une suite de ListItem (l'imbrication est portée par
@@ -36,6 +36,7 @@ namespace Marabook.Model
         public List<List<MdInline>> TableHeader;   // Table
         public List<List<List<MdInline>>> TableRows;
         public List<int> TableAligns;      // 0 gauche, 1 centre, 2 droite
+        public SheetSection Section;       // Section : une section personnalisée d'une fiche (23/12), offsets dans la SOURCE entière
     }
 
     public static class MarkdownDialect
@@ -98,9 +99,13 @@ namespace Marabook.Model
             };
             Action closeQuote = delegate { quote = null; };
 
+            // L'offset de chaque ligne dans la source (aux « \r » près : une fiche n'en porte pas).
+            var offsets = new int[lines.Length];
+            for (var k = 1; k < lines.Length; k++) offsets[k] = offsets[k - 1] + lines[k - 1].Length + 1;
             for (var i = 0; i < lines.Length; i++)
             {
                 var line = lines[i];
+                var lineOffset = offsets[i];
 
                 // blocs de code ``` : tout est littéral jusqu'à la clôture
                 if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
@@ -136,6 +141,32 @@ namespace Marabook.Model
                     closeParagraph();
                     closeQuote();
                     continue;
+                }
+
+                // Une section personnalisée d'une fiche (23/12) : sa marque
+                // « {{agregat|…}} » fait un bloc à elle seule ; ce qui la
+                // précède ou la suit sur la ligne reste un paragraphe.
+                if (line.IndexOf("{{", StringComparison.Ordinal) >= 0)
+                {
+                    var sections = SheetSections.Find(line);
+                    if (sections.Count > 0)
+                    {
+                        closeQuote();
+                        var cursor = 0;
+                        foreach (var section in sections)
+                        {
+                            var before = line.Substring(cursor, section.Start - cursor);
+                            if (before.Trim().Length > 0) paragraph.Add(before.Trim());
+                            closeParagraph();
+                            cursor = section.End;
+                            section.Start += lineOffset;
+                            section.End += lineOffset;
+                            blocks.Add(new MdBlock { Kind = MdBlockKind.Section, Section = section });
+                        }
+                        var rest = line.Substring(cursor);
+                        if (rest.Trim().Length > 0) paragraph.Add(rest.Trim());
+                        continue;
+                    }
                 }
 
                 // filet --- / *** / ___

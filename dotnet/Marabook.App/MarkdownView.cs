@@ -50,9 +50,26 @@ namespace Marabook.App
         public static Control Build(string source,
             Action<string> wikiClicked, Action<int> taskToggled, Func<string, Avalonia.Media.Imaging.Bitmap> images)
         {
+            return Build(source, wikiClicked, taskToggled, images, null);
+        }
+
+        /// <summary>sections : le bloc d'une section personnalisée d'une fiche
+        /// (agrégat, 23/12) ; null = les marques de section ne rendent rien
+        /// (les rendus qui n'en portent pas : notes de version, carnet).</summary>
+        public static Control Build(string source,
+            Action<string> wikiClicked, Action<int> taskToggled, Func<string, Avalonia.Media.Imaging.Bitmap> images, Func<SheetSection, Control> sections)
+        {
             var stack = new StackPanel();
             foreach (var block in MarkdownDialect.Parse(source))
+            {
+                if (block.Kind == MdBlockKind.Section)
+                {
+                    var section = sections == null ? null : sections(block.Section);
+                    if (section != null) stack.Children.Add(section);
+                    continue;
+                }
                 stack.Children.Add(BuildBlock(block, wikiClicked, taskToggled, images));
+            }
             return stack;
         }
 

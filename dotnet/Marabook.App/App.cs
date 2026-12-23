@@ -52,6 +52,7 @@ namespace Marabook.App
             ModalChrome.Install();
             FootDiamond.Install(); // le losange du pied des menus et des listes déroulantes (skins « Museum », 25/11)
             TipDiagnostics.Install(); // le journal des infobulles, sur demande (MARABOOK_BULLES, 26/11)
+            MacKeys.Install(); // macOS : la touche « < > » n'est pas la virgule (⌘< ouvrait « Ouvrir par le nom », 23/12)
             TabSlide.Install(); // la pastille des onglets glisse (skins « Museum », 25/11)
             PillPearl.Install(); // la perle des pilules (skins « Museum », 24/11) // l'habit des fenêtres de dialogue : cadre arrondi, barre de titre, voile (24/11)
             Skin.Install(this, Styles.Count - 1); // le fond et l'habillage du skin (21/11)

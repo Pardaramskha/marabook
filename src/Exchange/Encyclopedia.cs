@@ -376,7 +376,8 @@ namespace Marabook.Exchange
                 sheet.ImageId = item.ImageId;
                 RegisterImage(document, project, item.ImageId);
             }
-            sheet.BodyMarkdown = item.Document == null ? "" : item.Document.ToPlainText() ?? "";
+            // Les sections personnalisées (agrégats, 23/12) partent DÉPLIÉES : leur liste, pas leur marque.
+            sheet.BodyMarkdown = item.Document == null ? "" : SheetSections.Expand(item.Document.ToPlainText() ?? "", project, item);
             foreach (var id in MarkdownDialect.StoredImageIds(sheet.BodyMarkdown))
                 if (project.FindImage(id) != null) RegisterImage(document, project, id);
 

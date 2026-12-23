@@ -468,6 +468,16 @@ namespace Marabook.App
             _spellOverlay = new SpellOverlay(_bodyBox);
             Grid.SetColumn(_spellOverlay, 0);
             _bodySplit.Children.Add(_spellOverlay);
+            // Les sections personnalisées (agrégats, 23/12) : un bloc par-dessus chaque marque.
+            _sectionOverlay = new SectionOverlay(_bodyBox, delegate(SheetSection section) { return SectionBlocks.Chip(section, _project, _item, SectionActionsOf(), _zoom); });
+            Grid.SetColumn(_sectionOverlay, 0);
+            _bodySplit.Children.Add(_sectionOverlay);
+            _bodyBox.TextChanged += delegate { _sectionOverlay.Refresh(); };
+            _bodyBox.AddHandler(InputElement.KeyDownEvent, new EventHandler<KeyEventArgs>(OnBodySectionKey), RoutingStrategies.Tunnel);
+            _bodyBox.PropertyChanged += delegate(object sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property == TextBox.CaretIndexProperty) WatchCaretAroundSections((int)e.OldValue);
+            };
             var divider = new Border { Width = 1, Background = Chrome.Border, IsVisible = false };
             Grid.SetColumn(divider, 1);
             _bodySplit.Children.Add(divider);
@@ -1039,7 +1049,7 @@ namespace Marabook.App
                 NotifyEdited();
                 // L'étape reprend sa place dans l'ordre du récit et sa forme
                 // (nom libre ou non) — après le geste, hors du sélecteur.
-                Ui.Post(DispatcherPriority.Input, new Action(delegate
+                Ui.Post(DispatcherPriority.Normal, new Action(delegate
                 {
                     if (_item == null || !_item.Evolution.Contains(step)) return;
                     RebuildEvolution();
@@ -1844,6 +1854,11 @@ namespace Marabook.App
             bar.Children.Add(IconTool("image-square-bold", "Image", delegate { InsertImage(); }));
             // Le dialogue du lien (07/10), cible et texte — plus de « [[ ]] » nus autour de la sélection.
             bar.Children.Add(IconTool("fiche-individual", Ui.WithKeys("Lien vers une fiche", "insert-link"), delegate { var h = LinkEditRequested; if (h != null) h(); }));
+            // Les sections personnalisées (23/12, Rémi) : des blocs que Marabook calcule — l'agrégat d'abord.
+            bar.Children.Add(Gap());
+            _sectionTool = IconTool("section", "Section personnalisée (agrégat…)", ShowSectionMenu);
+            _sectionTool.Tag = "section-tool";
+            bar.Children.Add(_sectionTool);
             return bar;
         }
 
@@ -1881,9 +1896,9 @@ namespace Marabook.App
         {
             if (!_mirrorMode || _item == null) { _mirror.Content = null; return; }
             SheetPreview.Project = _project; // les aperçus au survol des [[liens]] du miroir aussi (1/11)
-            var flow = MarkdownRender.Build(_bodyBox.Text,
-                delegate(string target) { var handler = LinkClicked; if (handler != null) handler(target); },
-                ToggleTask, SheetWiki.ImagesOf(_project));
+            Action<string> open = delegate(string target) { var handler = LinkClicked; if (handler != null) handler(target); };
+            var flow = MarkdownRender.Build(_bodyBox.Text, open, ToggleTask, SheetWiki.ImagesOf(_project),
+                delegate(SheetSection section) { return SectionBlocks.Card(section, _project, _item, open, SectionActionsOf(), Ui.OwnerOf(this)); });
             _mirror.Content = new ScrollViewer { Content = flow,
                 [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Disabled,
                 Focusable = false
@@ -2153,6 +2168,7 @@ namespace Marabook.App
             return null;
         }
         internal TextBox BodyBox { get { return _bodyBox; } } // sonde (hotfix 1.0.3-a)
+        internal SectionOverlay SectionOverlayForProbe { get { return _sectionOverlay; } } // sonde (23/12)
         internal bool HasFieldBoxForProbe(string fieldId) { return fieldId != null && _fieldBoxes.ContainsKey(fieldId); } // sonde (1.0.5)
         internal string CategoryLabelForProbe { get { return _categoryLabel.Text ?? ""; } }
         /// <summary>Sonde (21/11) : le contrôle de saisie d'un champ, quelle que soit sa nature.</summary>
@@ -2207,6 +2223,7 @@ namespace Marabook.App
             _shadow = SheetSnapshot.Capture(_project, item); // l'état de départ du Ctrl+Z (1.0.4)
             _spellIgnoredHere.Clear();
             RunSpell(); // le corps vérifié à l'ouverture (1.0.4)
+            _sectionOverlay.Refresh(true); // les blocs de section relisent le projet (23/12)
             SetMirror(_mirrorMode); // le mode choisi suit d'une fiche à l'autre
             RefreshDictionaryBadge();
             if (_previewToggle.IsChecked == true) ShowPreview();
@@ -2443,6 +2460,171 @@ namespace Marabook.App
                 ToggleTask, OpenBacklink);
         }
 
+        // ================================================== sections personnalisées (23/12)
+
+        private SectionOverlay _sectionOverlay;
+        private Button _sectionTool;
+        private SectionActions _sectionActions;
+
+        private SectionActions SectionActionsOf()
+        {
+            if (_sectionActions == null)
+                _sectionActions = new SectionActions { Edit = EditSection, Remove = RemoveSection, Replace = ReplaceSection };
+            return _sectionActions;
+        }
+
+        /// <summary>Le menu du bouton « Section personnalisée » : ce que
+        /// Marabook sait poser — l'agrégat, pour commencer.</summary>
+        private void ShowSectionMenu()
+        {
+            var menu = new ContextMenu { PlacementTarget = _sectionTool, Placement = PlacementMode.Bottom };
+            var aggregate = new MenuItem { Header = "Agrégat — une liste de fiches filtrée…", Icon = Icons.Make("list-bullets", 14, Chrome.Ink), Tag = "section-new-aggregate" };
+            aggregate.Click += delegate { Ui.Post(DispatcherPriority.Background, new Action(InsertAggregate)); };
+            menu.Items.Add(aggregate);
+            Ui.ShowMenu(menu, _sectionTool);
+        }
+
+        /// <summary>Règle un nouvel agrégat et pose sa marque au caret, sur une ligne à elle.</summary>
+        internal async void InsertAggregate()
+        {
+            if (_item == null) return;
+            var host = _item;
+            var aggregate = await AggregateDialog.Ask(Ui.OwnerOf(this), _project, host, new Aggregate());
+            if (aggregate == null || !ReferenceEquals(_item, host)) return;
+            LeavePreview();
+            int at, length;
+            OrderedSelection(out at, out length);
+            var whole = _bodyBox.Text ?? "";
+            at = Math.Min(at, whole.Length);
+            var end = Math.Min(whole.Length, at + length);
+            // Jamais au milieu d'une autre marque.
+            var inside = SheetSections.At(whole, at);
+            if (inside != null && at > inside.Start && at < inside.End) at = end = inside.End;
+            // Sur une ligne à elle, une ligne blanche de part et d'autre : le bloc respire.
+            var before = at == 0 ? "" : whole[at - 1] != '\n' ? "\n\n" : at >= 2 && whole[at - 2] == '\n' ? "" : "\n";
+            var after = end >= whole.Length ? "\n" : whole[end] != '\n' ? "\n\n" : end + 1 < whole.Length && whole[end + 1] == '\n' ? "" : "\n";
+            var markup = aggregate.Markup();
+            _bodyBox.Text = whole.Substring(0, at) + before + markup + after + whole.Substring(end);
+            Ui.Select(_bodyBox, Math.Min(_bodyBox.Text.Length, at + before.Length + markup.Length + 1), 0);
+            _bodyBox.Focus();
+            AfterSectionChange();
+        }
+
+        private async void EditSection(SheetSection section)
+        {
+            if (_item == null || section == null) return;
+            var host = _item;
+            var aggregate = await AggregateDialog.Ask(Ui.OwnerOf(this), _project, host, Aggregate.From(section));
+            if (aggregate == null || !ReferenceEquals(_item, host)) return;
+            ReplaceSection(section, aggregate.Markup());
+        }
+
+        private void RemoveSection(SheetSection section)
+        {
+            ReplaceSection(section, null);
+        }
+
+        /// <summary>Réécrit (ou retire : markup null) la marque d'une section.
+        /// Le texte a pu bouger depuis qu'on l'a lue : elle est alors
+        /// retrouvée par sa marque, mot pour mot.</summary>
+        internal void ReplaceSection(SheetSection section, string markup)
+        {
+            if (_item == null || section == null) return;
+            var text = _bodyBox.Text ?? "";
+            var changed = SheetSections.Replace(text, section, markup);
+            if (changed == null)
+            {
+                foreach (var current in SheetSections.Find(text))
+                    if (current.Raw == section.Raw) { section = current; changed = SheetSections.Replace(text, current, markup); break; }
+                if (changed == null) return;
+            }
+            if (changed == text) return;
+            _bodyBox.Text = changed;
+            Ui.Select(_bodyBox, Math.Min(changed.Length, section.Start + (markup ?? "").Length), 0);
+            AfterSectionChange();
+        }
+
+        private void AfterSectionChange()
+        {
+            _sectionOverlay.Refresh(true);
+            if (_mirrorMode) RefreshMirror();
+        }
+
+        /// <summary>Une marque de section s'efface D'UN BLOC (23/12) : Retour
+        /// arrière juste après elle, Suppr juste avant — jamais une accolade
+        /// rongée qui laisserait la marque à nu dans le texte.</summary>
+        private void OnBodySectionKey(object sender, KeyEventArgs e)
+        {
+            if (_item == null || (e.Key != Key.Back && e.Key != Key.Delete)) return;
+            if (_sectionOverlay == null || _sectionOverlay.Sections.Count == 0) return;
+            if (_bodyBox.SelectionStart != _bodyBox.SelectionEnd) return;
+            var text = _bodyBox.Text ?? "";
+            var caret = _bodyBox.CaretIndex;
+            foreach (var section in SheetSections.Find(text))
+            {
+                var alone = SheetSections.AloneOnLine(text, section);
+                bool hit;
+                if (e.Key == Key.Back)
+                    hit = caret > section.Start && caret <= section.End
+                        || alone && caret == section.End + 1 && section.End < text.Length && text[section.End] == '\n';
+                else
+                    hit = caret >= section.Start && caret < section.End
+                        || alone && caret == section.Start - 1 && text[caret] == '\n';
+                if (!hit) continue;
+                e.Handled = true;
+                RemoveSection(section);
+                return;
+            }
+        }
+
+        private bool _snappingCaret;
+        private bool _caretWatched;
+        private int _caretCameFrom;
+
+        /// <summary>Le caret vient de bouger. Le TextBox pose le caret PUIS la
+        /// sélection : on ne juge qu'une fois le geste fini (tâche différée),
+        /// en gardant d'où le caret est parti.</summary>
+        private void WatchCaretAroundSections(int from)
+        {
+            if (_snappingCaret || _loading || _item == null || _sectionOverlay == null || _sectionOverlay.Sections.Count == 0) return;
+            if (_caretWatched) return;
+            _caretWatched = true;
+            _caretCameFrom = from;
+            Ui.Post(DispatcherPriority.Normal, new Action(delegate
+            {
+                _caretWatched = false;
+                KeepCaretOutOfSections(_caretCameFrom, _bodyBox.CaretIndex);
+            }));
+        }
+
+        /// <summary>Le caret ne s'arrête jamais DANS une marque de section : il
+        /// la saute dans le sens où l'on allait — et, quand elle occupe sa
+        /// ligne, passe à la ligne d'après (ou d'avant) : le bloc la recouvre,
+        /// un caret posé dessous ne se verrait pas.</summary>
+        private void KeepCaretOutOfSections(int from, int to)
+        {
+            if (_snappingCaret || _loading || _item == null) return;
+            if (_bodyBox.SelectionStart != _bodyBox.SelectionEnd) return;
+            var text = _bodyBox.Text ?? "";
+            if (to < 0 || to > text.Length) return;
+            foreach (var section in SheetSections.Find(text))
+            {
+                var alone = SheetSections.AloneOnLine(text, section);
+                var inside = alone ? to >= section.Start && to <= section.End : to > section.Start && to < section.End;
+                if (!inside) continue;
+                int target;
+                if (to >= from)
+                    target = alone && section.End < text.Length && text[section.End] == '\n' ? section.End + 1 : section.End;
+                else
+                    target = alone && section.Start > 0 ? section.Start - 1 : section.Start;
+                if (target == to) return;
+                _snappingCaret = true;
+                try { Ui.Select(_bodyBox, target, 0); }
+                finally { _snappingCaret = false; }
+                return;
+            }
+        }
+
         private void ToggleTask(int index)
         {
             var position = MarkdownDialect.FindTask(_bodyBox.Text, index);
@@ -2466,6 +2648,7 @@ namespace Marabook.App
         {
             _zoom = Math.Max(0.5, Math.Min(3.0, factor));
             _bodyBox.FontSize = BodyFontSize * _zoom;
+            if (_sectionOverlay != null) _sectionOverlay.Refresh(true);
         }
 
         public bool TryUndo()
@@ -2921,6 +3104,7 @@ namespace Marabook.App
         {
             if (string.IsNullOrEmpty(text)) return text ?? "";
             MatchEvaluator blank = delegate(Match m) { return new string(' ', m.Length); };
+            text = SheetSections.Mask(text); // la marque d'une section (agrégat, 23/12) n'est pas du texte à corriger
             text = Regex.Replace(text, @"```[\s\S]*?(```|$)", blank);
             text = Regex.Replace(text, @"`[^`\n]*`", blank);
             text = Regex.Replace(text, @"\[\[[^\]\n]*\]\]", blank);
