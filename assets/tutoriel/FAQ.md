@@ -13,7 +13,7 @@ Une question peut porter une balise de niveau, comme une étape : « * (23) Ma q
   * Presque toujours à cause des fichiers importés dans la Recherche et des images : ils sont copiés dans le projet. Aide › **Analyseur de .plot…** montre ce que pèse chaque partie.
 
 * Marabook a-t-il besoin d'Internet ?
-  * Non. Tout fonctionne hors ligne. Internet ne sert qu'à vérifier les mises à jour et à télécharger, si vous le demandez, un composant de l'Atelier ou un DLC.
+  * Non. Tout fonctionne hors ligne. Internet ne sert qu'à vérifier les mises à jour et à télécharger, si vous le demandez, un DLC ou un composant dont un outil a besoin.
 
 # L'interface
 
@@ -49,7 +49,7 @@ Une question peut porter une balise de niveau, comme une étape : « * (23) Ma q
 # Publier et partager
 
 * Comment sortir un PDF pour l'imprimeur ?
-  * Rangez vos textes dans un **Livre**, vérifiez son onglet Publication, puis ouvrez le gestionnaire d'export `Ctrl+E` et choisissez un préréglage d'impression. L'Atelier sait ensuite contrôler le PDF obtenu.
+  * Rangez vos textes dans un **Livre**, vérifiez son onglet Publication, puis ouvrez le gestionnaire d'export `Ctrl+E` et choisissez un préréglage d'impression. Avec le DLC Toolbox, l'Atelier sait ensuite contrôler le PDF obtenu.
 
 * Mes relecteurs doivent-ils installer Marabook ?
   * Oui : un fichier .beta s'ouvre dans Marabook, en mode relecture. Ils y annotent le texte sans pouvoir le modifier, puis vous rendent le fichier.

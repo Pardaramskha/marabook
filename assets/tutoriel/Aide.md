@@ -539,12 +539,14 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
 # L'Atelier
 (clé : atelier)
 (pages : atelier, fenetre-conjugueur)
-(résumé : Les outils PDF et les outils d'écriture, hors projet.)
+(résumé : Les boîtes à outils, hors projet : celles de Marabook et celles des DLC.)
 
 * (23) Une boîte à outils
   * (image at-atelier.jpg : nav:atelier ; highlight:center)
-  * L'Atelier travaille sur des **fichiers de votre disque**, jamais sur le projet, et ne modifie jamais l'original. On y trouve de quoi contrôler un PDF avant impression, le scinder, le fusionner, le pivoter, le compresser, le signer, lui poser un filigrane ou le convertir.
-  * Certains outils demandent un composant à télécharger une fois : Marabook le propose au moment voulu, et il se retire depuis Préférences › Dépendances.
+  * L'Atelier range des outils par **boîtes**. Marabook apporte la sienne, avec le conjugueur et vos liens utiles ; les autres viennent de **DLC**.
+  * Les outils PDF sont dans le DLC **Toolbox** : contrôler un PDF avant impression, le scinder, le fusionner, le pivoter, le compresser, le signer, lui poser un filigrane ou le convertir. Tant qu'il n'est pas installé, l'Atelier propose de l'installer ; il se retire depuis Préférences › DLC.
+  * Ces outils travaillent sur des **fichiers de votre disque**, jamais sur le projet, et ne modifient jamais l'original.
+  * Certains outils demandent un composant à télécharger une fois : il est proposé au moment voulu, et il se retire depuis Préférences › Dépendances.
 
 # Les relectures
 (clé : relectures)
