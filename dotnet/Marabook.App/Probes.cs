@@ -3300,8 +3300,8 @@ namespace Marabook.App
                 await Settle();
                 var rows = shell.Binder.TopRowsForProbe();
                 var joined = string.Join(" | ", rows.ToArray());
-                Check(!rows.Contains("Fiches") && !rows.Contains("Plans") && rows.Contains("Dictionnaire") && rows.Contains("Encyclopédie") && rows.Contains("Structure"),
-                    "profil Éditeur·ice : la Pile cache Fiches et Plans, garde Dictionnaire et ses sections (" + joined + ")");
+                Check(!rows.Contains("Fiches") && !rows.Contains("Plans") && rows.Contains("Dictionnaire") && rows.Contains("Encyclopédie") && !rows.Contains("Structure"),
+                    "profil Éditeur·ice : la Pile cache Fiches et Plans, garde Dictionnaire et l'Encyclopédie ; Structure, vidée, s'en va avec les Plans (24/12) (" + joined + ")");
                 Check(!shell.SprintMenuShownForProbe && !shell.NewSheetMenuShownForProbe, "…Lancer un sprint et Nouvelle fiche sortent des menus");
                 var sheet = FirstOfKind(shell.Project, ItemKind.Sheet);
                 Check(sheet != null && !ItemTiles.IsLinkable(sheet), "…une fiche n'est plus liable (modules, tuiles de l'Accueil)");

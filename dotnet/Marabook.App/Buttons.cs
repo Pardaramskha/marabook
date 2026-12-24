@@ -212,7 +212,18 @@ namespace Marabook.App
             var text = content as string;
             if (text != null) return text;
             var block = content as TextBlock;
-            if (block != null) return block.Text ?? "";
+            if (block != null)
+            {
+                if (!string.IsNullOrEmpty(block.Text) || block.Inlines == null) return block.Text ?? "";
+                // Un libellé fait de segments (une partie en gras, une autre non) : leurs textes, bout à bout.
+                var runs = new System.Text.StringBuilder();
+                foreach (var inline in block.Inlines)
+                {
+                    var run = inline as Avalonia.Controls.Documents.Run;
+                    if (run != null) runs.Append(run.Text);
+                }
+                return runs.ToString();
+            }
             var logical = content as ILogical;
             if (logical == null) return "";
             var parts = new System.Collections.Generic.List<string>();

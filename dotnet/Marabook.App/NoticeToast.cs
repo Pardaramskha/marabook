@@ -55,7 +55,9 @@ namespace Marabook.App
                 Margin = new Thickness(0, 10, 0, 0)
             };
             Border toast = null;
-            var yes = Buttons.Text(primaryLabel, null, Buttons.Bar, Buttons.Look.Primary);
+            // Un toast sans action (« Onglets maximum atteint ») gardait un bouton VIDE, seul moyen de le
+            // refermer : il dit maintenant « Fermer » (24/12, revue 2.0.0 — un bouton sans nom ni libellé).
+            var yes = Buttons.Text(string.IsNullOrEmpty(primaryLabel) ? "Fermer" : primaryLabel, null, Buttons.Bar, Buttons.Look.Primary);
             yes.Click += delegate { Remove(toast); if (primary != null) primary(); };
             buttons.Children.Add(yes);
             if (!string.IsNullOrEmpty(secondaryLabel))

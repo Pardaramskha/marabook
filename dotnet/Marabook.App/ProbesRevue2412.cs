@@ -48,10 +48,26 @@ namespace Marabook.App
                 var peer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(button);
                 var name = peer == null ? "" : peer.GetName() ?? "";
                 if (name.Trim().Length == 0 || name.StartsWith("Avalonia.", StringComparison.Ordinal) || name.StartsWith("Marabook.", StringComparison.Ordinal))
-                    unnamed.Add("« " + name + " » " + (button.Content == null ? "(vide)" : button.Content.GetType().Name) + (button.Tag == null ? "" : " #" + button.Tag) + " bulle=" + ToolTip.GetTip(button)
-                        + " dans " + (button.GetVisualParent() == null ? "?" : button.GetVisualParent().GetType().Name));
+                    unnamed.Add("« " + name + " » " + (button.Content == null ? "(vide)" : button.Content.GetType().Name) + (button.Tag == null ? "" : " #" + button.Tag)
+                        + (button.Content is TextBlock ? " texte=« " + ((TextBlock)button.Content).Text + " » segments=" + (((TextBlock)button.Content).Inlines == null ? 0 : ((TextBlock)button.Content).Inlines.Count) : "") + " bulle=" + ToolTip.GetTip(button)
+                        + " dans " + ProbeAncestors(button));
             }
             return unnamed;
+        }
+
+        private static string ProbeAncestors(Visual visual)
+        {
+            var chain = new List<string>();
+            var up = visual.GetVisualParent();
+            for (var i = 0; i < 6 && up != null; i++, up = up.GetVisualParent())
+            {
+                var control = up as Control;
+                chain.Add(up.GetType().Name + (control != null && control.Tag != null ? "#" + control.Tag : ""));
+            }
+            // …et ce qui est écrit autour (deux crans plus haut) : de quoi reconnaître un toast ou un bandeau.
+            var around = visual.GetVisualParent() == null ? null : visual.GetVisualParent().GetVisualParent();
+            var near = around == null ? "" : string.Join(" / ", around.GetVisualDescendants().OfType<TextBlock>().Select(delegate(TextBlock b) { return b.Text ?? ""; }).Where(delegate(string t) { return t.Length > 0; }).Take(3).ToArray());
+            return string.Join(" < ", chain.ToArray()) + (near.Length == 0 ? "" : " [" + (near.Length > 90 ? near.Substring(0, 90) : near) + "]");
         }
 
         private static void ProbeButtonNames(Window window, string where)
@@ -66,6 +82,10 @@ namespace Marabook.App
             Console.WriteLine("-- revue 2.0.0 (24/12) : le clavier reste dans la fenêtre ouverte");
             var project = shell.Project;
             var writings = project.Category(Project.KeyWritings);
+            // La démo garde le voile de l'accueil sur la coquille, et une sonde d'avant a pu laisser un accueil
+            // ouvert : le voile se lève (l'éditeur doit pouvoir prendre le focus), l'accueil reste où il est.
+            shell.HideVeilForProbe();
+            await Settle();
             var text = SceneText("Écrit de la sonde de revue", "Un paragraphe.");
             text.Parent = writings;
             writings.Children.Add(text);
@@ -106,6 +126,41 @@ namespace Marabook.App
                 menu = shell.EditMenuOpenedForProbe();
                 Check(ProbeFlat(text) != before && menu[0] && !menu[1], "…rétablie, c'est de nouveau « Annuler » (" + menu[0] + ", " + menu[1] + ")");
 
+                // — Les quatre lignes de la revue, TAPÉES dans un écrit neuf (la majuscule automatique et le correcteur).
+                var dialogue = SceneText("Dialogues de la sonde de revue", "");
+                dialogue.Parent = writings;
+                writings.Children.Add(dialogue);
+                try
+                {
+                    shell.Binder.Rebuild();
+                    shell.Binder.SelectItem(dialogue.Id, true);
+                    for (var i = 0; i < 5; i++) await Settle();
+                    var page = shell.GetVisualDescendants().OfType<ComposedView>().FirstOrDefault(delegate(ComposedView v) { return v.IsEffectivelyVisible; });
+                    if (page != null) page.Focus();
+                    await Settle();
+                    var lines = new[] { "— Tu viens ? demanda-t-il.", "« Viens ! » dit-elle.", "Elle hesita… puis partit.", "Il dort ! puis il se lève." };
+                    for (var n = 0; n < lines.Length; n++)
+                    {
+                        if (n > 0) ProbeKeyPress(shell, Key.Enter, RawInputModifiers.None);
+                        foreach (var letter in lines[n]) Avalonia.Headless.HeadlessWindowExtensions.KeyTextInput(shell, letter.ToString());
+                        await Settle();
+                    }
+                    var typed = ProbeFlat(dialogue).Replace('\u00A0', ' ').Replace('\u202F', ' ');
+                    Check(typed == "— Tu viens ? demanda-t-il.\n« Viens ! » dit-elle.\nElle hesita… puis partit.\nIl dort ! Puis il se lève.",
+                        "tapées dans un écrit neuf : l'incise garde sa minuscule (tiret, guillemets, « … »), « Puis » prend sa capitale dans la narration (" + typed.Replace("\n", " ⏎ ") + ")");
+                    await Task.Delay(2500); // le correcteur passe : « hesita… » se souligne
+                    for (var i = 0; i < 3; i++) await Settle();
+                    Shot(page, "revue2412-dialogues.png");
+                }
+                finally
+                {
+                    writings.Children.Remove(dialogue);
+                    shell.Binder.Rebuild();
+                    shell.Binder.SelectItem(text.Id, true);
+                    for (var i = 0; i < 5; i++) await Settle();
+                }
+                view = shell.GetVisualDescendants().OfType<ComposedView>().FirstOrDefault(delegate(ComposedView v) { return v.IsEffectivelyVisible; }) ?? view;
+
                 var openers = new List<KeyValuePair<string, Action>>
                 {
                     new KeyValuePair<string, Action>("l'aide", delegate { shell.OpenHelpTopic(MainWindow.HelpBookNow().Topics[0], 0); }),
@@ -144,6 +199,10 @@ namespace Marabook.App
                 // L'accueil n'a pas l'habit des dialogues, mais il s'ouvre aussi par-dessus l'éditeur.
                 view.Focus();
                 await Settle();
+                var kept = ProbeOpenWindows().OfType<WelcomeWindow>().FirstOrDefault(); // (resté d'une sonde d'avant)
+                if (kept != null) ProbeButtonNames(kept, "l'accueil resté ouvert");
+                foreach (var old in ProbeOpenWindows().OfType<WelcomeWindow>()) old.Release();
+                await Settle();
                 shell.ShowWelcome();
                 for (var i = 0; i < 4; i++) await Settle();
                 var welcome = ProbeOpenWindows().OfType<WelcomeWindow>().FirstOrDefault();
@@ -159,8 +218,9 @@ namespace Marabook.App
                     await Settle();
                     Check(ProbeFlat(text) == before, "l'accueil : une lettre tapée ne change pas l'écrit derrière");
                     // (Son voile retire le focus à l'éditeur dès l'ouverture : il n'y a rien à lui rendre.)
-                    welcome.Close();
+                    welcome.Release();
                     for (var i = 0; i < 3; i++) await Settle();
+                    shell.HideVeilForProbe();
                 }
 
                 // — « Ouvrir le dossier » des rapports de plantage : par le système où l'on tourne, et il dit s'il échoue.
