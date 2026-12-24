@@ -267,6 +267,7 @@ namespace Marabook.App
                 await Settle();
                 // MARABOOK_PROBE_ONLY=export : la sonde de l'export seule (mise au point, 18/11).
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "genealogie") { await ProbeGenealogyBonds(); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "revue2412") { await ProbeRevue2412(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "sections") { await ProbeSections(); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "aide") { await ProbeTutorial(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "export") { await ProbeExport(shell); throw new OperationCanceledException(); }
@@ -2905,6 +2906,7 @@ namespace Marabook.App
                 await ProbeLot28(shell);     // repasse du Tableau, « Précédent » sur les écrans basculés, sélection multiple, skins (2.0.0, 21/11)
                 await ProbeAtelier(shell);   // la section Outils : l'Atelier, PDFaah, Chop-Chop, Unlocker, contrôles (2.0.0, 21/11)
                 await ProbeLot30(shell);     // clic droit, palette, Préférences, Atelier en tuiles, outils PDF, WGYC (2.0.0, 22/11)
+                await ProbeRevue2412(shell); // revue 2.0.0 : le clavier reste dans la fenêtre ouverte, et la suite (24/12)
                 await ProbeAccessibility(shell); // zoom, focus, daltonisme, police, curseur, liens, lecteur d'écran (2.0.0, 22/11)
                 await ProbeLot31(shell);     // correctifs des skins premium, correctifs généraux (2.0.0, 25/11)
                 await ProbeMuseum(shell);    // la série « Museum » : trois skins PREMIUM et leurs trois options (2.0.0, 24/11)

@@ -67,9 +67,10 @@ namespace Marabook.App
         {
             if (_installed) return;
             _installed = true;
-            ContentControl.ContentProperty.Changed.AddClassHandler<Window>(delegate(Window window, AvaloniaPropertyChangedEventArgs e) { Dress(window); });
+            ContentControl.ContentProperty.Changed.AddClassHandler<Window>(delegate(Window window, AvaloniaPropertyChangedEventArgs e) { Dress(window); KeepKeyboard(window); });
             Visual.IsVisibleProperty.Changed.AddClassHandler<Window>(delegate(Window window, AvaloniaPropertyChangedEventArgs e)
             {
+                KeepKeyboard(window);
                 if (!Applies(window)) return;
                 if (window.IsVisible) { Dress(window); Reserve(window); }
                 RefreshOwnerOf(window);
@@ -152,6 +153,73 @@ namespace Marabook.App
             Visual visual;
             var effect = owner != null && Blurred.TryGetValue(owner, out visual) ? visual.Effect as BlurEffect : null;
             return effect == null ? 0 : effect.Radius;
+        }
+
+        // ================================================================ le clavier suit la fenêtre
+
+        private static readonly ConditionalWeakTable<Window, object> Keyboarded = new ConditionalWeakTable<Window, object>();
+        private static readonly ConditionalWeakTable<Window, IInputElement> FocusBefore = new ConditionalWeakTable<Window, IInputElement>();
+
+        /// <summary>LE CLAVIER SUIT LA FENÊTRE (24/12, revue 2.0.0) : le focus d'Avalonia est UN pour toute
+        /// l'application. Une fenêtre qui s'ouvrait sans le prendre le laissait à l'éditeur derrière elle :
+        /// les lettres s'écrivaient dans le manuscrit, et Échap n'arrivait jamais jusqu'à elle. Toute
+        /// fenêtre ouverte par-dessus une autre (et l'accueil) prend donc le focus à l'ouverture, si son
+        /// dialogue ne l'a pas déjà placé, et le rend à la fermeture à qui l'avait.</summary>
+        private static void KeepKeyboard(Window window)
+        {
+            if (window == null || window is MainWindow || window is LaunchSplash) return;
+            object done;
+            if (Keyboarded.TryGetValue(window, out done)) return;
+            Keyboarded.Add(window, string.Empty);
+            // Après les « Opened » du dialogue lui-même : s'il pose son focus, on ne le lui prend pas.
+            window.Opened += delegate { Dispatcher.UIThread.Post(delegate { TakeKeyboard(window); }, DispatcherPriority.Loaded); };
+            // Après les « Closed » de qui l'a ouverte : l'accueil lève d'abord son voile, sous lequel rien ne prend le focus.
+            window.Closed += delegate { Dispatcher.UIThread.Post(delegate { GiveKeyboardBack(window); }, DispatcherPriority.Loaded); };
+        }
+
+        private static bool Holds(Window window, IInputElement element)
+        {
+            var visual = element as Visual;
+            return visual != null && (ReferenceEquals(visual, window) || ReferenceEquals(TopLevel.GetTopLevel(visual), window));
+        }
+
+        private static void TakeKeyboard(Window window)
+        {
+            if (!window.IsVisible || (window.Owner == null && !(window is WelcomeWindow))) return;
+            var manager = window.FocusManager;
+            var focused = manager == null ? null : manager.GetFocusedElement();
+            if (Holds(window, focused)) return;
+            FocusBefore.Remove(window);
+            if (focused != null) FocusBefore.Add(window, focused);
+            // Le premier élément qu'atteindrait Tab. Si c'est un bouton, on ne le prend pas : Entrée y
+            // deviendrait un clic, et volerait la touche au bouton par défaut — celui-ci d'abord, sinon
+            // la fenêtre elle-même (Tab, Échap, Entrée et F1 y répondent comme avant).
+            var first = KeyboardNavigationHandler.GetNext(window, NavigationDirection.Next);
+            if (!Holds(window, first) || first is Button)
+            {
+                first = null;
+                foreach (var button in window.GetVisualDescendants())
+                {
+                    var candidate = button as Button;
+                    if (candidate != null && candidate.IsDefault && candidate.IsEffectivelyVisible && candidate.IsEffectivelyEnabled && candidate.Focusable) { first = candidate; break; }
+                }
+            }
+            if (first != null && first.Focus()) return;
+            window.Focusable = true;
+            window.Focus();
+        }
+
+        private static void GiveKeyboardBack(Window window)
+        {
+            IInputElement before;
+            if (!FocusBefore.TryGetValue(window, out before)) return;
+            FocusBefore.Remove(window);
+            var visual = before as Visual;
+            var top = visual == null ? null : TopLevel.GetTopLevel(visual);
+            if (top == null || top.FocusManager == null || !visual.IsEffectivelyVisible) return;
+            // Le dialogue a pu envoyer le focus ailleurs en se fermant (ouvrir par le nom) : on n'y touche pas.
+            var now = top.FocusManager.GetFocusedElement();
+            if (now == null || Holds(window, now)) before.Focus();
         }
 
         private static void Dress(Window window)

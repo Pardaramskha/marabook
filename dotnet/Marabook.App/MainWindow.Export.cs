@@ -32,6 +32,10 @@ namespace Marabook.App
             OpenExportManager(ScopeOf(_current), null);
         }
 
+        /// <summary>Sonde : le gestionnaire et les Préférences, ouverts comme par leur menu.</summary>
+        internal void OpenExportManagerForProbe() { OpenExportManager(); }
+        internal void OpenPreferencesForProbe() { OpenPreferences(); }
+
         /// <summary>Fichier › Exporter › L'écrit sélectionné… : le gestionnaire, cet écrit déjà coché.</summary>
         private void ExportCurrentItem()
         {
