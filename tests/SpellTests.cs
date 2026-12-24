@@ -77,6 +77,25 @@ namespace Marabook.Tests
             host.Add(checker);
             t.Equal(0, host.Run(Document("« Attends, je vole vraim… » Ça sent le brûl... dit-il."), null).Count, "un mot coupé par des points de suspension se tait");
             t.Equal(1, host.Run(Document("Il chateau … vraiment."), null).Count, "…mais une faute suivie d'une espace puis de points reste signalée");
+            // 24/12 (revue 2.0.0) : l'exception ne vaut que pour le DÉBUT d'un mot connu — « hesita… » est une
+            // faute, pas une parole coupée, et collée aux points elle n'était jamais signalée.
+            t.Equal(1, host.Run(Document("Elle hesita… puis partit."), null).Count, "une faute collée à « … » est signalée (hesita…)");
+            t.Equal(1, host.Run(Document("Elle hesita... puis partit."), null).Count, "…à trois points tapés aussi");
+            t.Equal(0, host.Run(Document("Ils mangeaie… Elle répondi... Des chev… Vraim… Les centimèt…"), null).Count, "le début d'une forme fléchie ou d'un mot à capitale reste une parole coupée");
+            t.Check(engine.StartsKnown("vraim") && engine.StartsKnown("brûl") && engine.StartsKnown("mangeaie") && engine.StartsKnown("Vraim") && !engine.StartsKnown("hesita") && !engine.StartsKnown("xqz") && !engine.StartsKnown(""),
+                "le début d'un mot connu : un radical, ou une forme tirée d'un radical par un suffixe");
+            var taught = new SpellChecker(engine);
+            taught.ProjectWords.Add(LexiconEntry.Simple("Zorglubien"));
+            var taughtHost = new CheckerHost();
+            taughtHost.Add(taught);
+            t.Equal(0, taughtHost.Run(Document("— Un Zorglu… commença-t-il."), null).Count, "…le début d'un mot du lexique du projet aussi");
+            // La recherche par préfixe ne doit pas ralentir la frappe : un long texte semé de points de suspension.
+            var longText = new System.Text.StringBuilder();
+            for (var n = 0; n < 400; n++) longText.Append("Elle hesita… puis partit vraim… sans un mot, et le vent brûl... tout sur son passage. Zxqv… Mangeaie… ");
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            for (var n = 0; n < 5; n++) checker.CheckText(longText.ToString());
+            timer.Stop();
+            t.Info("correcteur, 5 passes sur " + longText.Length + " caractères (2 000 mots coupés) : " + timer.ElapsedMilliseconds + " ms");
             t.Equal(0, host.Run(Document("Chuuuuut, c'est trooooop beau, jamaiiiiis, galèèèère, aaaah !"), null).Count, "un allongement expressif se tait");
             t.Equal(1, host.Run(Document("Un chatttteau."), null).Count, "…pas une faute allongée");
             t.Equal(0, host.Run(Document("C'est gé-nial ! Vi-si-ter, détacha-t-il."), null).Count, "un mot détaché en syllabes se tait");

@@ -127,13 +127,15 @@ namespace Marabook.Correction
                 // Les licences de la fiction (1.0.5, relevées sur « Le serment
                 // des gardiens du feu ») — jamais une faute :
                 // — un mot COUPÉ par des points de suspension (« je vole
-                //   vraim… ») : la parole s'interrompt, le fragment se tait ;
+                //   vraim… ») : la parole s'interrompt, le fragment se tait —
+                //   s'il est bien le DÉBUT d'un mot connu, dictionnaire ou
+                //   lexique (24/12) : « hesita… » est une faute, et se signale ;
                 // — un ALLONGEMENT expressif (« chuuuuut », « trooooop ») : les
                 //   lettres triplées ramenées à une ou deux donnent un mot
                 //   connu ;
                 // — un mot DÉTACHÉ en syllabes (« gé-nial », « Vi-si-ter ») :
                 //   les segments recollés donnent un mot connu.
-                if (CutByEllipsis(text, token.CoreEnd)) continue;
+                if (CutByEllipsis(text, token.CoreEnd) && StartsKnown(core)) continue;
                 if (Lengthened(core)) continue;
                 if (token.CoreParts.Length > 1 && Known(core.Replace("-", "").Replace("\u2011", ""))) continue;
 
@@ -163,6 +165,18 @@ namespace Marabook.Correction
         public bool Knows(string word)
         {
             return !string.IsNullOrEmpty(word) && (_engine.Accepts(word) || Learned(word));
+        }
+
+        /// <summary>Le fragment ouvre-t-il un mot connu — du moteur, ou appris
+        /// (lexique du projet, lexique global) ?</summary>
+        private bool StartsKnown(string fragment)
+        {
+            if (_engine.StartsKnown(fragment)) return true;
+            Learned(fragment); // (remplit les clés apprises)
+            var key = FrenchTokenizer.Fold(fragment);
+            foreach (var learned in _learnedKeys)
+                if (learned.StartsWith(key, StringComparison.Ordinal)) return true;
+            return false;
         }
 
         private bool Known(string word)
