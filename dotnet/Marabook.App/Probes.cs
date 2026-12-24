@@ -2969,7 +2969,7 @@ namespace Marabook.App
                 "Pile : les sections Écriture, Encyclopédie, Structure, Outils dans l'ordre (" + joined + ")");
             Check(rows.IndexOf("Écrits") == rows.IndexOf("Écriture") + 1 && rows.IndexOf("Recherche") == rows.IndexOf("Écrits") + 1, "…Écrits puis Recherche sous Écriture");
             Check(rows.IndexOf("Fiches") == rows.IndexOf("Encyclopédie") + 1 && rows.IndexOf("Dictionnaire") == rows.IndexOf("Fiches") + 1, "…Fiches puis Dictionnaire sous Encyclopédie");
-            Check(rows.IndexOf("Plans") == rows.IndexOf("Structure") + 1 && rows.IndexOf("Atelier") == rows.IndexOf("Outils") + 1 && rows.IndexOf(BinderView.UnderConstruction) < 0, "…Plans sous Structure, l'Atelier sous Outils (plus d'« En construction »)");
+            Check(rows.IndexOf("Plans") == rows.IndexOf("Structure") + 1 && rows.IndexOf("Atelier") == rows.IndexOf("Outils") + 1 && rows.IndexOf("En construction") < 0, "…Plans sous Structure, l'Atelier sous Outils (plus d'« En construction »)");
             Check(rows.Count >= 2 && rows[rows.Count - 1] == "Corbeille" && rows[rows.Count - 2] == "—", "…la Corbeille en dernier, derrière un simple filet");
             shell.Binder.ToggleSectionForProbe("Encyclopédie");
             await Settle();

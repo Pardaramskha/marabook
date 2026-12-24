@@ -542,7 +542,6 @@ namespace Marabook.App
             new PileSection { Name = null, Keys = new[] { Project.KeyTrash } }
         };
 
-        public const string UnderConstruction = "En construction";
         /// <summary>22/11 (Rémi) : au lancement, avant tout geste, la section Outils est REPLIÉE —
         /// elle s'ouvre d'un clic sur son nom, ou dès qu'on ouvre un de ses éléments.</summary>
         internal static readonly HashSet<string> CollapsedSections = new HashSet<string> { "Outils" };
@@ -665,31 +664,38 @@ namespace Marabook.App
                         var root = RootByKey(key);
                         if (root != null && RootShown(root)) roots.Add(root);
                     }
-                    if (section.Name == null)
+                    // Les entrées FIXES de la section, qui ne sont pas des racines du projet : l'Atelier (21/11),
+                    // les Relectures (02/12) et le Centre d'aide (21/12) sous Outils ; le graphe relationnel
+                    // (1.1.0, 28/10) et le Profiler sous l'Encyclopédie — des pages comme les autres :
+                    // sélectionnables, dans l'historique et les onglets.
+                    var pages = new List<BinderItem>();
+                    if (section.Name == "Outils")
                     {
-                        if (roots.Count == 0) continue;
-                        _tree.Items.Add(DividerRow());
+                        if (AtelierItem != null) pages.Add(AtelierItem);
+                        if (ReviewsItem != null) pages.Add(ReviewsItem);
+                        if (HelpItem != null) pages.Add(HelpItem);
                     }
+                    else if (section.Name == "Encyclopédie" && GraphItem != null && Profiles.Enabled(Profiles.Graph))
+                    {
+                        pages.Add(GraphItem);
+                        if (ProfilerItem != null) pages.Add(ProfilerItem);
+                    }
+                    // UNE SECTION SANS RIEN À MONTRER NE PARAÎT PAS, titre compris (24/12, revue 2.0.0) : en
+                    // profil Éditeur·ice, les Plans masqués laissaient « Structure » seule, avec « En construction ».
+                    if (roots.Count == 0 && pages.Count == 0) continue;
+                    if (section.Name == null) _tree.Items.Add(DividerRow());
                     else
                     {
                         var collapsed = CollapsedSections.Contains(section.Name);
                         _tree.Items.Add(SectionRow(section.Name, collapsed, roots.Count));
                         if (collapsed) { foreach (var root in roots) placed.Add(root); continue; }
-                        // La section Outils (21/11) : l'Atelier, sa première page ; « En construction » tant qu'il n'est pas posé.
-                        if (roots.Count == 0 && !(section.Name == "Outils" && AtelierItem != null)) _tree.Items.Add(UnderConstructionRow());
                     }
                     foreach (var root in roots)
                     {
                         _tree.Items.Add(BuildNode(root));
                         placed.Add(root);
                     }
-                    // Le graphe relationnel (1.1.0, 28/10) : une entrée fixe
-                    // sous le Dictionnaire — pas un item du projet.
-                    if (section.Name == "Outils" && AtelierItem != null) _tree.Items.Add(BuildNode(AtelierItem)); // une page, comme le graphe
-                    if (section.Name == "Outils" && ReviewsItem != null) _tree.Items.Add(BuildNode(ReviewsItem)); // les Relectures (02/12)
-                    if (section.Name == "Outils" && HelpItem != null) _tree.Items.Add(BuildNode(HelpItem)); // le Centre d'aide (21/12)
-                    if (section.Name == "Encyclopédie" && ProfilerItem != null && GraphItem != null && Profiles.Enabled(Profiles.Graph)) { _tree.Items.Add(BuildNode(GraphItem)); _tree.Items.Add(BuildNode(ProfilerItem)); }
-                    else if (section.Name == "Encyclopédie" && GraphItem != null && Profiles.Enabled(Profiles.Graph)) _tree.Items.Add(BuildNode(GraphItem)); // une racine comme les autres : sélectionnable, dans l'historique et les onglets
+                    foreach (var page in pages) _tree.Items.Add(BuildNode(page));
                 }
                 // Une racine qu'aucune section ne nomme (un .plot plus récent) :
                 // jamais perdue, posée à la suite.
@@ -777,25 +783,6 @@ namespace Marabook.App
                 Rebuild();
             };
             return new TreeViewItem { Header = row, Focusable = false };
-        }
-
-        /// <summary>La section Outils n'a encore rien : « En construction ».</summary>
-        private static TreeViewItem UnderConstructionRow()
-        {
-            return new TreeViewItem
-            {
-                Header = new TextBlock
-                {
-                    Text = UnderConstruction,
-                    Foreground = Chrome.FaintText,
-                    FontSize = 12,
-                    FontStyle = FontStyle.Italic,
-                    Margin = new Thickness(18, 1, 0, 3),
-                    Tag = "under-construction" // sonde
-                },
-                IsEnabled = false,
-                Focusable = false
-            };
         }
 
         // L'en-tête surligné pendant un menu contextuel (batch 28).

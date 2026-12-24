@@ -162,6 +162,39 @@ namespace Marabook.App
                     welcome.Close();
                     for (var i = 0; i < 3; i++) await Settle();
                 }
+
+                // — La Pile sous chaque profil : une section qui n'a rien à montrer n'y paraît pas, titre compris.
+                var profileBefore = AppSettings.Profile;
+                var hiddenBefore = new List<string>(AppSettings.HiddenFeatures);
+                var collapsedBefore = new List<string>(BinderView.CollapsedSections);
+                try
+                {
+                    BinderView.CollapsedSections.Clear();
+                    var titles = new HashSet<string> { "Écriture", "Encyclopédie", "Structure", "Univers", "Outils" };
+                    foreach (var profile in new[] { null, Profiles.Writer, Profiles.Publisher, Profiles.Everything, Profiles.Custom })
+                    {
+                        if (profile == null) { AppSettings.Profile = null; Profiles.Notify(); } else Profiles.Choose(profile);
+                        shell.Binder.Rebuild();
+                        await Settle();
+                        var rows = shell.Binder.TopRowsForProbe();
+                        var empty = new List<string>();
+                        for (var i = 0; i < rows.Count; i++)
+                            if (titles.Contains(rows[i]) && (i == rows.Count - 1 || titles.Contains(rows[i + 1]) || rows[i + 1] == "—" || rows[i + 1] == "En construction")) empty.Add(rows[i]);
+                        Check(empty.Count == 0 && !rows.Contains("En construction"),
+                            "la Pile, profil « " + (profile ?? "aucun") + " » : aucune section vide, pas d'« En construction »" + (empty.Count == 0 ? "" : " — vide : " + string.Join(", ", empty.ToArray())) + " (" + string.Join(" | ", rows.ToArray()) + ")");
+                        if (profile == Profiles.Publisher) Check(!rows.Contains("Structure") && !rows.Contains("Plans") && rows.Contains("Outils") && rows.Contains("Atelier"),
+                            "…Éditeur·ice : les Plans masqués, la section Structure s'en va avec eux ; Outils garde ses entrées fixes");
+                    }
+                }
+                finally
+                {
+                    AppSettings.Profile = profileBefore;
+                    Profiles.LoadHidden(hiddenBefore);
+                    Profiles.Notify();
+                    BinderView.CollapsedSections.Clear();
+                    foreach (var name in collapsedBefore) BinderView.CollapsedSections.Add(name);
+                    shell.Binder.Rebuild();
+                }
             }
             finally
             {
