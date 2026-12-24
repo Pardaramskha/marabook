@@ -67,8 +67,28 @@ namespace Marabook.Persistence
 
         public static bool Exists(string name)
         {
+            return Existing(name) != null;
+        }
+
+        /// <summary>Le fichier du modèle de ce nom, SANS TENIR COMPTE DE LA CASSE
+        /// (24/12, revue 2.0.0) : Windows et macOS confondent « Roman » et
+        /// « roman », Linux non — File.Exists y répondait donc autrement, et un
+        /// second modèle naissait à côté du premier. La règle est maintenant la
+        /// même partout : on compare aux noms présents dans le dossier.</summary>
+        private static string Existing(string name)
+        {
             var clean = CleanName(name);
-            return clean.Length > 0 && File.Exists(PathFor(clean));
+            if (clean.Length == 0) return null;
+            try
+            {
+                var folder = Folder();
+                if (!Directory.Exists(folder)) return null;
+                foreach (var path in Directory.GetFiles(folder, "*" + PlotFile.Extension))
+                    if (string.Equals(Path.GetFileNameWithoutExtension(path), clean, StringComparison.OrdinalIgnoreCase)) return path;
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return null;
         }
 
         /// <summary>Le cadre du projet, vidé de ce qui y est écrit. Le projet d'origine n'est pas touché.</summary>
@@ -162,9 +182,28 @@ namespace Marabook.Persistence
             skeleton.Name = clean;
             Directory.CreateDirectory(Folder());
             var path = PathFor(clean);
+            var twin = Existing(clean); // le même nom, à la casse près
             PlotFile.Save(skeleton, path, true);
+            // Là où la casse compte, l'ancien fichier est resté à côté du nouveau : il s'en va, le modèle
+            // est REMPLACÉ. (Ailleurs les deux noms désignent le même fichier, qui vient d'être réécrit.)
+            if (twin != null && !string.Equals(twin, path, StringComparison.Ordinal) && Distinct(twin, path))
+                try { File.Delete(twin); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             try { if (File.Exists(path + ".bak")) File.Delete(path + ".bak"); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             return path;
+        }
+
+        /// <summary>Deux chemins qui ne diffèrent que par la casse sont-ils deux fichiers ? Oui si le
+        /// dossier les liste tous les deux.</summary>
+        private static bool Distinct(string a, string b)
+        {
+            bool seenA = false, seenB = false;
+            foreach (var path in Directory.GetFiles(Folder(), "*" + PlotFile.Extension))
+            {
+                var file = Path.GetFileName(path);
+                if (string.Equals(file, Path.GetFileName(a), StringComparison.Ordinal)) seenA = true;
+                if (string.Equals(file, Path.GetFileName(b), StringComparison.Ordinal)) seenB = true;
+            }
+            return seenA && seenB;
         }
 
         /// <summary>Un projet NEUF bâti sur ce modèle : sans nom, sans date, sans fichier.</summary>

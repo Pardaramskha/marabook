@@ -392,6 +392,12 @@ namespace Marabook.Tests
                 ProjectTemplates.Delete(wordsPath);
                 ProjectTemplates.Save(project, "Roman en trois actes");
                 t.Check(ProjectTemplates.All().Count == 1, "enregistrer sous le même nom remplace");
+                // 24/12 (revue 2.0.0) : la casse ne fait pas un autre modèle, même là où le système la distingue (Linux).
+                ProjectTemplates.Save(project, "ROMAN EN TROIS ACTES");
+                t.Check(ProjectTemplates.All().Count == 1 && ProjectTemplates.Exists("Roman en trois actes") && ProjectTemplates.Exists("roman EN trois ACTES"),
+                    "…sous un nom qui ne diffère que par la casse aussi : pas de second modèle (" + ProjectTemplates.All().Count + ")");
+                path = ProjectTemplates.Save(project, "Roman en trois actes");
+                t.Check(ProjectTemplates.All().Count == 1 && File.Exists(path), "…et le nom d'origine le reprend de même");
                 t.Check(ProjectTemplates.CleanName(" a/b:c? ") == "a_b_c_" && ProjectTemplates.CleanName("   ") == "" && !ProjectTemplates.Exists(""), "un nom de modèle devient un nom de fichier sûr");
                 // 25/11 : la même liste d'interdits sur les trois systèmes (FileNames), pas celle du système où l'on tourne.
                 t.Check(FileNames.Replace("a\\b<c>d|e*f\"g\th.png") == "a_b_c_d_e_f_g_h.png", "les caractères que Windows refuse sont remplacés sur tous les systèmes, l'extension gardée");
