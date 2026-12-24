@@ -110,7 +110,10 @@ namespace Marabook.Model
                     {
                         Kind = SearchField.KindParagraph,
                         Label = "¶ " + (p + 1),
-                        Text = PivotEdit.FlatText(paragraph),
+                        // Une section personnalisée (agrégat) n'est pas du texte d'auteur (24/12, Rémi) : sa marque
+                        // « {{agregat|…}} » est blanchie à longueur égale — la recherche, le remplacement, les mots
+                        // inconnus et le suivi des noms ne la lisent plus, et les positions restent celles du texte.
+                        Text = item.Kind == ItemKind.Sheet ? SheetSections.Mask(PivotEdit.FlatText(paragraph)) : PivotEdit.FlatText(paragraph),
                         ParagraphIndex = p,
                         NoProofRanges = NoProofOf(paragraph)
                     };

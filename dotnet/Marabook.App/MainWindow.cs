@@ -3678,7 +3678,10 @@ namespace Marabook.App
             UpdateInspector();
             UpdateStats();
             _searchPanel.SetCurrent(item);
-            _versionsPanel.SetCurrent(item);
+            // Le panneau Versions FERMÉ ne se rebâtit pas (24/12) : il recomptait les mots de l'écrit et pesait ses
+            // instantanés à chaque ouverture (270 ms sur 250 pages), pour un panneau qu'on ne regarde pas. Il se
+            // met à jour quand on l'ouvre (SetRightPanel) — et tout de suite s'il est à l'écran.
+            _versionsPanel.SetCurrent(item, _versionsHost.IsVisible);
         }
 
         /// <summary>True when the center already displays THIS item's view —
@@ -3771,7 +3774,10 @@ namespace Marabook.App
                 _editor.FolioOffset = ComputeFolioOffset(item);
                 _editor.FigureOffset = ComputeFigureOffset(item);
                 _editor.Decor = PageDecor.For(item, _project);
-                _editor.ApplyPageSetup(item.Page ?? _project.Page);
+                // La page de CET écrit, posée sans recomposer (24/12) : ApplyPageSetup recomposait d'abord l'écrit
+                // qu'on QUITTE, encore attaché, avec la page du suivant — un travail jeté l'instant d'après par
+                // LoadItem (280 ms en sortant d'un très long écrit). LoadItem compose l'écrit ouvert, une fois.
+                _editor.SetPageSetupForLoad(item.Page ?? _project.Page);
                 _editor.LoadItem(item);
                 _editor.RefreshPlanButton(); // « Plan » si une colonne le raconte (b35)
                 _editor.IsVisible = true;
@@ -4062,7 +4068,31 @@ namespace Marabook.App
             _quickOpen.Sesame = SaySesame;
             _quickOpen.DevAscension = delegate { OfferWorld(null, true); };
             _quickOpen.DevLauncher = delegate { LaunchSplash.Preview(this); };
-            _quickOpen.Show(_project, delegate(string id) { _binder.SelectItem(id); });
+            _quickOpen.Show(_project, delegate(string id) { _binder.SelectItem(id); }, QuickDestinations());
+        }
+
+        /// <summary>Ce qui répond à son nom dans la palette sans être un élément du projet (24/12, Rémi) : les
+        /// pages de la Pile et, nommément, chaque outil de l'Atelier.</summary>
+        internal List<QuickDestination> QuickDestinations()
+        {
+            var list = new List<QuickDestination>();
+            if (Profiles.Enabled(Profiles.Graph))
+            {
+                list.Add(new QuickDestination { Title = _graphItem.Title, Path = "Encyclopédie", Item = _graphItem, Open = delegate { _binder.SelectItem(GraphItemId, true); } });
+                list.Add(new QuickDestination { Title = _profilerItem.Title, Path = "Encyclopédie", Item = _profilerItem, Open = delegate { _binder.SelectItem(ProfilerItemId, true); } });
+            }
+            if (_binder.AtelierItem != null) list.Add(new QuickDestination { Title = _atelierItem.Title, Path = "Outils", Item = _atelierItem, Open = ShowAtelier });
+            if (_binder.ReviewsItem != null) list.Add(new QuickDestination { Title = _reviewsItem.Title, Path = "Outils", Item = _reviewsItem, Open = ShowReviews });
+            if (_binder.HelpItem != null) list.Add(new QuickDestination { Title = _helpItem.Title, Path = "Outils", Item = _helpItem, Open = ShowHelpCenter });
+            list.Add(new QuickDestination { Title = "Journal perso", Path = "Pile", Icon = "journal-perso", Open = ShowJournal });
+            if (_binder.AtelierItem != null)
+                foreach (var screen in AtelierView.Screens)
+                {
+                    var key = screen.Key;
+                    var box = screen.Box == null ? null : AtelierView.ScreenByKey(screen.Box);
+                    list.Add(new QuickDestination { Title = screen.Title, Path = box == null ? "Atelier" : "Atelier › " + box.Title, Icon = screen.Icon, Open = delegate { ShowAtelier(); _atelierView.OpenTool(key); } });
+                }
+            return list;
         }
 
         /// <summary>LE SÉSAME (25/11/2026, Rémi) : « Je veux un monde meilleur », tapé seul dans la palette
@@ -4363,8 +4393,38 @@ namespace Marabook.App
             ScheduleAchievementCheck(); // états, épingles, fiches, plans…
         }
 
+        private DispatcherTimer _sectionsTimer;
+
+        /// <summary>LES AGRÉGATS RESTÉS À L'ÉCRAN (24/12, Rémi) : la liste d'un agrégat se calcule à l'affichage de sa
+        /// fiche. Une fiche qui RESTE affichée — épinglée au rail, dans le volet scindé, ou au centre pendant qu'on
+        /// écrit dans le volet — ne se réaffiche pas : toute modification du projet la fait donc recalculer, un
+        /// instant après la dernière frappe (rien ne se passe si aucune fiche montrée ne porte d'agrégat).</summary>
+        private void TouchSections()
+        {
+            var pinned = _sidePin != null && _sidePin.Kind == ItemKind.Sheet && _pinnedHost != null && _pinnedHost.IsVisible && _sidePin.Document != null
+                && SheetSections.Find(_sidePin.Document.ToPlainText() ?? "").Count > 0;
+            var shown = (_sheetView != null && _sheetView.IsVisible && _sheetView.HasSections) || (SplitOpen && _split.SheetHasSections);
+            if (!pinned && !shown) return;
+            if (_sectionsTimer == null)
+            {
+                _sectionsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+                _sectionsTimer.Tick += delegate { _sectionsTimer.Stop(); RefreshShownSections(); };
+            }
+            _sectionsTimer.Stop();
+            _sectionsTimer.Start();
+        }
+
+        internal void RefreshShownSections()
+        {
+            if (_project == null) return;
+            if (_sidePin != null && _sidePin.Kind == ItemKind.Sheet) RefreshSidePin();
+            if (_sheetView != null && _sheetView.IsVisible) _sheetView.RefreshSections();
+            if (SplitOpen) _split.RefreshSections();
+        }
+
         private void MarkDirty()
         {
+            TouchSections();
             if (_graphView != null) _graphView.Stale = true; // le graphe se recalculera à sa prochaine ouverture (28/10)
             _recoveryDirty = true; // le secours suit chaque modification (18/09)
             if (_dirty) return;
@@ -4833,6 +4893,12 @@ namespace Marabook.App
             {
                 name = _current.Title;
                 if (_current.Page != null) setup = _current.Page;
+                // Une fiche qui porte un agrégat s'imprime avec sa liste, figée (24/12, Rémi) — jamais avec sa marque.
+                if (_current.Kind == ItemKind.Sheet && _current.Document != null)
+                {
+                    var source = _current.Document.ToPlainText() ?? "";
+                    if (SheetSections.Find(source).Count > 0) return Links.Strip(TextDocument.FromPlainText(SheetSections.Expand(source, _project, _current)));
+                }
                 return Links.Strip(_current.Document); // marques de [[liens]] retirées (18/09)
             }
             if (_current != null && _current.IsContainer)

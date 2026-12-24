@@ -381,7 +381,17 @@ namespace Marabook.App
                 RebuildAnnotationsPanel();
                 Perf.End("ouverture : annotations", perf);
                 perf = Perf.Begin();
-                RunCheck(); // la surface composée s'ouvre vérifiée
+                // La surface composée s'ouvre vérifiée. Un LONG écrit (24/12) se MONTRE d'abord : sa passe de
+                // correction (200 à 260 ms sur 250 pages) part juste après, quand la page est à l'écran — les
+                // ondulés et le panneau arrivent un instant plus tard, la mise en page n'en dépend pas.
+                if (_item.Document.Paragraphs.Count >= LongCheckParagraphs)
+                {
+                    var opened = _item;
+                    _findings = new List<Correction.Finding>();
+                    _composed.SetFindings(null);
+                    Ui.Post(DispatcherPriority.Background, new Action(delegate { if (_item == opened && ComposedActive) RunCheck(); }));
+                }
+                else RunCheck();
                 Perf.End("ouverture : correction", perf);
             }
             catch (Exception error)
@@ -1392,6 +1402,9 @@ namespace Marabook.App
         /// panneau. Synchrone sur le fil UI, coût mesuré 46 ms / 50 000 mots
         /// (C5) — bien en deçà du debounce de 600 ms qui l'appelle.</summary>
         private void RunCheck() { RunCheck(false); }
+
+        /// <summary>Au-delà de ce nombre de paragraphes, la passe d'ouverture attend que l'écrit soit montré (24/12).</summary>
+        internal const int LongCheckParagraphs = 600;
 
         private void RunCheck(bool deferred)
         {
@@ -2475,6 +2488,13 @@ namespace Marabook.App
 
         /// <summary>Applies the project's page setup to the editing surface:
         /// paper size, real margins, optional margin guides, hyphenation.</summary>
+        /// <summary>La page de l'écrit qu'on S'APPRÊTE à charger (24/12) : retenue, sans recomposer celui qui
+        /// est encore attaché — LoadItem, appelé juste après, compose le nouveau avec elle.</summary>
+        public void SetPageSetupForLoad(PageSetup setup)
+        {
+            if (setup != null) _pageSetup = setup;
+        }
+
         public void ApplyPageSetup(PageSetup setup)
         {
             if (setup != null) _pageSetup = setup;

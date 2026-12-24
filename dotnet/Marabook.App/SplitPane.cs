@@ -200,6 +200,10 @@ namespace Marabook.App
             if (Item != null && Item.Kind == ItemKind.Sheet) _sheet.OnThemeChanged();
         }
 
+        /// <summary>Le projet a bougé ailleurs : l'agrégat d'une fiche montrée dans le volet se recalcule (24/12).</summary>
+        public bool SheetHasSections { get { return Item != null && Item.Kind == ItemKind.Sheet && _sheet.HasSections; } }
+        public void RefreshSections() { if (Item != null && Item.Kind == ItemKind.Sheet) _sheet.RefreshSections(); }
+
         /// <summary>La feuille de styles, la page ou le texte ont changé ailleurs : le volet se recompose.</summary>
         public void Reload()
         {

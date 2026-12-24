@@ -662,6 +662,15 @@ namespace Marabook.App
             return dialog._accepted ? dialog.Result() : null;
         }
 
+        /// <summary>La fabrique d'images de l'aide (23/12) : la fenêtre montrée sans bloquer, à refermer par Close() ; rien n'est écrit.</summary>
+        internal static AggregateDialog OpenForTutorial(Window owner, Project project, BinderItem host, Aggregate current)
+        {
+            var dialog = new AggregateDialog(owner, project, host, current);
+            Dialogs.FitToScreen(dialog, owner);
+            dialog.Show(owner);
+            return dialog;
+        }
+
         internal static AggregateDialog BuildForProbe(Window owner, Project project, BinderItem host, Aggregate current) { return new AggregateDialog(owner, project, host, current); }
         internal Aggregate ResultForProbe() { return Result(); }
     }

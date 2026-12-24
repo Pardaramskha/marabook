@@ -137,10 +137,14 @@ namespace Marabook.App
             Refresh();
         }
 
-        public void SetCurrent(BinderItem current)
+        public void SetCurrent(BinderItem current) { SetCurrent(current, true); }
+
+        /// <summary>refresh = faux (24/12) : le panneau n'est pas à l'écran — l'élément est retenu, la liste
+        /// se bâtira à l'ouverture du panneau (ou au prochain Refresh).</summary>
+        public void SetCurrent(BinderItem current, bool refresh)
         {
             _current = current;
-            Refresh();
+            if (refresh) Refresh();
         }
 
         public void SetNotice(string text)

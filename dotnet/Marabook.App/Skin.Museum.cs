@@ -279,6 +279,12 @@ namespace Marabook.App
         /// <summary>Les familles embarquées pour les skins, et leurs fichiers de licence (OFL) : la sonde vérifie qu'elles se résolvent.</summary>
         internal static readonly string[] EmbeddedFamilies = { "Cormorant Garamond", "EB Garamond", "Libre Caslon Text", "Work Sans", "IBM Plex Sans", "Source Sans 3", "Ascension SC" };
 
+        // LES CHIFFRES DES TITRES (24/12/2026) : « 0 mot » se lisait « o mot » sous Gardien du Feu et « O MOT » sous
+        // Ascension. Les deux polices embarquées sont donc RETOUCHÉES (licence OFL, fichiers d'assets/fonts) :
+        //  · Cormorant Garamond : les chiffres par défaut sont les chiffres ALIGNÉS de la police (sa table « lnum »
+        //    recopiée dans le cmap) — plus de zéro elzévirien, jumeau du « o » ;
+        //  · Ascension SC : son zéro était le dessin même du « O » ; il est resserré (74 % de large).
+        // Rien à régler dans le code : tout ce qui écrit dans ces polices en profite, dessin direct compris.
         /// <summary>La police des TITRES (toasts, cartels), ou null hors de la série « Museum » : Cormorant
         /// Garamond, EB Garamond, Libre Caslon Text et Ascension SC, embarquées (licence OFL).</summary>
         public static FontFamily TitleFont

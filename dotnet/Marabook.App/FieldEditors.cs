@@ -31,9 +31,20 @@ namespace Marabook.App
         /// <summary>L'élément à poser dans la rangée. Son Tag est le contrôle
         /// à focaliser (la zone de texte d'un éditeur composé), s'il diffère.</summary>
         public static Control Build(string kind, string value, List<string> options,
-            Project project, BinderItem self, Action<string> onChanged, Action<BinderItem> navigate)
+            Project project, BinderItem self, Action<string> onChanged, Action<BinderItem> navigate, Action<string> linkClicked = null)
         {
             value = value ?? "";
+            _linkClicked = linkClicked;
+            try { return BuildCore(kind, value, options, project, self, onChanged, navigate); }
+            finally { _linkClicked = null; }
+        }
+
+        // Le suivi d'un lien pour la construction en cours (fil UI seulement) : évite de le passer à chaque éditeur.
+        [ThreadStatic] private static Action<string> _linkClicked;
+
+        private static Control BuildCore(string kind, string value, List<string> options,
+            Project project, BinderItem self, Action<string> onChanged, Action<BinderItem> navigate)
+        {
             switch (FieldKinds.Normalize(kind))
             {
                 case FieldKinds.Multiline: return TextEditor(value, true, onChanged);
@@ -47,8 +58,71 @@ namespace Marabook.App
                 case FieldKinds.Color: return ColorEditor(value, onChanged);
                 case FieldKinds.Coords: return CoordsEditor(value, onChanged);
                 case FieldKinds.Sheet: return SheetEditor(value, project, self, onChanged, navigate);
-                default: return TextEditor(value, false, onChanged);
+                default: return LinkFace(TextEditor(value, false, onChanged));
             }
+        }
+
+        /// <summary>LE VISAGE LU D'UN CHAMP D'UNE LIGNE (24/12/2026) : un lien posé dans un champ — surtout un lien
+        /// de date, « [[date:Frise@E5.878|12 Mars 878]] » dans « Date de naissance » — s'affichait BRUT, avec ses
+        /// crochets et sa cible. Tant que la zone n'a pas le clavier, elle montre ce que le lecteur voit : le texte
+        /// du lien, souligné, à la teinte des liens (celle du temps pour une date), et le clic le suit. Un clic
+        /// ailleurs dans la zone, ou Tab, rend la notation pour la modifier. La valeur n'est jamais réécrite.</summary>
+        private static Control LinkFace(TextBox box)
+        {
+            var follow = _linkClicked;
+            if (follow == null) return box;
+            var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true, Tag = "field-link-face" };
+            var face = new Border { Background = Brushes.Transparent, Child = line, IsVisible = false, Cursor = new Cursor(StandardCursorType.Ibeam) };
+            Action refresh = delegate
+            {
+                var text = box.Text ?? "";
+                var links = box.IsFocused ? null : Links.Find(text);
+                var shown = links != null && links.Count > 0;
+                face.IsVisible = shown;
+                // Le texte de la zone s'efface sous le visage (son cadre et son fond restent) ; il revient avec le clavier.
+                // (ClearValue, pas une teinte gardée : la zone reprend celle de son thème, clair ou sombre.)
+                if (shown) box.Foreground = Brushes.Transparent; else box.ClearValue(TextBox.ForegroundProperty);
+                line.Children.Clear();
+                if (!shown) return;
+                face.Padding = new Thickness(box.Padding.Left + box.BorderThickness.Left, 0, box.Padding.Right + box.BorderThickness.Right, 0);
+                var cursor = 0;
+                foreach (var link in links)
+                {
+                    if (link.Start > cursor) line.Children.Add(new TextBlock { Text = text.Substring(cursor, link.Start - cursor), Foreground = Chrome.Ink, FontSize = box.FontSize });
+                    var target = link.Target;
+                    var time = TimeLinks.IsTimeLink(target);
+                    var chip = new TextBlock
+                    {
+                        Text = link.Text,
+                        Foreground = time ? Chrome.Time : Chrome.Accent,
+                        TextDecorations = TextDecorations.Underline,
+                        FontSize = box.FontSize,
+                        Cursor = new Cursor(StandardCursorType.Hand),
+                        Background = Brushes.Transparent,
+                        Tag = "field-link",
+                        [ToolTip.TipProperty] = time ? "Ouvrir la frise à cette date" : "Ouvrir « " + target + " »"
+                    };
+                    chip.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
+                    {
+                        if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
+                        e.Handled = true;
+                        follow(target);
+                    };
+                    line.Children.Add(chip);
+                    cursor = link.End;
+                }
+                if (cursor < text.Length) line.Children.Add(new TextBlock { Text = text.Substring(cursor), Foreground = Chrome.Ink, FontSize = box.FontSize });
+            };
+            face.PointerPressed += delegate(object sender, PointerPressedEventArgs e) { if (!e.Handled) { e.Handled = true; box.Focus(); } };
+            box.GotFocus += delegate { refresh(); };
+            box.LostFocus += delegate { refresh(); };
+            box.TextChanged += delegate { refresh(); };
+            box.AttachedToVisualTree += delegate { refresh(); };
+            var grid = new Grid { Tag = box };
+            grid.Children.Add(box);
+            grid.Children.Add(face);
+            refresh();
+            return grid;
         }
 
         /// <summary>Le contrôle à focaliser / sélectionner pour un éditeur (le
@@ -150,7 +224,7 @@ namespace Marabook.App
             }, RoutingStrategies.Tunnel);
             DockPanel.SetDock(pick, Dock.Right);
             row.Children.Add(pick);
-            row.Children.Add(box);
+            row.Children.Add(LinkFace(box)); // un lien de date s'y lit comme un lien (24/12)
             row.Tag = box;
             return row;
         }

@@ -428,6 +428,65 @@ namespace Marabook.App
                         if (engine != null) TutorialOpen(UnknownWordsDialog.OpenForTutorial(this, _project, engine));
                     }
                     break;
+                case "fenetre":
+                    // Une fenêtre de paramétrage, montrée telle qu'elle s'ouvre (23/12, Rémi : les aides des fenêtres).
+                    {
+                        Window opened = null;
+                        if (arg == "systeme")
+                        {
+                            TimeSystem system = null;
+                            foreach (var candidate in _project.TimeSystems) if (system == null || candidate.Segments.Count > system.Segments.Count) system = candidate;
+                            if (system != null) opened = TimeSystemDialog.OpenForTutorial(this, _project, system);
+                        }
+                        else if (arg == "monde")
+                        {
+                            if (_project.Worlds.Count > 0) opened = WorldDialog.OpenForTutorial(this, _project, _project.Worlds[0]);
+                        }
+                        else if (arg == "evenement")
+                        {
+                            var timeline = TutorialItem(ItemKind.Timeline, null);
+                            var system = timeline == null || timeline.Timeline == null ? null : Timelines.SystemOf(_project, timeline);
+                            if (system != null && timeline.Timeline.Events.Count > 0)
+                            {
+                                var entry = timeline.Timeline.Events[Math.Min(2, timeline.Timeline.Events.Count - 1)];
+                                opened = TimelineEventDialog.OpenForTutorial(this, _project, system, timeline.Timeline, entry.Clone());
+                            }
+                        }
+                        else if (arg == "chapitrage")
+                        {
+                            var texts = new List<BinderItem>();
+                            var book = TutorialBook();
+                            if (book != null) BookFlow.Texts(book, texts);
+                            if (texts.Count > 0) opened = ChapteringDialog.OpenForTutorial(this, texts);
+                        }
+                        else if (arg == "dissonances")
+                        {
+                            var timeline = TutorialItem(ItemKind.Timeline, null);
+                            var host = TutorialCharacterSheet();
+                            if (host != null) opened = DissonanceDialog.OpenForTutorial(this, _project, host, timeline == null ? null : Timelines.SystemOf(_project, timeline));
+                        }
+                        else if (arg == "agregat")
+                        {
+                            var host = TutorialCharacterSheet();
+                            if (host != null) opened = AggregateDialog.OpenForTutorial(this, _project, host, new Aggregate { Title = "Les dames du pays", Field = SheetDefaults.FieldGender, Text = "Femme" });
+                        }
+                        TutorialOpen(opened);
+                    }
+                    break;
+                case "fenetre-onglet":
+                    // L'onglet de ce nom, dans la fenêtre que la mise en scène vient d'ouvrir.
+                    foreach (var window in _tutorialWindows)
+                        foreach (var visual in window.GetVisualDescendants())
+                        {
+                            var tabs = visual as TabControl;
+                            if (tabs == null) continue;
+                            foreach (var tab in tabs.Items)
+                            {
+                                var item = tab as TabItem;
+                                if (item != null && (item.Header as string) == arg) { tabs.SelectedItem = item; break; }
+                            }
+                        }
+                    break;
                 case "templates-tab":
                     if (_tutorialTemplates == null) TutorialApply("templates:open", targets);
                     if (_tutorialTemplates != null) _tutorialTemplates.SelectTabForTutorial(arg);
@@ -694,7 +753,7 @@ namespace Marabook.App
             var world = World.Earth();
             world.Name = "Corvidia";
             foreach (var system in project.TimeSystems)
-                if (system.Id == "sample-tides") world.ReferenceSystemId = system.Id;
+                if (system.Id == "sample-tides") { world.ReferenceSystemId = system.Id; system.WorldId = world.Id; } // le calendrier vit dans ce monde (sa fenêtre le montre en puce)
             project.Worlds.Add(world);
             // — Une carte dessinée sur place, ses zones et ses repères.
             var maps = project.Category(Project.KeyMaps);

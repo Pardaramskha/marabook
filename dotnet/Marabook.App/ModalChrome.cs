@@ -81,6 +81,14 @@ namespace Marabook.App
                 e.Handled = true;
                 window.Close();
             }, RoutingStrategies.Bubble);
+            // F1 dans une fenêtre de paramétrage : son aide, par-dessus elle (23/12, Rémi). En tunnel : une liste
+            // ou un champ qui a le focus ne doit pas l'avaler. La fenêtre d'aide, elle, prend F1 pour se fermer.
+            InputElement.KeyDownEvent.AddClassHandler<Window>(delegate(Window window, KeyEventArgs e)
+            {
+                // (La fenêtre de relecture n'a pas l'habit des dialogues, mais F1 y répond aussi — 24/12.)
+                if (e.Handled || window is MainWindow || !DialogHelp.Has(window) || !DialogHelp.IsHelpKey(e)) return;
+                if (DialogHelp.Toggle(window)) e.Handled = true;
+            }, RoutingStrategies.Tunnel);
         }
 
         /// <summary>Les ressources du cadre : ses coins (ceux du skin, fois l'arrondi choisi) et
@@ -300,6 +308,18 @@ namespace Marabook.App
             close.Click += delegate { window.Close(); };
             DockPanel.SetDock(close, Dock.Right);
             barRow.Children.Add(close);
+            if (DialogHelp.Has(window))
+            {
+                // Le « ? » des fenêtres de paramétrage (23/12, Rémi) : l'aide de CETTE fenêtre, sans la quitter.
+                var help = Buttons.Icon(HelpCenterView.Icon, "Aide de cette fenêtre (" + Marabook.Settings.AppSettings.DisplayGesture(Marabook.Settings.AppSettings.Gesture("help")) + ")", Buttons.Compact, Buttons.Look.Calm);
+                help.Focusable = false;
+                help.VerticalAlignment = VerticalAlignment.Center;
+                help.Cursor = new Cursor(StandardCursorType.Arrow);
+                help.Tag = "modal-help";
+                help.Click += delegate { DialogHelp.Toggle(window); };
+                DockPanel.SetDock(help, Dock.Right);
+                barRow.Children.Add(help);
+            }
             var title = new TextBlock { Foreground = Chrome.Ink, FontWeight = FontWeight.SemiBold, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, IsHitTestVisible = false };
             Titles.Remove(window);
             Titles.Add(window, title);

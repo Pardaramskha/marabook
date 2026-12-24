@@ -2761,7 +2761,7 @@ namespace Marabook.App
         // ------------------------------------------------------- project search
 
         /// <summary>Accent- and case-insensitive contains, for French comfort.</summary>
-        private static bool ContainsLoose(string haystack, string needle)
+        internal static bool ContainsLoose(string haystack, string needle)
         {
             if (string.IsNullOrEmpty(needle)) return false;
             return System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(

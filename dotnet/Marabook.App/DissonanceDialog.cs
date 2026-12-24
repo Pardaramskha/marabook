@@ -230,6 +230,21 @@ namespace Marabook.App
         }
 
         // ---- sonde
+        /// <summary>La fabrique d'images de l'aide (23/12) : la fenêtre montrée sans bloquer, garnie d'une période
+        /// d'exclusion et d'un point de référence d'exemple ; rien n'est écrit sur la fiche.</summary>
+        internal static DissonanceDialog OpenForTutorial(Window owner, Project project, BinderItem sheet, TimeSystem system)
+        {
+            var dialog = new DissonanceDialog(owner, project, sheet);
+            if (system != null && dialog._rows.Count == 0)
+            {
+                dialog.AddRow(new Dissonance { Kind = Dissonance.Exclusion, SystemId = system.Id, From = system.Format(new TimePoint(230, 1, 1)), To = system.Format(new TimePoint(236, 1, 1)) });
+                dialog.AddRow(new Dissonance { Kind = Dissonance.Reference, SystemId = system.Id, From = system.Format(new TimePoint(250, 1, 1)), Age = 31 });
+                dialog.RefreshEmpty();
+            }
+            dialog.Show(owner);
+            return dialog;
+        }
+
         internal static DissonanceDialog ForProbe(Project project, BinderItem sheet) { return new DissonanceDialog(null, project, sheet); }
         internal bool CanAddForProbe { get { return _addExclusion.IsEnabled && _addReference.IsEnabled; } }
         internal int RowsForProbe { get { return _rows.Count; } }

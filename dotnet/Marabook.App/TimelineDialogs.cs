@@ -546,6 +546,14 @@ namespace Marabook.App
             return dialog._result;
         }
 
+        /// <summary>La fabrique d'images de l'aide (23/12) : la fenêtre montrée sans bloquer, à refermer par Close() ; rien n'est écrit.</summary>
+        internal static TimelineEventDialog OpenForTutorial(Window owner, Project project, TimeSystem system, TimelineInfo timeline, TimelineEvent entry)
+        {
+            var dialog = new TimelineEventDialog(owner, project, system, timeline, entry, false);
+            dialog.Show(owner);
+            return dialog;
+        }
+
         // Sonde.
         internal void FillForProbe(string title, string start, string end)
         {
@@ -1756,6 +1764,14 @@ namespace Marabook.App
             var dialog = new TimeSystemDialog(owner, project, draft, creating);
             await Dialogs.ShowModal(dialog, owner);
             return dialog._accepted ? draft : null;
+        }
+
+        /// <summary>La fabrique d'images de l'aide (23/12) : la fenêtre montrée sans bloquer, à refermer par Close() ; rien n'est écrit.</summary>
+        internal static TimeSystemDialog OpenForTutorial(Window owner, Project project, TimeSystem system)
+        {
+            var dialog = new TimeSystemDialog(owner, project, system.Clone(), false);
+            dialog.Show(owner);
+            return dialog;
         }
 
         // Sonde.

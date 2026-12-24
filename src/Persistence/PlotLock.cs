@@ -190,4 +190,100 @@ namespace Marabook.Persistence
             catch { return false; }
         }
     }
+
+    /// <summary>LA PRISE SUR UN .plot OUVERT (24/12/2026, Rémi). Les images et les tuiles d'un projet DORMENT dans
+    /// son fichier et n'en sont lues qu'au besoin : un .plot déplacé ou renommé pendant qu'il est ouvert les
+    /// perdait. Tant que le projet est ouvert, Marabook garde donc le fichier ouvert en lecture, en partage
+    /// « lecture seule » : Windows refuse alors de le déplacer, de le renommer ou de le supprimer (« ce fichier
+    /// est ouvert dans Marabook »), comme il le fait pour un .docx ouvert dans Word.
+    ///
+    /// La SYNCHRONISATION n'est pas gênée : un client de synchronisation (OneDrive, Google Drive, Dropbox) LIT le
+    /// fichier pour l'envoyer, ce que ce partage permet ; seule l'arrivée d'une version distante attend la
+    /// fermeture, ce qui vaut mieux qu'un fichier remplacé sous un projet ouvert.
+    ///
+    /// La prise est RELÂCHÉE le temps de chaque enregistrement (PlotFile remplace le fichier), puis reprise.
+    /// Hors de Windows elle ne fait rien : macOS et Linux n'ont pas de verrou qui interdise un déplacement. Toute
+    /// erreur est avalée : la prise protège, elle n'empêche jamais de travailler.</summary>
+    public static class PlotHold
+    {
+        private static readonly object Gate = new object();
+        private static FileStream _stream;
+        private static string _path;
+        private static int _paused;
+
+        /// <summary>Vrai là où le système sait interdire le déplacement d'un fichier ouvert (Windows).</summary>
+        public static bool Supported { get { return Path.DirectorySeparatorChar == '\\'; } }
+
+        /// <summary>Débrayable (les sondes déplacent et suppriment leurs fichiers d'essai).</summary>
+        public static bool Enabled = true;
+
+        /// <summary>Le chemin tenu, ou null.</summary>
+        public static string HeldPath { get { lock (Gate) return _stream == null ? null : _path; } }
+
+        /// <summary>Tient ce fichier (et lâche le précédent). Sans effet hors de Windows ou si le fichier manque.</summary>
+        public static void Hold(string path)
+        {
+            lock (Gate)
+            {
+                Close();
+                _path = path;
+                if (_paused == 0) Open();
+            }
+        }
+
+        /// <summary>Lâche le fichier tenu.</summary>
+        public static void Drop()
+        {
+            lock (Gate)
+            {
+                Close();
+                _path = null;
+            }
+        }
+
+        /// <summary>Relâche la prise sur ce chemin le temps d'une écriture ; Resume la reprend.</summary>
+        public static void Pause(string path)
+        {
+            lock (Gate)
+            {
+                if (_path == null || !Same(_path, path)) return;
+                _paused++;
+                Close();
+            }
+        }
+
+        public static void Resume(string path)
+        {
+            lock (Gate)
+            {
+                if (_path == null || !Same(_path, path) || _paused == 0) return;
+                if (--_paused == 0) Open();
+            }
+        }
+
+        private static bool Same(string a, string b)
+        {
+            try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
+            catch { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        private static void Open()
+        {
+            if (!Supported || !Enabled || string.IsNullOrEmpty(_path)) return;
+            try
+            {
+                if (!File.Exists(_path)) return;
+                // Lecture, partage en lecture : pas de FileShare.Delete — c'est lui qui autoriserait le déplacement.
+                _stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            }
+            catch { _stream = null; }
+        }
+
+        private static void Close()
+        {
+            if (_stream == null) return;
+            try { _stream.Dispose(); } catch { }
+            _stream = null;
+        }
+    }
 }

@@ -1170,7 +1170,8 @@ namespace Marabook.App
                 TextAlignment = TextAlignment.Center,
                 Cursor = new Cursor(StandardCursorType.Hand),
                 Focusable = false,
-                IsTabStop = false
+                IsTabStop = false,
+                Tag = DialogHelp.CaptureTag // la touche qu'on y tape est un raccourci à retenir, pas un ordre (F1 compris)
             };
             ToolTip.SetTip(box, "Cliquer puis taper la combinaison — Retour arrière : aucun raccourci");
             var reset = Buttons.Text("Défaut", "Revenir au raccourci d'origine"

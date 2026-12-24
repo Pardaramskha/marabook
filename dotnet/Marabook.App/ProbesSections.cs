@@ -168,6 +168,47 @@ namespace Marabook.App
                 var wikiText = string.Join(" ", wiki.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Inlines != null && t.Inlines.Count > 0 ? string.Concat(t.Inlines.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text)) : t.Text));
                 Check(wikiText.Contains("Habitants") && wikiText.Contains("Alba") && wikiText.Contains("Bren") && !wikiText.Contains("{{"), "le rendu wiki montre le titre et la liste, jamais la marque");
                 host.Close();
+
+                // — Une fiche qui RESTE affichée suit un lien posé ailleurs (24/12).
+                view.LoadItem(manis, project.TemplateOf(manis));
+                view.SelectTabForTutorial("Texte libre");
+                for (var i = 0; i < 3; i++) await Settle();
+                Func<string> blockText = delegate
+                {
+                    var shown = view.SectionOverlayForProbe.BlockForProbe(0);
+                    var text = shown == null ? null : shown.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => Equals(t.Tag, "section-label"));
+                    return text == null ? "" : string.Concat(text.Inlines.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text));
+                };
+                var countBefore = blockText();
+                hod.FieldValues[home.Id] = "[[Mànis]]";
+                project.ForgetIndex();
+                view.RefreshSections();
+                for (var i = 0; i < 2; i++) await Settle();
+                Check(view.HasSections && countBefore.Contains("3 fiches") && blockText().Contains("4 fiches"), "un lien posé dans une autre fiche : l'agrégat resté à l'écran se recompte (« " + countBefore + " » → « " + blockText() + " »)");
+
+                // — La recherche du projet ne lit pas la marque d'un agrégat (24/12).
+                var hits = ProjectSearch.Run(ProjectSearch.Collect(project, SearchScope.Project, null, SearchKind.All, false), SearchQuery.Create("agregat", false, false, true, false), 50, TimeSpan.FromSeconds(3), System.Threading.CancellationToken.None);
+                var texts = ProjectSearch.Run(ProjectSearch.Collect(project, SearchScope.Project, null, SearchKind.All, false), SearchQuery.Create("Texte", false, false, true, false), 50, TimeSpan.FromSeconds(3), System.Threading.CancellationToken.None);
+                Check(hits.Total == 0 && texts.Total >= 1, "la recherche du projet ignore la marque de l'agrégat (" + hits.Total + ") et trouve toujours le texte autour (" + texts.Total + ")");
+
+                // — Un lien de date dans un champ d'une ligne se lit comme un lien (24/12).
+                alba.FieldValues[home.Id] = "né le [[date:Chronique@E5.878|12 Mars 878]] à [[Mànis]]";
+                string followed = null;
+                view.LinkClicked += delegate(string target) { followed = target; };
+                view.LoadItem(alba, project.TemplateOf(alba));
+                var tabs = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(view).OfType<TabControl>().FirstOrDefault();
+                if (tabs != null) tabs.SelectedIndex = 0; // l'onglet des champs
+                for (var i = 0; i < 3; i++) await Settle();
+                var face = view.GetVisualDescendants().OfType<StackPanel>().FirstOrDefault(p => Equals(p.Tag, "field-link-face") && p.IsEffectivelyVisible);
+                var faceText = face == null ? "" : string.Concat(face.Children.OfType<TextBlock>().Select(t => t.Text));
+                Check(face != null && faceText == "né le 12 Mars 878 à Mànis", "un lien de date dans un champ : la zone montre « 12 Mars 878 », plus la notation brute (" + faceText + ")");
+                var chip = face == null ? null : face.Children.OfType<TextBlock>().FirstOrDefault(t => Equals(t.Tag, "field-link"));
+                Check(chip != null && chip.Foreground == Chrome.Time && alba.FieldValues[home.Id].Contains("[[date:Chronique@E5.878|12 Mars 878]]"), "…à la teinte du temps, et la valeur du champ n'est pas réécrite");
+                var linkBox = face == null ? null : ((Grid)face.Parent.Parent).Children.OfType<TextBox>().FirstOrDefault();
+                if (linkBox != null) linkBox.Focus();
+                for (var i = 0; i < 2; i++) await Settle();
+                Check(linkBox != null && linkBox.IsFocused && !face.IsEffectivelyVisible && linkBox.Text.StartsWith("né le [[date:"), "…la zone qui prend le clavier rend la notation, pour la modifier");
+                GC.KeepAlive(followed);
                 GC.KeepAlive(alba);
             }
             catch (Exception error) { Check(false, "sonde des sections : " + error); }

@@ -266,8 +266,10 @@ namespace Marabook.App
                 if (format == ExportFormats.Pdf && plan.Book != null && request.Preset.Pages == ExportPages.Book && IsWholeBook(plan))
                 {
                     if (Achievements.IsBookComplete(_project, plan.Book)) UnlockAchievement(Achievements.Completionist);
-                    if (Achievements.IsMinimalist(plan.Book)) UnlockAchievement(Achievements.Minimalist);
                 }
+                // « Minimaliste » dit « Exportez un livre » (24/12) : tout export d'un livre entier le donne, quel que
+                // soit le format — il n'arrivait qu'avec un PDF au gabarit du livre, ce que rien n'annonçait.
+                if (plan.Book != null && IsWholeBook(plan) && Achievements.IsMinimalist(plan.Book)) UnlockAchievement(Achievements.Minimalist);
                 ShowToast(null, "Export terminé", System.IO.Path.GetFileName(path),
                     plan.Summary() + " → " + ExportFormats.Short(format) + (notes.Count > 0 ? " — " + string.Join(" ", notes.ToArray()) : "") + " — " + System.IO.Path.GetDirectoryName(path), 6);
                 if (problems.Count > 0)

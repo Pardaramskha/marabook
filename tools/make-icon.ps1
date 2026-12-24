@@ -3,6 +3,8 @@
 # visuel de Rémi, 12/09/2026 — remplace l'ancien MakeIcon.cs dessiné à la
 # main) ; rebâtir ensuite l'exe (build.bat) pour qu'il porte la nouvelle
 # icône (/win32icon:tools\app.ico). Aucun asset externe requis.
+# Logo changé le 24/12/2026 (assets\marabook.png, 599 px) : l'ancien visuel et
+# son .ico sont gardés dans tools\anciens-logos, avec la marche à suivre.
 #   powershell -ExecutionPolicy Bypass -File tools\make-icon.ps1
 # Icône des fichiers .plot (17/09/2026, assets\plot.ico, pointée par
 # associate-plot.bat via la clé DefaultIcon) :

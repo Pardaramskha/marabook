@@ -502,6 +502,15 @@ namespace Marabook.App
 
         /// <summary>Ouvre la fenêtre sur ces écrits (ceux du livre du premier). Rend les réglages voulus de
         /// chaque écrit MODIFIÉ — visé au départ ou gagné par la liste — ou null si la fenêtre est annulée.</summary>
+        /// <summary>La fabrique d'images de l'aide (23/12) : la fenêtre montrée sans bloquer, à refermer par Close() ; rien n'est écrit.</summary>
+        internal static ChapteringDialog OpenForTutorial(Window owner, List<BinderItem> targets)
+        {
+            var dialog = new ChapteringDialog(targets);
+            Dialogs.FitToScreen(dialog, owner);
+            dialog.Show(owner);
+            return dialog;
+        }
+
         public static async Task<List<KeyValuePair<BinderItem, Chaptering>>> Ask(Window owner, List<BinderItem> targets)
         {
             if (targets == null || targets.Count == 0) return null;

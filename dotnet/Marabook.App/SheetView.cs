@@ -1248,7 +1248,8 @@ namespace Marabook.App
                 if (_loading || _item == null) return;
                 onChanged(text);
                 NotifyEdited();
-            }, delegate(BinderItem target) { var h = NavigateRequested; if (h != null) h(target); });
+            }, delegate(BinderItem target) { var h = NavigateRequested; if (h != null) h(target); },
+               delegate(string target) { var h = LinkClicked; if (h != null) h(target); });
             var focus = FieldEditors.FocusTarget(editor);
             if (refId != null && focus != null) _fieldBoxes[refId] = focus;
             // Les champs cross-fiche (07/10) : TOUTE zone de texte — texte,
@@ -2542,6 +2543,19 @@ namespace Marabook.App
             _bodyBox.Text = changed;
             Ui.Select(_bodyBox, Math.Min(changed.Length, section.Start + (markup ?? "").Length), 0);
             AfterSectionChange();
+        }
+
+        /// <summary>Vrai si la fiche montrée porte une section personnalisée (un agrégat).</summary>
+        internal bool HasSections { get { return _item != null && _sectionOverlay != null && _sectionOverlay.Sections.Count > 0; } }
+
+        /// <summary>Le projet a bougé AILLEURS (24/12, Rémi : un lien posé ou retiré dans une autre fiche) : la
+        /// liste d'un agrégat montré ici se recalcule — le bloc de l'éditeur, la vue miroir, le mode wiki.</summary>
+        internal void RefreshSections()
+        {
+            if (!HasSections) return;
+            _sectionOverlay.Refresh(true);
+            if (_mirrorMode) RefreshMirror();
+            if (_preview.IsVisible && _preview.Content != null) _preview.Content = BuildPreviewContent();
         }
 
         private void AfterSectionChange()

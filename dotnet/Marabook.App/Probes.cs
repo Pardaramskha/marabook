@@ -4286,6 +4286,56 @@ namespace Marabook.App
                 Check(!palette.IsOpen && shell.Binder.SelectedItem != null && shell.Binder.SelectedItem.Id == firstId, "…choisir un résultat le sélectionne dans la Pile et referme la palette");
             }
             else if (palette != null) palette.Close();
+            // — Les pages et les outils de l'Atelier répondent à leur nom ; le projet actif passe devant (24/12).
+            if (palette != null)
+            {
+                var writingsRoot = project.Category(Project.KeyWritings);
+                var scopeFolder = new BinderItem { Kind = ItemKind.Folder, Title = "Dossier actif (sonde)", Parent = writingsRoot };
+                var strayText = new BinderItem { Kind = ItemKind.Text, Title = "Chop-Chop du marabout", Document = TextDocument.FromPlainText("Dehors."), Parent = writingsRoot };
+                var scopedText = new BinderItem { Kind = ItemKind.Text, Title = "Chop-Chop du marabout", Document = TextDocument.FromPlainText("Dedans."), Parent = scopeFolder };
+                scopeFolder.Children.Add(scopedText);
+                writingsRoot.Children.Insert(0, strayText); // AVANT le dossier actif dans la Pile : la priorité ne doit rien à l'ordre
+                writingsRoot.Children.Add(scopeFolder);
+                var scopeBefore = project.ActiveScopeId;
+                project.ActiveScopeId = scopeFolder.Id;
+                shell.Binder.Rebuild();
+                try
+                {
+                    palette = shell.QuickOpenForProbe;
+                    await Settle();
+                    palette.TypeForProbe("chop-chop");
+                    await Settle();
+                    var ids = palette.ResultIdsForProbe;
+                    Check(ids.Count >= 3 && ids[0] == scopedText.Id && ids[1] == strayText.Id, "Ctrl+, : l'écrit du projet actif passe devant son homonyme, même rangé après lui dans la Pile");
+                    Check(ids.Count >= 2 && palette.ActiveMarkedForProbe(0) && !palette.ActiveMarkedForProbe(1), "…et lui seul porte la pastille « Projet actif »");
+                    var toolRow = ids.FindIndex(delegate(string id) { return id != null && project.FindById(id) == null; });
+                    Check(toolRow >= 2, "…l'outil Chop-Chop de l'Atelier répond à son nom, après les écrits du projet (ligne " + (toolRow + 1) + ")");
+                    if (toolRow >= 0) palette.ChooseForProbe(toolRow);
+                    for (var i = 0; i < 2; i++) await Settle();
+                    Check(!palette.IsOpen && shell.AtelierForProbe != null && shell.AtelierForProbe.IsVisible && shell.AtelierForProbe.ToolForProbe == AtelierView.ToolChop,
+                        "…le choisir ouvre l'Atelier sur cet outil (" + (shell.AtelierForProbe == null ? "-" : shell.AtelierForProbe.ToolForProbe) + ")");
+                    foreach (var name in new[] { "Atelier", "Relectures", "Centre d'aide", "Journal perso", "Gros Graph", "Profiler" })
+                    {
+                        palette = shell.QuickOpenForProbe;
+                        await Settle();
+                        palette.TypeForProbe(name);
+                        await Settle();
+                        var rows = palette.ResultIdsForProbe;
+                        Check(rows.Exists(delegate(string id) { return id != null && project.FindById(id) == null; }), "Ctrl+, : la page « " + name + " » répond à son nom");
+                        palette.Close();
+                    }
+                }
+                finally
+                {
+                    if (palette.IsOpen) palette.Close();
+                    project.ActiveScopeId = scopeBefore;
+                    writingsRoot.Children.Remove(strayText);
+                    writingsRoot.Children.Remove(scopeFolder);
+                    shell.Binder.Rebuild();
+                    if (sample != null) shell.Binder.SelectItem(sample.Id);
+                    await Settle();
+                }
+            }
             var commaShown = AppSettings.MacKeys ? "⌘," : "Ctrl+,"; // macOS écrit ⌘ (1/11 : la sonde des runners Mac)
             Check(AppSettings.DisplayGesture("Ctrl+OemComma") == commaShown, "le raccourci s'affiche « " + commaShown + " » (" + AppSettings.DisplayGesture("Ctrl+OemComma") + ")");
             // — Le dialogue Nouveau livre (bâti sans être montré).
@@ -4447,6 +4497,41 @@ namespace Marabook.App
             if (shell.HelpWindowForProbe != null) { Shot(shell.HelpWindowForProbe, "aide-frises"); shell.HelpWindowForProbe.Close(); }
             await Settle();
 
+            // — L'aide des fenêtres de paramétrage (23/12, Rémi) : le « ? » de la barre de titre et F1, par-dessus la fenêtre.
+            var orphans = new List<string>();
+            foreach (var page in DialogHelp.Pages) if (book.ForPage(page) == null) orphans.Add(page);
+            Check(orphans.Count == 0, orphans.Count == 0 ? "chaque fenêtre de paramétrage a son sujet d'aide (" + DialogHelp.Pages.Length + ")" : "fenêtres sans aide : " + string.Join(", ", orphans.ToArray()));
+            Func<Window, Button> helpButton = delegate(Window host)
+            {
+                foreach (var visual in host.GetVisualDescendants())
+                {
+                    var button = visual as Button;
+                    if (button != null && (button.Tag as string) == "modal-help") return button;
+                }
+                return null;
+            };
+            var templates = TemplatesDialog.OpenForTutorial(shell, shell.Project.Templates, shell.Project);
+            await Settle();
+            Check(DialogHelp.PageOf(templates) == "fenetre-modeles" && helpButton(templates) != null, "l'éditeur de modèles porte un « ? » dans sa barre de titre");
+            Check(DialogHelp.Toggle(templates) && DialogHelp.OpenForProbe != null, "le « ? » ouvre une fenêtre d'aide");
+            await Settle();
+            var over = DialogHelp.OpenForProbe;
+            Check(over != null && over.HeadingForProbe == book.ForPage("fenetre-modeles").Title && ReferenceEquals(over.Owner, templates) && templates.IsVisible,
+                "…« " + book.ForPage("fenetre-modeles").Title + " », posée par-dessus l'éditeur, qui reste ouvert");
+            Check(over != null && over.StepCountForProbe >= 4 && over.PictureShownForProbe, "…avec ses étapes illustrées (" + (over == null ? 0 : over.StepCountForProbe) + ")");
+            if (over != null) Shot(over, "aide-fenetre-modeles");
+            Check(shell.HelpWindowForProbe == null, "…sans toucher à l'aide de la page");
+            DialogHelp.Toggle(templates);
+            await Settle();
+            Check(DialogHelp.OpenForProbe == null && templates.IsVisible, "F1 de nouveau la referme, l'éditeur est toujours là");
+            DialogHelp.Toggle(templates);
+            await Settle();
+            templates.Close();
+            await Settle();
+            Check(DialogHelp.OpenForProbe == null, "fermer la fenêtre de paramétrage emporte son aide");
+            var plain = new InputDialogProbeWindow();
+            Check(DialogHelp.PageOf(plain) == null && !DialogHelp.Toggle(plain), "une fenêtre sans aide à elle n'a ni « ? » ni F1");
+
             // — Un .gif posé à la main se lit vue par vue.
             var gif = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-aide.gif");
             try
@@ -4459,6 +4544,9 @@ namespace Marabook.App
             shell.Binder.SelectItem(shell.Project.Category(Project.KeyWritings).Id, true);
             await Settle();
         }
+
+        /// <summary>Une fenêtre quelconque, sans aide à elle.</summary>
+        private sealed class InputDialogProbeWindow : Window { }
 
         /// <summary>La fenêtre comparative bâtie sans être montrée (son titre).</summary>
         private sealed class TypographyCompareWindowProbe

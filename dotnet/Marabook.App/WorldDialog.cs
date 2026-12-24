@@ -1364,6 +1364,14 @@ namespace Marabook.App
             return dialog._result;
         }
 
+        /// <summary>La fabrique d'images de l'aide (23/12) : la fenêtre montrée sans bloquer, à refermer par Close() ; rien n'est écrit.</summary>
+        internal static WorldDialog OpenForTutorial(Window owner, Project project, World world)
+        {
+            var dialog = new WorldDialog(owner, project, world.Clone(), false);
+            dialog.Show(owner);
+            return dialog;
+        }
+
         // ---- sonde
         internal void CheckSystemForProbe(int index, bool on)
         {

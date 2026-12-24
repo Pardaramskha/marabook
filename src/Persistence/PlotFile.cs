@@ -733,6 +733,9 @@ namespace Marabook.Persistence
                 // mais qu'un Ctrl+Z ramènerait) sont réveillées avant que le fichier ne change.
                 if (!textsOnly) WakeUnwrittenImages(plan, index, path);
 
+                PlotHold.Pause(path); // la prise sur le fichier ouvert se relâche le temps de l'échange (24/12)
+                try
+                {
                 if (File.Exists(path))
                 {
                     if (expectedSaveId != null)
@@ -749,6 +752,8 @@ namespace Marabook.Persistence
                 }
                 else
                     File.Move(tempPath, path);
+                }
+                finally { PlotHold.Resume(path); }
                 index.Stamp = Stamp(path);
 
                 // Chaque tuile écrite dort désormais ICI : ses octets en mémoire sont rendus.

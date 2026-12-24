@@ -351,17 +351,23 @@ namespace Marabook.Model
             return project.Snapshots.RemoveAll(delegate(Snapshot s) { return s.IsAutomatic && (itemId == null || s.ItemId == itemId); });
         }
 
-        /// <summary>Purge explicite : tous les instantanés d'un item.</summary>
+        // LES VERSIONS D'ENVOI EN RELECTURE NE SE PURGENT PAS À LA MAIN (24/12/2026). Elles sont le texte EXACT
+        // qu'un relecteur a reçu : ses remarques s'y affichent à leur place, et « Réécrire le fichier » les relit.
+        // Une purge (« toutes les versions de cet écrit », « plus de 30 jours ») les emportait : les retours
+        // n'avaient plus de texte où se montrer, et le fichier réécrit prenait le texte du JOUR. Elles partent
+        // avec leur envoi (ReviewFlow), jamais autrement — comme Trim les épargnait déjà.
+
+        /// <summary>Purge explicite : tous les instantanés d'un item, sauf ses versions d'envoi en relecture.</summary>
         public static int PurgeItem(Project project, string itemId)
         {
-            return project.Snapshots.RemoveAll(delegate(Snapshot s) { return s.ItemId == itemId; });
+            return project.Snapshots.RemoveAll(delegate(Snapshot s) { return s.ItemId == itemId && s.Origin != SnapshotOrigin.Review; });
         }
 
-        /// <summary>Purge explicite : tout ce qui a plus de days jours.</summary>
+        /// <summary>Purge explicite : tout ce qui a plus de days jours, sauf les versions d'envoi en relecture.</summary>
         public static int PurgeOlderThan(Project project, int days)
         {
             var limit = DateTime.Now.AddDays(-days).ToString("yyyy-MM-dd HH:mm:ss");
-            return project.Snapshots.RemoveAll(delegate(Snapshot s) { return string.CompareOrdinal(s.Date, limit) < 0; });
+            return project.Snapshots.RemoveAll(delegate(Snapshot s) { return string.CompareOrdinal(s.Date, limit) < 0 && s.Origin != SnapshotOrigin.Review; });
         }
 
         /// <summary>Le poids en octets des instantanés d'un item (ou de tous).</summary>

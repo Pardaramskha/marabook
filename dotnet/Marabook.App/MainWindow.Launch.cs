@@ -781,7 +781,22 @@ private async Task CaptureAndQuit(string path)
                     }
                     bitmap.Render(content);
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
-                    bitmap.Save(path);
+                    // LE FOND DE LA FENÊTRE (24/12) : la capture rend le CONTENU ; le fond, lui, est peint par la fenêtre
+                    // — là où le contenu ne peint rien (un skin dont une zone laisse voir la fenêtre), l'image sortait
+                    // transparente. Le contenu est donc posé sur le fond de sa fenêtre, comme à l'écran.
+                    var owner = TopLevel.GetTopLevel(content) as Window ?? this;
+                    var ground = owner.Background as ISolidColorBrush;
+                    if (ground == null || ground.Color.A < 255) ground = Chrome.WindowBg as ISolidColorBrush ?? Brushes.White;
+                    using (var flat = new RenderTargetBitmap(size, new Vector(96 * scale, 96 * scale)))
+                    {
+                        using (var context = flat.CreateDrawingContext())
+                        {
+                            var area = new Rect(0, 0, size.Width / scale, size.Height / scale);
+                            context.FillRectangle(ground, area);
+                            context.DrawImage(bitmap, area);
+                        }
+                        flat.Save(path);
+                    }
                 }
                 Console.WriteLine("capture : " + path + " (" + size.Width + "×" + size.Height + ")");
             }

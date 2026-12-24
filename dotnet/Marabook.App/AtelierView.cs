@@ -862,6 +862,10 @@ namespace Marabook.App
         // — Sonde.
         internal ChopChopView ChopForProbe { get { return _chop; } }
         internal void ShowForProbe(string tool) { Show(tool); }
+        internal string ToolForProbe { get { return _tool; } }
+        /// <summary>Ouvre un outil ou une boîte par sa clé (la palette Ctrl+, — 24/12).</summary>
+        internal void OpenTool(string tool) { if (ScreenByKey(tool) != null) Show(tool); }
+        internal static Screen ScreenByKey(string key) { foreach (var screen in Screens) if (screen.Key == key) return screen; return null; }
         internal void RefreshComponentsForProbe() { RebuildComponents(null); }
         internal void CloseFilesForProbe() { DropWork(); }
         /// <summary>Rend tous les fichiers tenus (avant de désinstaller PDFium depuis les Préférences).</summary>

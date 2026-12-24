@@ -7,8 +7,9 @@ namespace Marabook.Exchange
     /// <summary>Le RTF vu du cœur (portage Avalonia, P0) : le convertisseur
     /// est celui de l'interface — WPF le tient gratuitement (Wpf/Rtf.cs :
     /// TextRange.Save/Load), Avalonia devra en écrire un. L'app branche le
-    /// sien au démarrage ; sans convertisseur, l'import et l'export RTF
-    /// lèvent une NotSupportedException explicite.</summary>
+    /// sien au démarrage ; sans convertisseur, l'export RTF lève une
+    /// NotSupportedException explicite (le gestionnaire d'export ne le propose
+    /// pas) et l'IMPORT passe par le lecteur du cœur (RtfReader, 24/12).</summary>
     public static class Rtf
     {
         public const string Filter = "Texte enrichi (*.rtf)|*.rtf";
@@ -38,8 +39,10 @@ namespace Marabook.Exchange
 
         public static TextDocument ImportStream(Stream stream, StyleSheet projectStyles, Project project = null)
         {
-            if (Importer == null) throw new NotSupportedException("Aucun convertisseur RTF n'est branché (Exchange.Rtf.Importer).");
-            return Importer(stream, projectStyles, project);
+            // Sans convertisseur d'interface (l'application Avalonia n'en a pas), le lecteur du cœur lit le fichier
+            // (24/12/2026) : avant, l'import d'un .rtf — et le contenu d'un projet Scrivener — échouait ici.
+            var importer = Importer ?? RtfReader.Read;
+            return importer(stream, projectStyles, project);
         }
     }
 }

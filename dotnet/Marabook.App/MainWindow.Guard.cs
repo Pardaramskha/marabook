@@ -143,6 +143,9 @@ namespace Marabook.App
             ReleaseLock();
             if (path == null) return;
             PlotLock.Acquire(path);
+            // Et la prise du système (24/12) : sous Windows, le fichier ouvert ne se déplace plus. Jamais pour une
+            // sonde ou une capture, qui déplacent et suppriment leurs fichiers d'essai.
+            if (_launch == null || !_launch.Isolated) PlotHold.Hold(path);
             _lockedPath = path;
             _lockTicks = 0;
         }
@@ -151,6 +154,7 @@ namespace Marabook.App
         {
             if (_lockedPath == null) return;
             PlotLock.Release(_lockedPath);
+            PlotHold.Drop();
             _lockedPath = null;
         }
 
