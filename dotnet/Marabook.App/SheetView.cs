@@ -2665,6 +2665,10 @@ namespace Marabook.App
             if (_sectionOverlay != null) _sectionOverlay.Refresh(true);
         }
 
+        /// <summary>Ce que TryUndo et TryRedo feraient, sans le faire (l'état du menu Édition, 24/12).</summary>
+        public bool CanUndo { get { return _bodyBox.IsFocused && _bodyBox.CanUndo; } }
+        public bool CanRedo { get { return _bodyBox.IsFocused && _bodyBox.CanRedo; } }
+
         public bool TryUndo()
         {
             if (!_bodyBox.IsFocused || !_bodyBox.CanUndo) return false;

@@ -248,6 +248,10 @@ namespace Marabook.App
         /// <summary>Sonde : le clavier « est » (vrai) ou « n'est pas » (faux) dans le volet, sans vrai focus.</summary>
         internal bool? ForcedKeyboard;
 
+        /// <summary>Ce que TryUndo et TryRedo feraient, sans le faire (l'état du menu Édition, 24/12).</summary>
+        public bool CanUndo { get { return Item != null && (Item.Kind == ItemKind.Sheet ? _sheet.CanUndo : _text.HasItem && !_text.ReadOnly && _text.CanUndo); } }
+        public bool CanRedo { get { return Item != null && (Item.Kind == ItemKind.Sheet ? _sheet.CanRedo : _text.HasItem && !_text.ReadOnly && _text.CanRedo); } }
+
         public bool TryUndo()
         {
             if (Item == null) return false;

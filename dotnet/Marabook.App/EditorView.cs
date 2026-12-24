@@ -2822,6 +2822,10 @@ namespace Marabook.App
         /// <summary>Text undo/redo, claimed by the composed surface when it
         /// holds the item. Lets the window's Ctrl+Z / Ctrl+Y route to the
         /// text first and to the Binder history otherwise.</summary>
+        /// <summary>Ce que TryUndo et TryRedo feraient, sans le faire (l'état du menu Édition, 24/12).</summary>
+        public bool CanUndo { get { return _item != null && ComposedActive && !_composed.ReadOnly && _composed.CanUndo; } }
+        public bool CanRedo { get { return _item != null && ComposedActive && !_composed.ReadOnly && _composed.CanRedo; } }
+
         public bool TryUndo()
         {
             if (_item == null || !ComposedActive || !_composed.Undo()) return false;

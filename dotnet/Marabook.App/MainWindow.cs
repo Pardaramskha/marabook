@@ -168,6 +168,7 @@ namespace Marabook.App
             _binderRebuildTimer.Start();
         }
 
+        private MenuItem _editMenu;
         private MenuItem _undoMenu, _redoMenu, _darkMenu, _binderMenu, _inspectorMenu, _recentMenu, _rulersMenu;
         // La feuille de styles telle qu'elle était AVANT le changement en
         // cours (28/09) : les panneaux de styles éditent la feuille en place
@@ -446,6 +447,10 @@ namespace Marabook.App
             _redoMenu = Entry("redo", "Rétablir", DoRedo);
             edit.Items.Add(_undoMenu);
             edit.Items.Add(_redoMenu);
+            _editMenu = edit;
+            // « Annuler » et « Rétablir » se recalculent à l'ouverture du menu : l'éditeur et la fiche ont
+            // leur propre pile d'annulation, qui ne prévient pas la fenêtre à chaque frappe (24/12).
+            edit.SubmenuOpened += delegate(object sender, RoutedEventArgs e) { if (ReferenceEquals(e.Source, edit)) RefreshHistoryMenu(); };
             edit.Items.Add(new Separator());
             edit.Items.Add(Entry("find", "Rechercher dans l'écrit…", ShowSearchInActive, TextOrSheetActive));
             _searchMenu = Entry("project-search", "Rechercher dans le projet…", OpenSearchPanel);
@@ -4356,6 +4361,12 @@ namespace Marabook.App
 
         internal string LastHistoryNoticeForProbe;
         internal void DoUndoForProbe() { DoUndo(); }
+        /// <summary>Sonde : le menu Édition s'ouvre ; « Annuler » et « Rétablir » y sont-ils actifs ?</summary>
+        internal bool[] EditMenuOpenedForProbe()
+        {
+            _editMenu.RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent));
+            return new[] { _undoMenu.IsEnabled, _redoMenu.IsEnabled };
+        }
         internal void RefreshShortcutsForProbe() { RefreshShortcuts(); }
         internal int ToastsForProbe { get { return _toastHost.Children.Count; } }
         internal void ClearToastsForProbe() { _toastHost.Children.Clear(); }
@@ -4386,10 +4397,31 @@ namespace Marabook.App
             TabsPrune(); // un ajout annulé emporte son onglet (1.1.0)
         }
 
+        /// <summary>« ANNULER » ET « RÉTABLIR » DISENT CE QUE LA TOUCHE FERA (24/12, revue 2.0.0) : le menu ne
+        /// suivait que l'historique du projet, alors que DoUndo et DoRedo essaient d'abord le volet scindé,
+        /// l'éditeur, puis la fiche — « Annuler » restait grisé pendant qu'on écrivait. Les mêmes sources,
+        /// dans le même ordre.</summary>
+        private bool CanUndoNow()
+        {
+            return (SplitOpen && _split.HasKeyboard && _split.CanUndo) || (_editor.IsVisible && _editor.CanUndo)
+                || (_sheetView.IsVisible && _sheetView.CanUndo) || _history.CanUndo;
+        }
+
+        private bool CanRedoNow()
+        {
+            return (SplitOpen && _split.HasKeyboard && _split.CanRedo) || (_editor.IsVisible && _editor.CanRedo)
+                || (_sheetView.IsVisible && _sheetView.CanRedo) || _history.CanRedo;
+        }
+
+        private void RefreshHistoryMenu()
+        {
+            _undoMenu.IsEnabled = CanUndoNow();
+            _redoMenu.IsEnabled = CanRedoNow();
+        }
+
         private void OnHistoryChanged()
         {
-            _undoMenu.IsEnabled = _history.CanUndo;
-            _redoMenu.IsEnabled = _history.CanRedo;
+            RefreshHistoryMenu();
             ScheduleAchievementCheck(); // états, épingles, fiches, plans…
         }
 

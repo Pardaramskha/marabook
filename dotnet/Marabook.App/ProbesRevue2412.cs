@@ -94,6 +94,18 @@ namespace Marabook.App
                 await Settle();
                 Check(ProbeFlat(text) != before, "le curseur dans l'écrit, une lettre tapée s'y écrit (témoin)");
 
+                // — « Annuler » et « Rétablir » du menu Édition suivent ce que Ctrl+Z ferait vraiment.
+                var menu = shell.EditMenuOpenedForProbe();
+                Check(menu[0] && !menu[1], "une lettre tapée dans l'écrit : « Annuler » est actif dans le menu Édition, « Rétablir » ne l'est pas (" + menu[0] + ", " + menu[1] + ")");
+                shell.DoUndoForProbe();
+                await Settle();
+                menu = shell.EditMenuOpenedForProbe();
+                Check(ProbeFlat(text) == before && menu[1], "…annulée, « Rétablir » le devient (" + menu[0] + ", " + menu[1] + ")");
+                shell.DoRedoForProbe();
+                await Settle();
+                menu = shell.EditMenuOpenedForProbe();
+                Check(ProbeFlat(text) != before && menu[0] && !menu[1], "…rétablie, c'est de nouveau « Annuler » (" + menu[0] + ", " + menu[1] + ")");
+
                 var openers = new List<KeyValuePair<string, Action>>
                 {
                     new KeyValuePair<string, Action>("l'aide", delegate { shell.OpenHelpTopic(MainWindow.HelpBookNow().Topics[0], 0); }),
