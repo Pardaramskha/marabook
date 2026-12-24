@@ -36,7 +36,7 @@ namespace Marabook.App
     internal static class Dependencies
     {
         /// <summary>Posé par la coquille : rend les fichiers que l'Atelier tient ouverts (sans quoi
-        /// PDFium ne se retire pas).</summary>
+        /// le moteur d'un module — PDFium, pour la Toolbox — ne se retire pas).</summary>
         public static Action ReleaseFiles;
 
         /// <summary>Ce qui est installé EN CE MOMENT, composants d'abord.</summary>
@@ -52,30 +52,11 @@ namespace Marabook.App
                     Role = "Lit le texte d'un PDF.",
                     Source = "NuGet (" + PdfPigPackage.Host + "), licence " + PdfPigPackage.License,
                     Folder = PdfPigBridge.Folder,
-                    Loses = "l'import d'un PDF dans un écrit, et « PDF vers Word » de l'Atelier (PDFaah)",
+                    Loses = "l'import d'un PDF dans un écrit, et « PDF vers Word » de PDFaah (DLC Toolbox)",
                     Remove = delegate
                     {
                         PdfPigPackage.Remove(PdfPigBridge.Folder);
                         return PdfPigBridge.Installed ? "PdfPig n'a pas pu être retirée : elle sert peut-être en ce moment. Fermez Marabook, rouvrez-le, puis réessayez." : null;
-                    }
-                });
-            if (Pdfium.Installed)
-                list.Add(new Dependency
-                {
-                    Key = "pdfium",
-                    Name = "PDFium",
-                    Version = PdfiumPackage.Version,
-                    Role = "Le moteur PDF de Chromium : il affiche les pages d'un PDF et les réécrit.",
-                    Source = "NuGet (" + PdfiumPackage.Host + "), licence " + PdfiumPackage.License,
-                    Folder = Pdfium.Folder,
-                    Loses = "les outils de PDFaah qui affichent ou réécrivent un PDF : Chop-Chop, l'Unlocker, scinder, fusionner, pages blanches, pivoter, filigrane, signature, compression, verrouillage, PDF vers images",
-                    Keeps = "Le contrôle d'impression et le contrôle PDF/X n'en ont pas besoin.",
-                    Remove = delegate
-                    {
-                        var release = ReleaseFiles;
-                        if (release != null) release();
-                        var removed = Pdfium.Remove();
-                        return removed && !Pdfium.Installed ? null : "PDFium n'a pas pu être retiré : un PDF est peut-être encore ouvert. Fermez Marabook, rouvrez-le, puis réessayez.";
                     }
                 });
             // Les modules (DLC) n'y figurent plus (2.0.0, Rémi) : ils ont leur onglet « DLC », les lister ici faisait doublon.

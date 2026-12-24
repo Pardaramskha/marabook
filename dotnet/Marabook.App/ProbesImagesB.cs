@@ -369,23 +369,20 @@ namespace Marabook.App
                         File.WriteAllBytes(Path.Combine(shots, "images-b-cadre-rvb.pdf"), rgbPdf);
                         File.WriteAllBytes(Path.Combine(shots, "images-b-cadre-pdfx.pdf"), xPdf);
                     }
-                    var pdfiumFolder = Environment.GetEnvironmentVariable("MARABOOK_PROBE_PDFIUM");
+                    var pdfiumFolder = ProbePdfReader.Folder; // 24/12 : Poppler, depuis que PDFium est dans le DLC Toolbox
                     if (string.IsNullOrEmpty(pdfiumFolder) || !Directory.Exists(pdfiumFolder))
-                        Console.WriteLine("  PDFium n'est pas donné (MARABOOK_PROBE_PDFIUM) : le rendu réel du cadre n'est pas joué.");
+                        Console.WriteLine("  Poppler n'est pas donné (MARABOOK_PROBE_POPPLER) : le rendu réel du cadre n'est pas joué.");
                     else
                     {
-                        var pdfiumBefore = Pdfium.FolderOverride;
-                        Pdfium.FolderOverride = pdfiumFolder;
                         try
                         {
                             var files = new[] { rgbPdf, xPdf };
                             var names = new[] { "images-b-cadre-rvb", "images-b-cadre-pdfx" };
                             for (var f = 0; f < files.Length; f++)
                             {
-                                int error;
-                                using (var opened = Pdfium.Open(files[f], null, out error))
+                                using (var opened = ProbePdfReader.Open(files[f]))
                                 {
-                                    Check(opened != null && opened.PageCount == composition.Pages.Count, "PDFium ouvre " + names[f] + ".pdf (" + (opened == null ? Pdfium.ErrorText(error) : opened.PageCount + " pages") + ")");
+                                    Check(opened != null && opened.PageCount == composition.Pages.Count, "Poppler (pdfinfo) ouvre " + names[f] + ".pdf (" + (opened == null ? ProbePdfReader.LastError : opened.PageCount + " pages") + ")");
                                     if (opened == null) continue;
                                     int renderedWidth, renderedHeight;
                                     var pixels = opened.Render(0, 1100, out renderedWidth, out renderedHeight);
@@ -405,7 +402,7 @@ namespace Marabook.App
                                 }
                             }
                         }
-                        finally { Pdfium.FolderOverride = pdfiumBefore; }
+                        finally { }
                     }
                 }
                 catch (Exception error) { Check(false, "le PDF du cadre : " + error.Message); }

@@ -55,20 +55,17 @@ namespace Marabook.App
         {
             var shots = Environment.GetEnvironmentVariable("MARABOOK_PROBE_SHOTS");
             if (!string.IsNullOrEmpty(shots)) File.WriteAllBytes(Path.Combine(shots, name + ".pdf"), pdf);
-            var pdfiumFolder = Environment.GetEnvironmentVariable("MARABOOK_PROBE_PDFIUM");
+            var pdfiumFolder = ProbePdfReader.Folder; // 24/12 : Poppler, depuis que PDFium est dans le DLC Toolbox
             if (string.IsNullOrEmpty(pdfiumFolder) || !Directory.Exists(pdfiumFolder))
             {
-                Console.WriteLine("  PDFium n'est pas donné (MARABOOK_PROBE_PDFIUM) : le rendu réel de " + name + " n'est pas joué.");
+                Console.WriteLine("  Poppler n'est pas donné (MARABOOK_PROBE_POPPLER) : le rendu réel de " + name + " n'est pas joué.");
                 return;
             }
-            var pdfiumBefore = Pdfium.FolderOverride;
-            Pdfium.FolderOverride = pdfiumFolder;
             try
             {
-                int error;
-                using (var opened = Pdfium.Open(pdf, null, out error))
+                using (var opened = ProbePdfReader.Open(pdf))
                 {
-                    Check(opened != null && opened.PageCount == expectedPages, "PDFium ouvre " + name + ".pdf (" + (opened == null ? Pdfium.ErrorText(error) : opened.PageCount + " pages") + ")");
+                    Check(opened != null && opened.PageCount == expectedPages, "Poppler (pdfinfo) ouvre " + name + ".pdf (" + (opened == null ? ProbePdfReader.LastError : opened.PageCount + " pages") + ")");
                     if (opened == null) return;
                     int width, height;
                     var pixels = opened.Render(pageIndex, 1100, out width, out height);
@@ -89,7 +86,7 @@ namespace Marabook.App
                     }
                 }
             }
-            finally { Pdfium.FolderOverride = pdfiumBefore; }
+            finally { }
         }
 
         private static string CaptionTextOf(PlacedImage image)

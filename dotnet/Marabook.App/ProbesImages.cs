@@ -302,26 +302,23 @@ namespace Marabook.App
                         File.WriteAllBytes(Path.Combine(shots, "images-rvb.pdf"), rgbPdf);
                         File.WriteAllBytes(Path.Combine(shots, "images-pdfx.pdf"), xPdf);
                     }
-                    // Le rendu par un vrai lecteur : PDFium, s'il est installé sur le poste
-                    // (MARABOOK_PROBE_PDFIUM = son dossier) — les deux fichiers s'ouvrent, et
+                    // Le rendu par un vrai lecteur : Poppler, s'il est installé sur le poste
+                    // (MARABOOK_PROBE_POPPLER = le dossier de pdfinfo et pdftoppm) — les deux fichiers s'ouvrent, et
                     // leur première page est photographiée pour l'œil.
-                    var pdfiumFolder = Environment.GetEnvironmentVariable("MARABOOK_PROBE_PDFIUM");
+                    var pdfiumFolder = ProbePdfReader.Folder; // 24/12 : Poppler, depuis que PDFium est dans le DLC Toolbox
                     if (string.IsNullOrEmpty(pdfiumFolder) || !Directory.Exists(pdfiumFolder))
-                        Console.WriteLine("  PDFium n'est pas donné (MARABOOK_PROBE_PDFIUM) : le rendu réel des PDF n'est pas joué.");
+                        Console.WriteLine("  Poppler n'est pas donné (MARABOOK_PROBE_POPPLER) : le rendu réel des PDF n'est pas joué.");
                     else
                     {
-                        var pdfiumBefore = Pdfium.FolderOverride;
-                        Pdfium.FolderOverride = pdfiumFolder;
                         try
                         {
                             var files = new[] { rgbPdf, xPdf };
                             var names = new[] { "images-rvb", "images-pdfx" };
                             for (var f = 0; f < files.Length; f++)
                             {
-                                int error;
-                                using (var opened = Pdfium.Open(files[f], null, out error))
+                                using (var opened = ProbePdfReader.Open(files[f]))
                                 {
-                                    Check(opened != null && opened.PageCount == composition.Pages.Count, "PDFium ouvre " + names[f] + ".pdf (" + (opened == null ? Pdfium.ErrorText(error) : opened.PageCount + " pages") + ")");
+                                    Check(opened != null && opened.PageCount == composition.Pages.Count, "Poppler (pdfinfo) ouvre " + names[f] + ".pdf (" + (opened == null ? ProbePdfReader.LastError : opened.PageCount + " pages") + ")");
                                     if (opened == null) continue;
                                     for (var pageIndex = 0; pageIndex < opened.PageCount; pageIndex++)
                                     {
@@ -344,7 +341,7 @@ namespace Marabook.App
                                 }
                             }
                         }
-                        finally { Pdfium.FolderOverride = pdfiumBefore; }
+                        finally { }
                     }
                 }
                 catch (Exception error) { Check(false, "le PDF de l'écrit illustré : " + error.Message); }

@@ -193,6 +193,25 @@ namespace Marabook.Model
                     "Import et export des .tea de Mental-O, export PNG, SVG, Markdown, OPML et JSON Canvas",
                     "Un onglet « Mental-O (dlc) » dans les Préférences, trois succès"
                 }
+            },
+            // 24/12/2026 : les outils de fichiers de l'Atelier. PDFaah (les treize
+            // outils PDF, livrés avec Marabook jusqu'à la 2.0.0 de travail) y a
+            // déménagé ; l'Atelier propose ce module tant qu'il manque.
+            new ModuleSource
+            {
+                Id = "toolbox",
+                Name = "Toolbox",
+                Title = "Les boîtes à outils de l'Atelier",
+                Repository = "Pardaramskha/marabook-dlc-toolbox",
+                Asset = "toolbox.mdlc",
+                Tagline = "Des outils pour vos PDF, vos textes et vos images",
+                Pitch = "La **Toolbox** remplit l'Atelier : des boîtes à outils qui travaillent sur les fichiers de votre disque, hors du projet ouvert. Aucun outil n'écrit par-dessus le fichier que vous lui donnez, et rien ne part en ligne.",
+                Features =
+                {
+                    "PDFaah, les outils PDF : Chop-Chop, scinder, fusionner, pages blanches, pivoter, filigrane, signer, compresser, convertir, verrouiller, Unlocker, contrôle d'impression, contrôle PDF/X",
+                    "Les outils s'ouvrent depuis l'Atelier (section Outils de la Pile) et depuis la recherche rapide",
+                    "PDFium, le moteur PDF, se télécharge à la demande, après votre accord, empreinte vérifiée ; il se retire dans Préférences › Dépendances"
+                }
             }
         };
 
