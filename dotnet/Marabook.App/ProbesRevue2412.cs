@@ -163,6 +163,36 @@ namespace Marabook.App
                     for (var i = 0; i < 3; i++) await Settle();
                 }
 
+                // — « Ouvrir le dossier » des rapports de plantage : par le système où l'on tourne, et il dit s'il échoue.
+                var reports = CrashReportsDialog.ForProbe(shell);
+                string asked = null;
+                try
+                {
+                    CrashReportsDialog.OpenFolderForProbe = delegate(string path) { asked = path; };
+                    ((Window)reports).Show(shell);
+                    for (var i = 0; i < 3; i++) await Settle();
+                    var open = reports.GetVisualDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return AutomationProperties.GetName(b) == "Ouvrir le dossier"; });
+                    var tip = open == null ? null : ToolTip.GetTip(open) as string;
+                    Check(open != null && tip != null && !tip.Contains("Explorateur"), "rapports de plantage : l'infobulle d'« Ouvrir le dossier » ne parle plus de l'Explorateur (" + tip + ")");
+                    if (open != null) open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    await Settle();
+                    Check(asked != null && asked == Marabook.CrashReport.Folder && System.IO.Directory.Exists(asked), "…le bouton demande au système d'ouvrir le dossier des rapports, qui existe (" + (asked ?? "rien demandé") + ")");
+                    CrashReportsDialog.OpenFolderForProbe = delegate(string path) { throw new InvalidOperationException("pas de gestionnaire de fichiers"); };
+                    var known = ProbeOpenWindows();
+                    if (open != null) open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    for (var i = 0; i < 3; i++) await Settle();
+                    var message = ProbeOpenWindows().FirstOrDefault(delegate(Window w) { return !known.Contains(w); });
+                    var said = message == null ? "" : string.Join(" ", message.GetVisualDescendants().OfType<TextBlock>().Select(delegate(TextBlock b) { return b.Text ?? ""; }).ToArray());
+                    Check(message != null && said.Contains("pas de gestionnaire de fichiers"), "…et si l'ouverture échoue, un message le dit au lieu de ne rien faire");
+                    if (message != null) { message.Close(); await Settle(); }
+                }
+                finally
+                {
+                    CrashReportsDialog.OpenFolderForProbe = null;
+                    reports.Close();
+                    await Settle();
+                }
+
                 // — La Pile sous chaque profil : une section qui n'a rien à montrer n'y paraît pas, titre compris.
                 var profileBefore = AppSettings.Profile;
                 var hiddenBefore = new List<string>(AppSettings.HiddenFeatures);

@@ -1,7 +1,6 @@
 using System;
 using System.Threading.Tasks;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using Avalonia;
 using Avalonia.Controls;
@@ -58,8 +57,8 @@ namespace Marabook.App
             var buttons = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
             DockPanel.SetDock(buttons, Dock.Bottom);
             var left = new StackPanel { Orientation = Orientation.Horizontal };
-            var folder = Buttons.Text("Ouvrir le dossier", "Le dossier des rapports dans l'Explorateur", Buttons.Bar, Buttons.Look.Calm);
-            folder.Click += delegate { try { Process.Start("explorer.exe", CrashReport.Folder); } catch { } };
+            var folder = Buttons.Text("Ouvrir le dossier", "Le dossier des rapports, dans le gestionnaire de fichiers", Buttons.Bar, Buttons.Look.Calm);
+            folder.Click += delegate { OpenFolder(); };
             left.Children.Add(folder);
             _clear = Buttons.Text("Tout effacer", "Supprime tous les rapports", Buttons.Bar, Buttons.Look.Calm);
             _clear.Margin = new Thickness(6, 0, 0, 0);
@@ -112,6 +111,23 @@ namespace Marabook.App
             Refresh();
         }
 
+        /// <summary>« Ouvrir le dossier » (24/12, revue 2.0.0) : le bouton lançait explorer.exe et avalait
+        /// l'erreur — il ne faisait rien sous macOS ni sous Linux. Il passe par le système où l'on tourne,
+        /// crée le dossier s'il manque, et dit pourquoi quand l'ouverture échoue.</summary>
+        private void OpenFolder()
+        {
+            try
+            {
+                var folder = CrashReport.Folder;
+                Directory.CreateDirectory(folder); // (Folder le crée aussi, mais sans dire s'il a échoué)
+                (OpenFolderForProbe ?? AppPlatform.OpenWithShell)(folder);
+            }
+            catch (Exception failure)
+            {
+                MessageDialog.Show(this, "Le dossier des rapports n'a pas pu être ouvert :\n" + failure.Message, Title, MessageButtons.OK, MessageIcon.Warning);
+            }
+        }
+
         private void Refresh()
         {
             _paths = CrashReport.List();
@@ -134,6 +150,10 @@ namespace Marabook.App
             catch (Exception failure) { _preview.Text = "Rapport illisible : " + failure.Message; }
             _copy.IsEnabled = true;
         }
+
+        /// <summary>Sonde : la fenêtre sans le son ni l'attente, et ce qui ouvre un dossier à la place du système.</summary>
+        internal static CrashReportsDialog ForProbe(Window owner) { return new CrashReportsDialog(owner); }
+        internal static Action<string> OpenFolderForProbe;
 
         public static void Show(Window owner)
         {
