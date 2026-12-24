@@ -77,7 +77,10 @@ namespace Marabook.App
                 ShowNotice(NoticeToast.Build("file-arrow-down-bold",
                     "Une nouvelle version de " + state.Source.Name + " est disponible",
                     state.Source.Name + " " + state.Latest.Version + " est publiée (vous avez la " + state.Installed.Version + "). "
-                    + "La mettre à jour télécharge le module et le remplace sans redémarrer Marabook ; vos cartes restent dans vos projets.",
+                    // Un module à code qui tourne (24/12) : la nouvelle version ne sert qu'au prochain lancement.
+                    + (state.Installed.HasCode
+                        ? "La mettre à jour télécharge le module ; il faudra redémarrer Marabook pour utiliser la nouvelle version. Rien ne change dans vos projets."
+                        : "La mettre à jour télécharge le module et le remplace sans redémarrer Marabook ; rien ne change dans vos projets."),
                     "Mettre à jour", delegate { InstallModuleUpdate(stateRef); }, "Plus tard", null));
             }
         }
@@ -90,7 +93,7 @@ namespace Marabook.App
                     MessageDialog.Show(this, "La mise à jour de " + state.Source.Name + " a échoué : " + failure,
                         "DLC", MessageButtons.OK, MessageIcon.Warning);
                 else
-                    MessageDialog.Show(this, state.Source.Name + " " + (state.Installed != null ? state.Installed.Version : "") + " est installé — prêt, sans redémarrage.",
+                    MessageDialog.Show(this, state.Source.Name + " " + (state.Installed != null ? state.Installed.Version : "") + " est installé — " + Marabook.Model.Modules.ReadyNote(state.Source.Id),
                         "DLC", MessageButtons.OK, MessageIcon.Information);
             });
         }

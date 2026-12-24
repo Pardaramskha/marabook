@@ -12,6 +12,15 @@ namespace Marabook.Tests
     /// le vrai module.json de FPDM (dépôt voisin) se lit s'il est là.</summary>
     public static class ModulesTests
     {
+        /// <summary>Un registre de modules à code factice : il dit seulement qui tourne.</summary>
+        private sealed class FakeCodeHost : ICodeModuleHost
+        {
+            public readonly HashSet<string> Loaded = new HashSet<string>();
+            public bool IsLoaded(string id) { return Loaded.Contains(id); }
+            public void Register(string id, object instance) { Loaded.Add(id); }
+            public void Unregister(string id) { Loaded.Remove(id); }
+        }
+
         private const string Manifest = @"{
   ""id"": ""demo"", ""name"": ""Démo"", ""title"": ""Module de démonstration"", ""version"": ""1.2.0"",
   ""features"": [""Une fiche"", ""Des succès""],
@@ -146,6 +155,56 @@ namespace Marabook.Tests
                 t.Check(Achievements.All.Length == Achievements.Builtin.Length && Achievements.CountKnown(orphan) == 0,
                     "désinstallé : la liste revient aux succès de Marabook, les succès de module obtenus ne comptent plus");
                 t.Check(sheet.ModuleValues.ContainsKey("demo"), "…mais la fiche garde ses valeurs");
+
+                // — Le numéro de contrat (24/12/2026, la Toolbox).
+                t.Equal(1, module.Contract, "contrat absent du manifeste : 1 (FPDM, Mental-O 1.0.1)");
+                t.Check(Modules.ContractVersion >= 2, "Marabook offre au moins le contrat 2 (boîtes et outils)");
+                var current = Manifest.Replace(@"""id"": ""demo""", @"""id"": ""demo"", ""contract"": " + Modules.ContractVersion);
+                t.Equal(Modules.ContractVersion, Modules.Parse(current).Contract, "le contrat se lit");
+                t.Check(Modules.Accepts(Modules.Parse(current)), "le contrat de cette version est accepté");
+                var future = Manifest.Replace(@"""id"": ""demo""", @"""id"": ""futur"", ""contract"": " + (Modules.ContractVersion + 1));
+                var futureMdlc = Path.Combine(root, "futur.mdlc");
+                Modules.Pack(future, null, futureMdlc);
+                var refusal = "";
+                try { Modules.Install(futureMdlc); } catch (Exception error) { refusal = error.Message; }
+                t.Equal("Ce module demande une version plus récente de Marabook", refusal, "un module qui demande plus est refusé, avec la phrase convenue");
+                t.Check(!Modules.IsInstalled("futur") && !Directory.Exists(Modules.DirOf("futur")) && !Directory.Exists(Modules.DirOf("futur") + ".tmp"),
+                    "…AVANT l'installation : aucun dossier n'est créé");
+                // Posé à la main dans le dossier des modules : ni listé ni chargé.
+                Directory.CreateDirectory(Modules.DirOf("futur"));
+                File.WriteAllText(Path.Combine(Modules.DirOf("futur"), Modules.Manifest), future, System.Text.Encoding.UTF8);
+                Modules.Load();
+                t.Check(!Modules.IsInstalled("futur") && Modules.LastLoadError.Contains("version plus récente"), "posé à la main, il n'est pas listé, et la raison est gardée");
+                Directory.Delete(Modules.DirOf("futur"), true);
+
+                // — La mise à jour d'un module à code déjà chargé (24/12).
+                var host = new FakeCodeHost();
+                var previousHost = Modules.CodeHost;
+                Modules.CodeHost = host;
+                try
+                {
+                    var v1 = Path.Combine(root, "demo-1.mdlc");
+                    Modules.Pack(Manifest, null, v1);
+                    Modules.Install(v1);
+                    t.Check(!Modules.NeedsRestart("demo") && Modules.ReadyNote("demo").Contains("sans redémarrage"), "première installation : prêt, sans redémarrage");
+                    host.Loaded.Add("demo"); // sa bibliothèque tourne
+                    var v2 = Path.Combine(root, "demo-2.mdlc");
+                    Modules.Pack(Manifest.Replace("1.2.0", "1.3.0"), null, v2);
+                    var updated = Modules.Install(v2);
+                    t.Equal("1.3.0", updated.Version, "mis à jour pendant qu'il tourne : la nouvelle version est sur le disque");
+                    t.Check(Modules.NeedsRestart("demo"), "…et il faut redémarrer pour s'en servir");
+                    t.Equal("Redémarrez Marabook pour utiliser la nouvelle version.", Modules.ReadyNote("demo"), "la phrase convenue");
+                    t.Equal(1, Directory.GetDirectories(Modules.Root).Length, "aucun dossier de travail ne reste à côté");
+                    // Une mise à jour restée en attente (Windows : dossier verrouillé) prend sa place au lancement.
+                    host.Loaded.Clear();
+                    var pending = Modules.DirOf("demo") + Modules.PendingSuffix;
+                    Directory.CreateDirectory(pending);
+                    File.WriteAllText(Path.Combine(pending, Modules.Manifest), Manifest.Replace("1.2.0", "1.4.0"), System.Text.Encoding.UTF8);
+                    Modules.Load();
+                    t.Check(Modules.Find("demo") != null && Modules.Find("demo").Version == "1.4.0" && !Directory.Exists(pending), "une mise à jour en attente prend la place de l'ancienne au lancement");
+                    Modules.Uninstall("demo");
+                }
+                finally { Modules.CodeHost = previousHost; }
 
                 // — Le vrai FPDM, si le dépôt voisin est là.
                 var fpdm = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"..\marabook-dlc-fpdm\module.json"));

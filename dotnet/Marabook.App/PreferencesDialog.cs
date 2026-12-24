@@ -337,13 +337,16 @@ namespace Marabook.App
             DockPanel.SetDock(actions, Dock.Right);
             if (Modules.DownloadsEnabled && state.IsAvailable && (!state.IsInstalled || state.HasUpdate))
             {
-                var install = Buttons.Text(state.HasUpdate ? "Mettre à jour" : "Installer", "Télécharge le paquet publié sur GitHub et l'installe, sans redémarrage", Buttons.Compact, Buttons.Look.Primary);
+                var install = Buttons.Text(state.HasUpdate ? "Mettre à jour" : "Installer", state.HasUpdate && state.Installed != null && state.Installed.HasCode
+                    ? "Télécharge le paquet publié sur GitHub et l'installe. Redémarrez ensuite Marabook pour utiliser la nouvelle version"
+                    : "Télécharge le paquet publié sur GitHub et l'installe, sans redémarrage", Buttons.Compact, Buttons.Look.Primary);
                 install.IsEnabled = !state.Busy;
                 install.Click += delegate
                 {
                     ModuleStore.Install(state, Avalonia.Threading.Dispatcher.UIThread, delegate(string failure)
                     {
                         if (failure != null) MessageDialog.Show(this, "Installation impossible : " + failure, "DLC", MessageButtons.OK, MessageIcon.Warning);
+                        else if (Modules.NeedsRestart(state.Source.Id)) MessageDialog.Show(this, state.Source.Name + " est mis à jour. " + Modules.ReadyNote(state.Source.Id), "DLC", MessageButtons.OK, MessageIcon.Information);
                     });
                 };
                 actions.Children.Add(install);
@@ -393,7 +396,7 @@ namespace Marabook.App
             {
                 var module = Modules.Install(path);
                 RefreshModules();
-                await MessageDialog.Show(this, module.Name + (module.Version.Length > 0 ? " " + module.Version : "") + " est installé — prêt, sans redémarrage.",
+                await MessageDialog.Show(this, module.Name + (module.Version.Length > 0 ? " " + module.Version : "") + " est installé — " + Modules.ReadyNote(module.Id),
                     "Modules", MessageButtons.OK, MessageIcon.Information);
             }
             catch (Exception failure)

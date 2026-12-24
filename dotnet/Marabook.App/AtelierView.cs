@@ -62,6 +62,11 @@ namespace Marabook.App
         {
             public string Key, Title, Icon, Text, Box;
             public bool NeedsPdfium, NeedsPdfPig;
+            // L'écran d'un module (24/12, AtelierView.Modules.cs) : son sous-titre
+            // (une boîte), sa note sous la tuile, celui qui l'apporte.
+            public string Subtitle, Note, ModuleId;
+            public IToolProvider Provider;
+            public ToolInfo Info;
         }
 
         internal static readonly Screen[] Screens =
@@ -88,7 +93,7 @@ namespace Marabook.App
 
         internal static Screen ScreenOf(string key)
         {
-            foreach (var screen in Screens) if (screen.Key == key) return screen;
+            foreach (var screen in AllScreens()) if (screen.Key == key) return screen;
             return null;
         }
 
@@ -146,6 +151,7 @@ namespace Marabook.App
             Children.Add(body);
             _body = body;
             _scroll = scroll;
+            InstallModuleHost(body);
             Show(ToolHome);
         }
 
@@ -194,8 +200,16 @@ namespace Marabook.App
         {
             var pending = PendingWork();
             if (pending == null) return true;
-            var answer = await MessageDialog.Show(Ui.OwnerOf(this), LeaveWarning(pending) + "\n\nQuitter " + pending + " ?", "Atelier", MessageButtons.YesNo, MessageIcon.Warning);
+            var answer = await MessageDialog.Show(Ui.OwnerOf(this), LeaveWarningFor(pending) + "\n\nQuitter " + pending + " ?", "Atelier", MessageButtons.YesNo, MessageIcon.Warning);
             return answer == MessageResult.Yes;
+        }
+
+        /// <summary>L'avertissement de l'écran en cours : celui des PDF, ou, pour l'outil d'un
+        /// module (24/12), une phrase qui ne suppose rien du genre de fichier.</summary>
+        internal string LeaveWarningFor(string tool)
+        {
+            return _moduleTool == null ? LeaveWarning(tool)
+                : "Les fichiers ouverts dans " + tool + " seront retirés, et le travail que vous y avez fait sans l'enregistrer sera perdu.";
         }
 
         internal static string LeaveWarning(string tool)
@@ -206,6 +220,7 @@ namespace Marabook.App
         /// <summary>Le nom de l'outil qui tient du travail PAS ENCORE ENREGISTRÉ, ou null.</summary>
         internal string PendingWork()
         {
+            if (_moduleTool != null) return ModulePendingWork();
             if (_tool == ToolChop) return _chop.HasUnsavedWork ? "Chop-Chop" : null;
             if (_tool == ToolUnlocker) return _unlockDocument != null && LastUnlockState == "verrouillé" ? "l'Unlocker" : null;
             var screen = ScreenOf(_tool);
@@ -220,6 +235,7 @@ namespace Marabook.App
             LastUnlockState = "";
             _chop.Reset();
             DropToolWork();
+            ReleaseModuleTool();
         }
 
         /// <summary>La coquille a quitté la page de l'Atelier (un autre élément de la Pile) : le PDF
@@ -233,7 +249,7 @@ namespace Marabook.App
             _leaving = true;
             try
             {
-                var answer = await MessageDialog.Show(Ui.OwnerOf(this), "Vous avez quitté l'Atelier. " + LeaveWarning(pending) + "\n\nRevenir à " + pending + " ?", "Atelier", MessageButtons.YesNo, MessageIcon.Warning);
+                var answer = await MessageDialog.Show(Ui.OwnerOf(this), "Vous avez quitté l'Atelier. " + LeaveWarningFor(pending) + "\n\nRevenir à " + pending + " ?", "Atelier", MessageButtons.YesNo, MessageIcon.Warning);
                 if (answer == MessageResult.Yes) { if (comeBack != null) comeBack(); return; }
                 DropWork();
                 Show(_tool);
@@ -245,11 +261,11 @@ namespace Marabook.App
 
         private bool HoldsFiles()
         {
-            return _unlockDocument != null || _chop.HasFile || ToolHoldsFile();
+            return _unlockDocument != null || _chop.HasFile || ToolHoldsFile() || _moduleTool != null;
         }
 
         /// <summary>À l'ouverture de la page : l'état des composants a pu changer ailleurs (un import de PDF, les Préférences).</summary>
-        public void Refresh() { if (_tool == BoxPdfaah || _tool == ToolHome) Show(_tool); }
+        public void Refresh() { var screen = ScreenOf(_tool); if (_tool == ToolHome || (screen != null && screen.Box == null)) Show(_tool); }
 
         private void Show(string tool)
         {
@@ -266,10 +282,18 @@ namespace Marabook.App
             _intro.IsVisible = tool == ToolHome;
             _crumbRow.IsVisible = tool != ToolHome;
             _crumb.Margin = new Thickness(tool == ToolHome ? 0 : 12, 0, 0, 0);
-            _crumb.Text = screen == null ? "" : screen.Box == null ? screen.Title : screen.Title;
+            _crumb.Text = screen == null ? "" : string.IsNullOrEmpty(screen.Subtitle) ? screen.Title : screen.Title + " — " + screen.Subtitle;
+            // L'outil d'un module (24/12) : gardé s'il est déjà là (un simple
+            // rafraîchissement ne le refabrique pas), sinon fabriqué ; il prend
+            // toute la place. S'il échoue, la page défilante dit pourquoi.
+            var moduleTool = screen != null && screen.Provider != null && screen.Box != null;
+            if (!moduleTool) CloseModuleTool();
+            else if (_moduleTool == null || _moduleKey != tool) moduleTool = BuildModuleTool(screen);
+            _moduleBody.IsVisible = moduleTool;
             _chop.IsVisible = tool == ToolChop;
-            _scroll.IsVisible = tool != ToolChop;
-            if (tool == ToolHome) BuildAtelierHome();
+            _scroll.IsVisible = tool != ToolChop && !moduleTool;
+            if (screen != null && screen.Provider != null) { if (screen.Box == null) BuildModuleBox(screen); }
+            else if (tool == ToolHome) BuildAtelierHome();
             else if (tool == BoxPdfaah) BuildHome();
             else if (tool == BoxWgyc) BuildWgyc();
             else if (tool == ToolUnlocker) BuildUnlocker();
@@ -285,7 +309,7 @@ namespace Marabook.App
         private void BuildAtelierHome()
         {
             var tiles = new WrapPanel { Margin = new Thickness(0, 4, 0, 0), Tag = "atelier-boxes" };
-            foreach (var screen in Screens)
+            foreach (var screen in AllScreens())
                 if (screen.Box == null) tiles.Children.Add(BoxTile(screen));
             _page.Children.Add(tiles);
             _page.Children.Add(new TextBlock { Text = "D'autres boîtes à outils viendront.", Foreground = Chrome.FaintText, FontSize = 12, Margin = new Thickness(0, 10, 0, 0) });
@@ -301,11 +325,14 @@ namespace Marabook.App
             glyph.VerticalAlignment = VerticalAlignment.Center;
             top.Children.Add(glyph);
             top.Children.Add(new TextBlock { Text = box.Title, FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Chrome.Ink, VerticalAlignment = VerticalAlignment.Center });
+            // Le sous-titre d'une boîte de module, toujours à côté du titre (24/12).
+            if (!string.IsNullOrEmpty(box.Subtitle))
+                top.Children.Add(new TextBlock { Text = box.Subtitle, FontSize = 12.5, Foreground = Chrome.SoftText, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(10, 0, 0, 3), Tag = "atelier-box-subtitle" });
             column.Children.Add(top);
             column.Children.Add(new TextBlock { Text = box.Text, Foreground = Chrome.SoftText, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 10) });
             column.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 0, 0, 8) });
             var preview = new WrapPanel { Tag = "atelier-box-preview" };
-            foreach (var screen in Screens)
+            foreach (var screen in AllScreens())
             {
                 if (screen.Box != box.Key) continue;
                 var line = new StackPanel { Orientation = Orientation.Horizontal, Width = 168, Margin = new Thickness(0, 2, 0, 2) };
@@ -368,6 +395,7 @@ namespace Marabook.App
             column.Children.Add(top);
             column.Children.Add(new TextBlock { Text = screen.Text, Foreground = Chrome.SoftText, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 7, 0, 0) });
             if (screen.NeedsPdfium) column.Children.Add(new TextBlock { Text = screen.NeedsPdfPig ? "Demande PDFium — et PdfPig, vers Word" : "Demande PDFium", Foreground = Chrome.FaintText, FontSize = 11.5, Margin = new Thickness(0, 7, 0, 0), Tag = "atelier-needs" });
+            if (!string.IsNullOrEmpty(screen.Note)) column.Children.Add(new TextBlock { Text = screen.Note, Foreground = Chrome.FaintText, FontSize = 11.5, Margin = new Thickness(0, 7, 0, 0), Tag = "atelier-tool-note" });
             var card = new Border
             {
                 Width = 268, MinHeight = 118, Margin = new Thickness(0, 6, 12, 6), Padding = new Thickness(14, 12, 14, 12), CornerRadius = new CornerRadius(8),
@@ -865,10 +893,10 @@ namespace Marabook.App
         internal string ToolForProbe { get { return _tool; } }
         /// <summary>Ouvre un outil ou une boîte par sa clé (la palette Ctrl+, — 24/12).</summary>
         internal void OpenTool(string tool) { if (ScreenByKey(tool) != null) Show(tool); }
-        internal static Screen ScreenByKey(string key) { foreach (var screen in Screens) if (screen.Key == key) return screen; return null; }
+        internal static Screen ScreenByKey(string key) { return ScreenOf(key); }
         internal void RefreshComponentsForProbe() { RebuildComponents(null); }
         internal void CloseFilesForProbe() { DropWork(); }
         /// <summary>Rend tous les fichiers tenus (avant de désinstaller PDFium depuis les Préférences).</summary>
-        internal void ReleaseFiles() { DropWork(); if (_tool != ToolHome && _tool != BoxPdfaah && _tool != BoxWgyc) Show(_tool); }
+        internal void ReleaseFiles() { DropWork(); var screen = ScreenOf(_tool); if (screen != null && screen.Box != null) Show(_tool); }
     }
 }

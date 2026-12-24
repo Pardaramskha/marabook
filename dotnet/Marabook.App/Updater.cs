@@ -90,6 +90,7 @@ namespace Marabook.App
             public string Version = "";  // « 0.43.0 »
             public string ZipUrl = "";   // l'archive portable Windows de la release
             public string AssetApiUrl = ""; // l'asset par l'API (dépôt privé : avec jeton, Accept octet-stream)
+            public string Digest = "";   // « sha256:… » de l'asset, tel que GitHub le publie (24/12) ; vide s'il n'en donne pas
             public string PageUrl = "";  // la page de la release
             public string Notes = "";    // le texte de la release (Markdown brut) — les patch notes de Rémi (patchnotes/<version>.md)
             public string PublishedAt = ""; // « 2026-10-02T09:12:33Z » (02/10)
@@ -284,7 +285,7 @@ namespace Marabook.App
         }
 
         /// <summary>Le JSON d'UNE release → ses champs et l'asset au nom donné.</summary>
-        private static Info Parse(string json, string assetName)
+        internal static Info Parse(string json, string assetName)
         {
             var info = new Info
             {
@@ -303,8 +304,14 @@ namespace Marabook.App
                 if (match.Groups[1].Value.EndsWith("/" + assetName, StringComparison.OrdinalIgnoreCase))
                 {
                     info.ZipUrl = match.Groups[1].Value;
+                    var start = 0;
                     foreach (Match api in apiUrls)
-                        if (api.Index < match.Index) info.AssetApiUrl = api.Groups[1].Value;
+                        if (api.Index < match.Index) { info.AssetApiUrl = api.Groups[1].Value; start = api.Index; }
+                    // L'empreinte de CET asset (24/12) : le champ « digest » placé entre
+                    // le début de son objet et son URL de téléchargement — pas celui
+                    // d'un asset voisin.
+                    foreach (Match digest in Regex.Matches(json, "\"digest\"\\s*:\\s*\"([^\"]+)\""))
+                        if (digest.Index > start && digest.Index < match.Index) info.Digest = digest.Groups[1].Value;
                     break;
                 }
             if (info.Version.Length == 0) throw new Exception("Réponse GitHub illisible");

@@ -3456,7 +3456,7 @@ namespace Marabook.App
                 e.Cancel = true;
                 // L'Atelier tient du travail pas enregistré (22/11) : on le dit avant de quitter.
                 var pending = _atelierView == null ? null : _atelierView.PendingWork();
-                if (pending != null && await MessageDialog.Show(this, AtelierView.LeaveWarning(pending) + "\n\nQuitter Marabook quand même ?", AppName, MessageButtons.YesNo, MessageIcon.Warning) != MessageResult.Yes) return;
+                if (pending != null && await MessageDialog.Show(this, _atelierView.LeaveWarningFor(pending) + "\n\nQuitter Marabook quand même ?", AppName, MessageButtons.YesNo, MessageIcon.Warning) != MessageResult.Yes) return;
                 if (!await ConfirmDiscard()) return;
                 await SaveCompletion(); // une écriture de fond encore en route finit avant de quitter (01/10)
                 _closeConfirmed = true;
@@ -4091,7 +4091,7 @@ namespace Marabook.App
             if (_binder.HelpItem != null) list.Add(new QuickDestination { Title = _helpItem.Title, Path = "Outils", Item = _helpItem, Open = ShowHelpCenter });
             list.Add(new QuickDestination { Title = "Journal perso", Path = "Pile", Icon = "journal-perso", Open = ShowJournal });
             if (_binder.AtelierItem != null)
-                foreach (var screen in AtelierView.Screens)
+                foreach (var screen in AtelierView.AllScreens()) // ceux des modules compris (24/12)
                 {
                     var key = screen.Key;
                     var box = screen.Box == null ? null : AtelierView.ScreenByKey(screen.Box);

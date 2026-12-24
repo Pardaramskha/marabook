@@ -277,6 +277,9 @@ namespace Marabook.App
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "scindee") { await ProbeSplit(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "scenes") { await ProbeScenes(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot28") { await ProbeLot28(shell); await ProbeNewProject(shell); throw new OperationCanceledException(); }
+                var only = Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") ?? "";
+                if (only.StartsWith("module:", StringComparison.Ordinal)) { await ProbeModuleTrial(shell, only.Substring("module:".Length)); throw new OperationCanceledException(); }
+                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "modules") { await ProbeModuleTools(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "atelier") { await ProbeAtelier(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot30") { await ProbeLot30(shell); throw new OperationCanceledException(); }
                 if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "profils") { await ProbeProfiles(shell); throw new OperationCanceledException(); }
@@ -2906,6 +2909,7 @@ namespace Marabook.App
                 await ProbeLot28(shell);     // repasse du Tableau, « Précédent » sur les écrans basculés, sélection multiple, skins (2.0.0, 21/11)
                 await ProbeAtelier(shell);   // la section Outils : l'Atelier, PDFaah, Chop-Chop, Unlocker, contrôles (2.0.0, 21/11)
                 await ProbeLot30(shell);     // clic droit, palette, Préférences, Atelier en tuiles, outils PDF, WGYC (2.0.0, 22/11)
+                await ProbeModuleTools(shell); // le contrat des outils : un module apporte une boîte et des outils (24/12)
                 await ProbeRevue2412(shell); // revue 2.0.0 : le clavier reste dans la fenêtre ouverte, et la suite (24/12)
                 await ProbeAccessibility(shell); // zoom, focus, daltonisme, police, curseur, liens, lecteur d'écran (2.0.0, 22/11)
                 await ProbeLot31(shell);     // correctifs des skins premium, correctifs généraux (2.0.0, 25/11)

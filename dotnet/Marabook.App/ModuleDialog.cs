@@ -162,7 +162,7 @@ namespace Marabook.App
             ModuleStore.Install(_state, Dispatcher.UIThread, delegate(string failure)
             {
                 if (failure != null) _status.Text = "Installation impossible : " + failure;
-                else _status.Text = "État : " + _state.Label + " — prêt, sans redémarrage.";
+                else _status.Text = "État : " + _state.Label + " — " + Marabook.Model.Modules.ReadyNote(_state.Source.Id);
                 Sync();
             });
         }

@@ -79,6 +79,23 @@ namespace Marabook.App
                     }
                 });
             // Les modules (DLC) n'y figurent plus (2.0.0, Rémi) : ils ont leur onglet « DLC », les lister ici faisait doublon.
+            // Leurs MOTEURS, si (24/12, la Toolbox) : un module déclare ce qu'il a téléchargé (IDependencyProvider).
+            foreach (var module in CodeModuleHost.Instance.Loaded)
+            {
+                var provider = module as IDependencyProvider;
+                if (provider == null) continue;
+                try
+                {
+                    var declared = provider.Dependencies;
+                    if (declared == null) continue;
+                    foreach (var d in declared)
+                    {
+                        if (d == null || string.IsNullOrEmpty(d.Key) || list.Exists(delegate(Dependency known) { return known.Key == d.Key; })) continue;
+                        list.Add(new Dependency { Key = d.Key, Name = d.Name ?? d.Key, Version = d.Version ?? "", Role = d.Role ?? "", Source = d.Source ?? "", Folder = d.Folder, Loses = d.Loses ?? "", Keeps = d.Keeps ?? "", Remove = d.Remove });
+                    }
+                }
+                catch (Exception error) { AtelierView.ToolHost.Report("module " + module.Id + " : ses dépendances ne se lisent pas", error); }
+            }
             return list;
         }
 
