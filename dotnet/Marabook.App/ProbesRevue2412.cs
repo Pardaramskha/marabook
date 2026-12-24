@@ -34,6 +34,33 @@ namespace Marabook.App
             return string.Join("\n", parts.ToArray());
         }
 
+        /// <summary>Les boutons visibles de cette fenêtre qu'un lecteur d'écran ne saurait pas nommer :
+        /// nom vide, ou nom de classe (« Avalonia.Controls.TextBlock »). Les pièces de gabarit des
+        /// contrôles (flèches d'un ascenseur, d'une liste déroulante) ne comptent pas.</summary>
+        private static List<string> ProbeUnnamedButtons(Window window)
+        {
+            var unnamed = new List<string>();
+            foreach (var visual in window.GetVisualDescendants())
+            {
+                var button = visual as Button; // (une bascule est un bouton)
+                if (button == null || !button.IsEffectivelyVisible) continue;
+                if (button.TemplatedParent != null && !(button.TemplatedParent is Window)) continue;
+                var peer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(button);
+                var name = peer == null ? "" : peer.GetName() ?? "";
+                if (name.Trim().Length == 0 || name.StartsWith("Avalonia.", StringComparison.Ordinal) || name.StartsWith("Marabook.", StringComparison.Ordinal))
+                    unnamed.Add("« " + name + " » " + (button.Content == null ? "(vide)" : button.Content.GetType().Name) + (button.Tag == null ? "" : " #" + button.Tag) + " bulle=" + ToolTip.GetTip(button)
+                        + " dans " + (button.GetVisualParent() == null ? "?" : button.GetVisualParent().GetType().Name));
+            }
+            return unnamed;
+        }
+
+        private static void ProbeButtonNames(Window window, string where)
+        {
+            var unnamed = ProbeUnnamedButtons(window);
+            var shown = unnamed.Count > 6 ? unnamed.GetRange(0, 6) : unnamed;
+            Check(unnamed.Count == 0, where + " : chaque bouton visible a un nom pour les lecteurs d'écran" + (unnamed.Count == 0 ? "" : " — " + unnamed.Count + " sans nom : " + string.Join(" | ", shown.ToArray())));
+        }
+
         private static async Task ProbeRevue2412(MainWindow shell)
         {
             Console.WriteLine("-- revue 2.0.0 (24/12) : le clavier reste dans la fenêtre ouverte");
@@ -50,6 +77,16 @@ namespace Marabook.App
                 var view = shell.GetVisualDescendants().OfType<ComposedView>().FirstOrDefault(delegate(ComposedView v) { return v.IsEffectivelyVisible; });
                 Check(view != null && shell.CurrentForProbe == text, "un écrit est ouvert dans l'éditeur");
                 if (view == null) return;
+                ProbeButtonNames(shell, "l'éditeur");
+                Check(Buttons.TipName("Fermer (Échap)") == "Fermer" && Buttons.TipName("Gras (⌘B)") == "Gras" && Buttons.TipName("Disposer à nouveau (les nœuds épinglés ne bougent pas)") == "Disposer à nouveau (les nœuds épinglés ne bougent pas)"
+                    && Buttons.TipName("Retirer cette couleur de la palette. Ce qui la porte déjà la garde.") == "Retirer cette couleur de la palette",
+                    "le nom tiré d'une infobulle : sa première phrase, sans le raccourci");
+                var renamed = Buttons.IconText("plus-bold", "Avant", "Une bulle", Buttons.Bar, Buttons.Look.Calm);
+                var named = Avalonia.Automation.AutomationProperties.GetName(renamed);
+                foreach (var block in ((Panel)renamed.Content).Children.OfType<TextBlock>()) block.Text = "Après";
+                var icon = Buttons.Icon("plus-bold", "Ajouter (Entrée)", Buttons.Bar, Buttons.Look.Calm);
+                Check(named == "Avant" && Avalonia.Automation.AutomationProperties.GetName(renamed) == "Après" && Avalonia.Automation.AutomationProperties.GetName(icon) == "Ajouter",
+                    "un libellé qui change après coup : le nom suit ; une icône seule prend son infobulle (" + named + " → " + Avalonia.Automation.AutomationProperties.GetName(renamed) + ", " + Avalonia.Automation.AutomationProperties.GetName(icon) + ")");
                 view.Focus();
                 await Settle();
                 var before = ProbeFlat(text);
@@ -73,6 +110,7 @@ namespace Marabook.App
                     var window = ProbeOpenWindows().FirstOrDefault(delegate(Window w) { return !known.Contains(w); });
                     Check(window != null, opener.Key + " : la fenêtre s'ouvre");
                     if (window == null) continue;
+                    if (!(window is HelpWindow)) ProbeButtonNames(window, opener.Key);
                     var focused = window.FocusManager == null ? null : window.FocusManager.GetFocusedElement() as Visual;
                     Check(focused != null && (ReferenceEquals(focused, window) || window.IsVisualAncestorOf(focused)),
                         opener.Key + " : le focus est dans la fenêtre (" + (focused == null ? "rien" : focused.GetType().Name) + ")");
@@ -100,6 +138,7 @@ namespace Marabook.App
                 Check(welcome != null, "l'accueil : la fenêtre s'ouvre");
                 if (welcome != null)
                 {
+                    ProbeButtonNames(welcome, "l'accueil");
                     var held = welcome.FocusManager == null ? null : welcome.FocusManager.GetFocusedElement() as Visual;
                     Check(held != null && (ReferenceEquals(held, welcome) || welcome.IsVisualAncestorOf(held)), "l'accueil : le focus est dans la fenêtre (" + (held == null ? "rien" : held.GetType().Name) + ")");
                     before = ProbeFlat(text);

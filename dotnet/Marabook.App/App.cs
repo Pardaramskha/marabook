@@ -50,6 +50,7 @@ namespace Marabook.App
             Theme.OverrideResources(Resources);
             Styles.Add(Theme.Build());
             ModalChrome.Install();
+            Buttons.InstallNames(); // un nom pour chaque bouton, lecteurs d'écran (24/12)
             FootDiamond.Install(); // le losange du pied des menus et des listes déroulantes (skins « Museum », 25/11)
             TipDiagnostics.Install(); // le journal des infobulles, sur demande (MARABOOK_BULLES, 26/11)
             MacKeys.Install(); // macOS : la touche « < > » n'est pas la virgule (⌘< ouvrait « Ouvrir par le nom », 23/12)
