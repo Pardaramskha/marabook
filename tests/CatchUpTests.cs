@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using Marabook.Correction;
 using Marabook.Exchange;
@@ -187,14 +188,16 @@ namespace Marabook.Tests
             var byPath = EpubCheckTool.Search(null, new List<string> { bin, javaBin }, new List<string> { tools });
             t.Check(byPath != null && byPath.FileName == launcher && byPath.Jar == null, "le lanceur « epubcheck » du PATH passe avant un .jar");
 
-            // L'outil réel, s'il est sur cette machine : l'EPUB de Marabook doit le passer.
-            EpubCheckTool.Forget();
-            var real = EpubCheckTool.Find();
-            if (real == null) { t.Info("EPUBCheck n'est pas installé ici : la validation réelle n'est pas jouée."); return; }
-            foreach (var kindle in new[] { false, true })
+            // 24/12 (revue 2.0.0, RSC-011) : les repères (landmarks) citent
+            // nav.xhtml, qui doit donc figurer dans l'ordre de lecture — hors
+            // du fil (linear="no"). Les trois préréglages, puis le contrôle
+            // maison, qui connaît maintenant la règle.
+            var presets = new[] { ExportPresets.Epub, ExportPresets.EpubPublish, ExportPresets.EpubKindle };
+            var paths = new List<string>();
+            foreach (var id in presets)
             {
                 var w = EpubProject();
-                var preset = ExportPresets.Find(ExportPresets.BuiltIn(), kindle ? ExportPresets.EpubKindle : ExportPresets.Epub).Clone();
+                var preset = ExportPresets.Find(ExportPresets.BuiltIn(), id).Clone();
                 preset.TitlePage = true;
                 preset.NumberChapters = true;
                 preset.DropCaps = true;
@@ -206,12 +209,44 @@ namespace Marabook.Tests
                 var plan = ExportPlan.Build(w, ids, preset, meta);
                 EpubOptions options;
                 var epub = ExportFlow.EpubFor(w, plan, preset, meta, out options);
-                var path = Path.Combine(dir, kindle ? "kindle.epub" : "livre.epub");
+                var path = Path.Combine(dir, id + ".epub");
                 Epub.Write(path, w, epub, options);
-                var verdict = EpubCheckTool.Run(real, path);
-                t.Check(verdict.Ran, "EPUBCheck a tourné sur l'EPUB" + (kindle ? " Kindle" : "") + " (" + verdict.Failure + ")");
-                t.Check(verdict.Errors.Count == 0, "EPUBCheck " + verdict.Version + " valide l'EPUB" + (kindle ? " Kindle" : "") + " de Marabook" + (verdict.Errors.Count > 0 ? " — " + string.Join(" | ", verdict.Errors.ToArray()) : ""));
-                if (verdict.Warnings.Count > 0) t.Info("EPUBCheck, avertissements" + (kindle ? " (Kindle)" : "") + " : " + string.Join(" | ", verdict.Warnings.ToArray()));
+                paths.Add(path);
+                string opf;
+                using (var zip = ZipFile.OpenRead(path))
+                using (var reader = new StreamReader(zip.GetEntry("OEBPS/content.opf").Open()))
+                    opf = reader.ReadToEnd();
+                var spine = opf.Substring(opf.IndexOf("<spine", StringComparison.Ordinal));
+                t.Check(spine.Contains("<itemref idref=\"nav\" linear=\"no\"/>"), "« " + id + " » : nav.xhtml est dans l'ordre de lecture, hors du fil");
+                var problems = EpubCheck.Verify(path);
+                t.Check(problems.Count == 0, "« " + id + " » : le contrôle maison n'y trouve rien" + (problems.Count > 0 ? " — " + string.Join(" | ", problems.ToArray()) : ""));
+            }
+            // Le même fichier sans cette ligne : le contrôle maison le dit.
+            var orphan = Path.Combine(dir, "nav-hors-spine.epub");
+            File.Copy(paths[0], orphan, true);
+            using (var zip = ZipFile.Open(orphan, ZipArchiveMode.Update))
+            {
+                var entry = zip.GetEntry("OEBPS/content.opf");
+                string opf;
+                using (var reader = new StreamReader(entry.Open())) opf = reader.ReadToEnd();
+                entry.Delete();
+                using (var writer = new StreamWriter(zip.CreateEntry("OEBPS/content.opf").Open()))
+                    writer.Write(opf.Replace("<itemref idref=\"nav\" linear=\"no\"/>\n", ""));
+            }
+            var flagged = EpubCheck.Verify(orphan);
+            t.Check(flagged.Exists(delegate(string problem) { return problem.Contains("nav.xhtml") && problem.Contains("ordre de lecture"); }),
+                "une page liée depuis la navigation mais absente de l'ordre de lecture est signalée" + (flagged.Count > 0 ? " — " + string.Join(" | ", flagged.ToArray()) : ""));
+
+            // L'outil réel, s'il est sur cette machine : l'EPUB de Marabook doit le passer.
+            EpubCheckTool.Forget();
+            var real = EpubCheckTool.Find();
+            if (real == null) { t.Info("EPUBCheck n'est pas installé ici : la validation réelle n'est pas jouée."); return; }
+            for (var n = 0; n < presets.Length; n++)
+            {
+                var verdict = EpubCheckTool.Run(real, paths[n]);
+                t.Check(verdict.Ran, "EPUBCheck a tourné sur « " + presets[n] + " » (" + verdict.Failure + ")");
+                t.Check(verdict.Errors.Count == 0, "EPUBCheck " + verdict.Version + " valide « " + presets[n] + " »" + (verdict.Errors.Count > 0 ? " — " + string.Join(" | ", verdict.Errors.ToArray()) : ""));
+                if (verdict.Warnings.Count > 0) t.Info("EPUBCheck, avertissements (" + presets[n] + ") : " + string.Join(" | ", verdict.Warnings.ToArray()));
             }
         }
 

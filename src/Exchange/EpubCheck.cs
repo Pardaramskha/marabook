@@ -185,6 +185,7 @@ namespace Marabook.Exchange
             // ---- l'ordre de lecture
             var spine = opf.SelectSingleNode("//o:spine", ns) as XmlElement;
             var read = 0;
+            var inSpine = new HashSet<string>(StringComparer.Ordinal); // les pages de l'ordre de lecture, par chemin
             if (spine != null)
             {
                 foreach (XmlElement itemref in spine.SelectNodes("o:itemref", ns))
@@ -194,6 +195,7 @@ namespace Marabook.Exchange
                     var idref = itemref.GetAttribute("idref");
                     if (!items.TryGetValue(idref, out target)) problems.Add("L'ordre de lecture cite « " + idref + " », qui n'est pas dans le manifeste.");
                     else if (target.MediaType != "application/xhtml+xml") problems.Add("L'ordre de lecture cite « " + target.Href + " », qui n'est pas une page.");
+                    else inSpine.Add(target.Path);
                 }
                 var toc = spine.GetAttribute("toc");
                 ManifestItem ncx;
@@ -257,6 +259,21 @@ namespace Marabook.Exchange
                     foreach (XmlElement nav in document.SelectNodes("//*[local-name()='nav']"))
                         if (nav.GetAttribute("type", OpsNs) == "toc") hasToc = nav.SelectNodes(".//*[local-name()='a'][@href]").Count > 0;
                     if (!hasToc) problems.Add("Le document de navigation n'a pas de table des matières (nav epub:type=\"toc\") avec au moins une entrée.");
+                    // 24/12 (EPUBCheck RSC-011) : toute page liée depuis la
+                    // navigation — table ou repères — doit figurer dans
+                    // l'ordre de lecture, la navigation elle-même comprise.
+                    var orphans = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (XmlElement link in document.SelectNodes("//*[local-name()='nav']//*[local-name()='a'][@href]"))
+                    {
+                        var href = link.GetAttribute("href");
+                        if (href.Contains("://") || href.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)) continue;
+                        var hash = href.IndexOf('#');
+                        var target = hash == 0 ? item.Path : Resolve(here, hash > 0 ? href.Substring(0, hash) : href);
+                        ManifestItem page;
+                        if (!byPath.TryGetValue(target, out page) || page.MediaType != "application/xhtml+xml") continue;
+                        if (!inSpine.Contains(target) && orphans.Add(target))
+                            problems.Add("La navigation renvoie à « " + page.Href + " », qui n'est pas dans l'ordre de lecture (spine).");
+                    }
                 }
             }
         }

@@ -424,6 +424,12 @@ namespace Marabook.Exchange
 
                 sb.Append("<spine toc=\"ncx\">\n");
                 foreach (var page in _spine) sb.Append("<itemref idref=\"").Append(page.Key).Append("\"/>\n");
+                // 24/12 (EPUBCheck RSC-011) : les repères citent nav.xhtml, qui
+                // doit donc être dans l'ordre de lecture. Hors du fil
+                // (linear="no") et en dernier : la lecture ne passe pas par
+                // elle, et une liseuse qui ignore « linear » ouvre quand même
+                // le livre sur sa couverture.
+                sb.Append("<itemref idref=\"nav\" linear=\"no\"/>\n");
                 sb.Append("</spine>\n");
                 sb.Append("</package>\n");
                 return sb.ToString();
