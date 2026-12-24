@@ -32,7 +32,7 @@ namespace Marabook.App
         }
 
         /// <summary>La fenêtre ouverte de ce type, ou null (dialogues modaux de la sonde).</summary>
-        private static T OpenWindow<T>() where T : Window
+        internal static T OpenWindow<T>() where T : Window
         {
             var lifetime = Avalonia.Application.Current.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
             if (lifetime == null) return null;
@@ -2907,8 +2907,8 @@ namespace Marabook.App
                 await ProbeSplit(shell);     // la vue scindée : deux éléments au travail, la croix du bas (2.0.0, 21/11)
                 await ProbeScenes(shell);    // un seul caret, fiches de scène, Tableau, Préférences › Projet et modèles (2.0.0, 21/11)
                 await ProbeLot28(shell);     // repasse du Tableau, « Précédent » sur les écrans basculés, sélection multiple, skins (2.0.0, 21/11)
-                await ProbeAtelier(shell);   // la section Outils : l'Atelier, PDFaah, Chop-Chop, Unlocker, contrôles (2.0.0, 21/11)
-                await ProbeLot30(shell);     // clic droit, palette, Préférences, Atelier en tuiles, outils PDF, WGYC (2.0.0, 22/11)
+                await ProbeAtelier(shell);   // la section Outils : l'Atelier sans le DLC Toolbox, la tuile qui le propose (2.0.0, 21/11 — 24/12)
+                await ProbeLot30(shell);     // clic droit, palette, Préférences, Atelier en tuiles, WGYC (2.0.0, 22/11)
                 await ProbeModuleTools(shell); // le contrat des outils : un module apporte une boîte et des outils (24/12)
                 await ProbeRevue2412(shell); // revue 2.0.0 : le clavier reste dans la fenêtre ouverte, et la suite (24/12)
                 await ProbeAccessibility(shell); // zoom, focus, daltonisme, police, curseur, liens, lecteur d'écran (2.0.0, 22/11)
@@ -4297,8 +4297,8 @@ namespace Marabook.App
             {
                 var writingsRoot = project.Category(Project.KeyWritings);
                 var scopeFolder = new BinderItem { Kind = ItemKind.Folder, Title = "Dossier actif (sonde)", Parent = writingsRoot };
-                var strayText = new BinderItem { Kind = ItemKind.Text, Title = "Chop-Chop du marabout", Document = TextDocument.FromPlainText("Dehors."), Parent = writingsRoot };
-                var scopedText = new BinderItem { Kind = ItemKind.Text, Title = "Chop-Chop du marabout", Document = TextDocument.FromPlainText("Dedans."), Parent = scopeFolder };
+                var strayText = new BinderItem { Kind = ItemKind.Text, Title = "Conjugueur du marabout", Document = TextDocument.FromPlainText("Dehors."), Parent = writingsRoot };
+                var scopedText = new BinderItem { Kind = ItemKind.Text, Title = "Conjugueur du marabout", Document = TextDocument.FromPlainText("Dedans."), Parent = scopeFolder };
                 scopeFolder.Children.Add(scopedText);
                 writingsRoot.Children.Insert(0, strayText); // AVANT le dossier actif dans la Pile : la priorité ne doit rien à l'ordre
                 writingsRoot.Children.Add(scopeFolder);
@@ -4309,16 +4309,16 @@ namespace Marabook.App
                 {
                     palette = shell.QuickOpenForProbe;
                     await Settle();
-                    palette.TypeForProbe("chop-chop");
+                    palette.TypeForProbe("conjugueur"); // 24/12 : Chop-Chop est parti dans le DLC Toolbox — le Conjugueur, lui, est toujours de Marabook
                     await Settle();
                     var ids = palette.ResultIdsForProbe;
                     Check(ids.Count >= 3 && ids[0] == scopedText.Id && ids[1] == strayText.Id, "Ctrl+, : l'écrit du projet actif passe devant son homonyme, même rangé après lui dans la Pile");
                     Check(ids.Count >= 2 && palette.ActiveMarkedForProbe(0) && !palette.ActiveMarkedForProbe(1), "…et lui seul porte la pastille « Projet actif »");
                     var toolRow = ids.FindIndex(delegate(string id) { return id != null && project.FindById(id) == null; });
-                    Check(toolRow >= 2, "…l'outil Chop-Chop de l'Atelier répond à son nom, après les écrits du projet (ligne " + (toolRow + 1) + ")");
+                    Check(toolRow >= 2, "…l'outil Conjugueur de l'Atelier répond à son nom, après les écrits du projet (ligne " + (toolRow + 1) + ")");
                     if (toolRow >= 0) palette.ChooseForProbe(toolRow);
                     for (var i = 0; i < 2; i++) await Settle();
-                    Check(!palette.IsOpen && shell.AtelierForProbe != null && shell.AtelierForProbe.IsVisible && shell.AtelierForProbe.ToolForProbe == AtelierView.ToolChop,
+                    Check(!palette.IsOpen && shell.AtelierForProbe != null && shell.AtelierForProbe.IsVisible && shell.AtelierForProbe.ToolForProbe == AtelierView.ToolConjugator,
                         "…le choisir ouvre l'Atelier sur cet outil (" + (shell.AtelierForProbe == null ? "-" : shell.AtelierForProbe.ToolForProbe) + ")");
                     foreach (var name in new[] { "Atelier", "Relectures", "Centre d'aide", "Journal perso", "Gros Graph", "Profiler" })
                     {

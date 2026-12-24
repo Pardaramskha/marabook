@@ -184,6 +184,23 @@ namespace Marabook.App
         Task<bool> PressInDialog(string button);
         /// <summary>Ouvre les Préférences sur l'onglet de ce nom ; la fenêtre rendue est à refermer par l'essai.</summary>
         Task<Window> OpenPreferences(string tab);
+        /// <summary>Vrai si l'essai se joue dans une vraie fenêtre (--visible), faux sans écran.</summary>
+        bool Visible { get; }
+        /// <summary>UN VRAI CLIC gauche au centre de ce contrôle : il passe par l'entrée de sa fenêtre
+        /// (test d'atteinte, focus, capture), pas par le gestionnaire du bouton. Faux si le contrôle
+        /// n'est pas atteignable — caché, désactivé, recouvert, hors de la fenêtre.</summary>
+        Task<bool> Click(Control target);
+        /// <summary>Tape ce texte au clavier : il va au contrôle qui a le focus dans cette fenêtre (null = la fenêtre principale).</summary>
+        Task Type(string text, Window window = null);
+        /// <summary>Presse et relâche une touche dans cette fenêtre (null = la fenêtre principale).</summary>
+        Task Press(Avalonia.Input.Key key, Avalonia.Input.KeyModifiers modifiers = Avalonia.Input.KeyModifiers.None, Window window = null);
+        /// <summary>Le contrôle qui a le focus du clavier dans cette fenêtre (null = la fenêtre principale), ou null.</summary>
+        Control Focused(Window window = null);
+        /// <summary>La fenêtre ouverte de ce type (un dialogue du module, par exemple), ou null.</summary>
+        T OpenWindow<T>() where T : Window;
+        /// <summary>Ouvre la recherche rapide (Ctrl+,) par son raccourci, y tape ce texte, et choisit la première
+        /// réponse qui n'est pas un élément du projet. Rend le titre choisi, ou null.</summary>
+        Task<string> OpenFromPalette(string typed);
         /// <summary>Les destinations de la palette Ctrl+, : (titre, chemin, ouvrir).</summary>
         IReadOnlyList<Tuple<string, string, Action>> PaletteDestinations();
         /// <summary>Quitte la page de l'Atelier pour un élément du projet (essai des fichiers rendus).</summary>

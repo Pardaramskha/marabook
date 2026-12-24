@@ -331,6 +331,15 @@ namespace Marabook.App
         internal int ResultCountForProbe { get { return _list.Items.Count; } }
         internal string FirstResultIdForProbe { get { var entry = _list.Items.Count > 0 ? _list.Items[0] as ListBoxItem : null; return entry == null ? null : entry.Tag as string; } }
         internal void ChooseForProbe() { ChooseSelected(); }
+        /// <summary>Le titre de la ligne : son premier texte.</summary>
+        internal string TitleForProbe(int index)
+        {
+            var entry = index >= 0 && index < _list.Items.Count ? _list.Items[index] as ListBoxItem : null;
+            var line = entry == null ? null : entry.Content as Panel;
+            if (line == null) { var alone = entry == null ? null : entry.Content as TextBlock; return alone == null ? null : alone.Text; }
+            foreach (var child in line.Children) { var text = child as TextBlock; if (text != null) return text.Text; }
+            return null;
+        }
         internal void ChooseForProbe(int index) { _list.SelectedIndex = index; ChooseSelected(); }
         internal List<string> ResultIdsForProbe { get { var ids = new List<string>(); foreach (var each in _list.Items) { var entry = each as ListBoxItem; ids.Add(entry == null ? null : entry.Tag as string); } return ids; } }
         internal bool ActiveMarkedForProbe(int index)

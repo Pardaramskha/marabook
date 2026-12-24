@@ -155,6 +155,71 @@ namespace Marabook.App
             public Control AtelierPage { get { return _shell.AtelierForProbe; } }
             public Task<bool> Answer(Task pending, string button) { return Probes.Answer(pending, button); }
 
+            public bool Visible { get { return !Program.Silent; } }
+
+            public async Task<bool> Click(Control target)
+            {
+                if (target == null) return false;
+                target.BringIntoView();
+                await Probes.Settle();
+                var done = ProbeInput.Click(target);
+                await Probes.Settle();
+                return done;
+            }
+
+            public async Task Type(string text, Window window = null)
+            {
+                ProbeInput.Type(window ?? _shell, text);
+                await Probes.Settle();
+            }
+
+            public async Task Press(Avalonia.Input.Key key, Avalonia.Input.KeyModifiers modifiers = Avalonia.Input.KeyModifiers.None, Window window = null)
+            {
+                var raw = Avalonia.Input.RawInputModifiers.None;
+                if ((modifiers & Avalonia.Input.KeyModifiers.Control) != 0) raw |= Avalonia.Input.RawInputModifiers.Control;
+                if ((modifiers & Avalonia.Input.KeyModifiers.Shift) != 0) raw |= Avalonia.Input.RawInputModifiers.Shift;
+                if ((modifiers & Avalonia.Input.KeyModifiers.Alt) != 0) raw |= Avalonia.Input.RawInputModifiers.Alt;
+                if ((modifiers & Avalonia.Input.KeyModifiers.Meta) != 0) raw |= Avalonia.Input.RawInputModifiers.Meta;
+                ProbeInput.Press(window ?? _shell, key, raw);
+                await Probes.Settle();
+            }
+
+            public Control Focused(Window window = null)
+            {
+                var top = window ?? (Window)_shell;
+                return top.FocusManager == null ? null : top.FocusManager.GetFocusedElement() as Control;
+            }
+
+            public T OpenWindow<T>() where T : Window { return Probes.OpenWindow<T>(); }
+
+            public async Task<string> OpenFromPalette(string typed)
+            {
+                // Le raccourci de la recherche rapide, tel qu'il est réglé (Ctrl+, d'origine ; ⌘, sur Mac).
+                Avalonia.Input.KeyGesture gesture = null;
+                try { gesture = Avalonia.Input.KeyGesture.Parse(Marabook.Settings.AppSettings.Gesture("quick-open") ?? ""); }
+                catch (Exception) { }
+                if (gesture == null) return null;
+                var modifiers = Avalonia.Input.RawInputModifiers.None;
+                if ((gesture.KeyModifiers & Avalonia.Input.KeyModifiers.Control) != 0) modifiers |= OperatingSystem.IsMacOS() ? Avalonia.Input.RawInputModifiers.Meta : Avalonia.Input.RawInputModifiers.Control;
+                if ((gesture.KeyModifiers & Avalonia.Input.KeyModifiers.Meta) != 0) modifiers |= Avalonia.Input.RawInputModifiers.Meta;
+                if ((gesture.KeyModifiers & Avalonia.Input.KeyModifiers.Shift) != 0) modifiers |= Avalonia.Input.RawInputModifiers.Shift;
+                if ((gesture.KeyModifiers & Avalonia.Input.KeyModifiers.Alt) != 0) modifiers |= Avalonia.Input.RawInputModifiers.Alt;
+                ProbeInput.Press(_shell, gesture.Key, modifiers);
+                for (var i = 0; i < 2; i++) await Probes.Settle();
+                var palette = _shell.QuickOpenAsIsForProbe;
+                if (palette == null || !palette.IsOpen) return null;
+                ProbeInput.Type(_shell, typed);
+                for (var i = 0; i < 2; i++) await Probes.Settle();
+                var ids = palette.ResultIdsForProbe;
+                var row = ids.FindIndex(delegate(string id) { return id != null && _shell.Project.FindById(id) == null; });
+                if (row < 0) { ProbeInput.Press(_shell, Avalonia.Input.Key.Escape, Avalonia.Input.RawInputModifiers.None); await Probes.Settle(); return null; }
+                var title = palette.TitleForProbe(row);
+                for (var i = 0; i < row; i++) ProbeInput.Press(_shell, Avalonia.Input.Key.Down, Avalonia.Input.RawInputModifiers.None);
+                ProbeInput.Press(_shell, Avalonia.Input.Key.Enter, Avalonia.Input.RawInputModifiers.None);
+                for (var i = 0; i < 3; i++) await Probes.Settle();
+                return title;
+            }
+
             public async Task<bool> PressInDialog(string button)
             {
                 for (var i = 0; i < 40; i++)
@@ -162,7 +227,7 @@ namespace Marabook.App
                     await Probes.Settle();
                     var box = OpenWindow<MessageDialog>();
                     if (box == null) continue;
-                    if (button == null) box.Close(); else Press(box, button);
+                    if (button == null) box.Close(); else Probes.Press(box, button);
                     await Probes.Settle();
                     return true;
                 }

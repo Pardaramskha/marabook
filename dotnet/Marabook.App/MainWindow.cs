@@ -4113,6 +4113,8 @@ namespace Marabook.App
         }
 
         internal QuickOpenPalette QuickOpenForProbe { get { ShowQuickOpen(); return _quickOpen; } }
+        /// <summary>La palette telle qu'elle est (sans l'ouvrir) : pour l'essai qui l'ouvre par son raccourci.</summary>
+        internal QuickOpenPalette QuickOpenAsIsForProbe { get { return _quickOpen; } }
 
         private void InsertFootnoteInActive()
         {
