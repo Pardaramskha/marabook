@@ -398,11 +398,21 @@ namespace Marabook.App
                     // Du texte dans le presse-papiers : c'est le texte qui est collé, comme avant.
                     await top.Clipboard.SetTextAsync("mot collé");
                     await Settle();
+                    string clipboardBack = null;
+                    try { clipboardBack = await top.Clipboard.GetTextAsync(); } catch (Exception) { }
+                    if (clipboardBack != "mot collé" && !ProbeInput.IsHeadless(top))
+                    {
+                        // Le presse-papiers du système ne rend pas le texte posé (Xvfb sans gestionnaire) : rien à coller (25/12).
+                        Console.WriteLine("  fenêtre visible : le presse-papiers du système ne rend pas le texte posé (« " + (clipboardBack ?? "rien") + " ») — le collage de texte n'est pas joué.");
+                    }
+                    else
+                    {
                     var imagesBeforeText = project.Images.Count;
                     composed.PlaceCaret(1, 0, false);
                     await composed.PasteAsync();
                     await Settle();
                     Check(project.Images.Count == imagesBeforeText && text.Document.Paragraphs[1].ToPlainText().StartsWith("mot collé"), "avec du texte dans le presse-papiers, Ctrl+V colle le texte, comme avant");
+                    }
                 }
                 catch (Exception error) { Check(false, "le vrai presse-papiers : " + error.Message); }
             }

@@ -252,6 +252,20 @@ namespace Marabook.App
             }
         }
 
+        /// <summary>Attend qu'une condition tienne, au plus ce délai (25/12) : sur une machine lente ou sous un vrai
+        /// fenêtrage, un menu, une animation ou une peinture n'arrivent pas toujours dans le tour d'après.</summary>
+        private static async Task<bool> ProbeUntil(Func<bool> met, int milliseconds)
+        {
+            var started = DateTime.UtcNow;
+            while (true)
+            {
+                await Settle();
+                if (met()) return true;
+                if ((DateTime.UtcNow - started).TotalMilliseconds >= milliseconds) return false;
+                await Task.Delay(40);
+            }
+        }
+
         private static async Task Settle()
         {
             await Task.Delay(120);
@@ -2286,7 +2300,7 @@ namespace Marabook.App
                     var ghostFace = new AvaloniaFontEngine().Resolve("Police Imaginaire XYZ", 400, false);
                     Check(replacement != null && string.Equals(ghostFace.Family, replacement, StringComparison.OrdinalIgnoreCase) && ghostFace.HasGlyphs, "le moteur de polices sert la remplaçante partout (" + ghostFace.Family + ")");
                     var calm = baselineUnresolved > 0 ? shell.FontAlertTextForProbe.Contains("manquante") : shell.FontAlertTextForProbe == "Tout va bien"; // d'autres manquent encore (Linux) : la pastille reste rouge
-                    Check(alert != null && alert.IsVisible && calm, "la pastille s'apaise, toujours cliquable (" + baselineUnresolved + " autre(s) manquante(s))");
+                    Check(alert != null && alert.IsVisible && calm, "la pastille s'apaise, toujours cliquable (" + baselineUnresolved + " autre(s) manquante(s) ; elle dit « " + shell.FontAlertTextForProbe + " », visible : " + (alert != null && alert.IsVisible) + ")");
                     Check(baselineUnresolved > 0 || shell.FontAlertTextForProbe == "Tout va bien", "…et dit « Tout va bien » quand tout est remplacé (« " + shell.FontAlertTextForProbe + " »)");
                     AppSettings.FontSubstitutions.Remove("Police Imaginaire XYZ");
                     shell.Project.Styles.Styles.Remove(ghost);
@@ -3453,7 +3467,7 @@ namespace Marabook.App
                         "skin premium « " + id + " » : la banderole porte la tranche en S, le filet en orbite ne tourne qu'au survol");
                     var ownOrbit = tiles.OrbitForProbe(Profiles.Custom);
                     tiles.HoverForProbe(Profiles.Custom, true);
-                    await Settle();
+                    await ProbeUntil(delegate { return tiles.ScaleForProbe(Profiles.Custom) > 1; }, 1200);
                     ownOrbit.AdvanceForProbe();
                     Check(ownOrbit.DrawnForProbe && tiles.ScaleForProbe(Profiles.Custom) > 1, "…« Moi-même » aussi s'agrandit et porte son filet");
                     tiles.HoverForProbe(Profiles.Custom, false);

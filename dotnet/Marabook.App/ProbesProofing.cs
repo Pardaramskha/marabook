@@ -43,7 +43,7 @@ namespace Marabook.App
             var point = shell.Editor.Composed.CaretPointForProbe();
             if (point == null) return null;
             await ProbeClick(top, point.Value, MouseButton.Right);
-            await Settle();
+            await ProbeUntil(delegate { var now = Ui.OpenMenuForProbe; return now != null && now.IsOpen; }, 1200);
             return Ui.OpenMenuForProbe;
         }
 
@@ -53,7 +53,7 @@ namespace Marabook.App
             if (open != null && open.IsOpen) { open.Close(); await Settle(); }
             if (point == null) return null;
             await ProbeClick(top, point.Value, MouseButton.Right);
-            await Settle();
+            await ProbeUntil(delegate { var now = Ui.OpenMenuForProbe; return now != null && now.IsOpen; }, 1200);
             return Ui.OpenMenuForProbe;
         }
 
@@ -114,7 +114,7 @@ namespace Marabook.App
                 var menu = await RightClickAtCaret(shell, top);
                 var texts = MenuTexts(menu);
                 Check(menu != null && texts.Contains("Couper") && texts.Any(delegate(string t) { return t.StartsWith("Chercher « jardin »"); }) && texts.Any(delegate(string t) { return t.StartsWith("Ne plus couper « jardin »"); }),
-                    "sur un nom : l'édition, le Wiktionnaire, la césure");
+                    "sur un nom : l'édition, le Wiktionnaire, la césure (" + (menu == null ? "pas de menu" : string.Join(" | ", texts.Take(14).ToArray())) + ")");
                 Check(!texts.Any(delegate(string t) { return t.StartsWith("Conjuguer"); }), "…mais pas « Conjuguer » : « jardin » n'est pas un verbe");
                 Check(!texts.Any(delegate(string t) { return t.Contains("voix haute"); }), "…ni « Lire à voix haute », éteinte d'office");
                 Check(texts.Count > 0 && texts[texts.Count - 1] != "—", "…et le menu ne finit pas sur un filet");

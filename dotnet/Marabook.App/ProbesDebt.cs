@@ -200,6 +200,10 @@ namespace Marabook.App
                 var notified = composed.ImeNotifications;
                 composed.PlaceCaretForProbe(0, 150);
                 await Settle();
+                // Sous Linux en fenêtre visible (Xvfb des runners), aucune méthode de saisie n'est branchée : rien à prévenir (25/12).
+                if (OperatingSystem.IsLinux() && !ProbeInput.IsHeadless(TopLevel.GetTopLevel(shell)) && composed.ImeNotifications == notified)
+                    Console.WriteLine("  Linux, fenêtre visible : pas de méthode de saisie branchée — le suivi de la fenêtre de candidats n'est pas joué.");
+                else
                 Check(composed.ImeNotifications > notified, "le curseur déplacé, le système de saisie est prévenu : sa fenêtre de candidats suit");
                 composed.SetPreeditForProbe("かんじ");
                 await Settle();

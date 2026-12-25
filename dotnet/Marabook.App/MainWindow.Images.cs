@@ -287,7 +287,8 @@ namespace Marabook.App
 
         private static string Cm(double px)
         {
-            return (px / PageSetup.PxPerMm / 10).ToString("0.0", CultureInfo.CurrentCulture);
+            // En français, quel que soit le système (25/12) : un poste anglais écrivait « 25.4 cm ».
+            return (px / PageSetup.PxPerMm / 10).ToString("0.0", CultureInfo.GetCultureInfo("fr-FR"));
         }
 
         private static string SizeLabel(SelectedImageInfo info)
@@ -315,7 +316,7 @@ namespace Marabook.App
         {
             if (bytes == null) return "";
             if (bytes.Length >= 1024 * 1024)
-                return (bytes.Length / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.CurrentCulture) + " Mo";
+                return (bytes.Length / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.GetCultureInfo("fr-FR")) + " Mo";
             return Math.Max(1, bytes.Length / 1024) + " Ko";
         }
 

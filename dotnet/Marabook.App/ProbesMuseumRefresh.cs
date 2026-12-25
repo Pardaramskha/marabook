@@ -199,6 +199,7 @@ namespace Marabook.App
                     var dustView = view.GetVisualDescendants().OfType<GoldDust>().FirstOrDefault();
                     if (dustView != null) dustView.InvalidateVisual();
                     for (var i = 0; i < 3; i++) await Settle();
+                    if (dustView != null) await ProbeUntil(delegate { dustView.InvalidateVisual(); return dustView.PaintedForProbe > 5; }, 1500);
                     Check(dustView != null && dustView.PaintedForProbe > 5, "…ses particules sont peintes quand les animations tournent (" + (dustView == null ? 0 : dustView.PaintedForProbe) + ")");
                     Shot(shell, "museum-" + id + "-accueil-poussiere.png");
                     AscensionArt.ForcedForBench = forced;

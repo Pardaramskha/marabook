@@ -496,9 +496,16 @@ namespace Marabook.App
                 await Settle();
                 var rest = TabSlide.HeaderPlaceForProbe(tabs[1], prefs);
                 prefs.Tabs.SelectedItem = tabs[1];
-                await Settle();
-                await Task.Delay(60);
+                // Saisie au vol (25/12) : sur une machine lente, un tour de boucle peut durer plus que la glisse (240 ms).
                 var sliding = TabSlide.SlidingForProbe(tabs[1]);
+                var slideFree = sliding && TabSlide.FreeForProbe(tabs[1]);
+                var slideWait = DateTime.UtcNow;
+                while (!sliding && (DateTime.UtcNow - slideWait).TotalMilliseconds < 200)
+                {
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(delegate { }, Avalonia.Threading.DispatcherPriority.Background);
+                    sliding = TabSlide.SlidingForProbe(tabs[1]);
+                    slideFree = sliding && TabSlide.FreeForProbe(tabs[1]);
+                }
                 var during = TabSlide.HeaderPlaceForProbe(tabs[1], prefs);
                 Check(sliding && ReferenceEquals(prefs.Tabs.SelectedItem, tabs[1]) && Math.Abs(during.Y - rest.Y) < 1.5 && Math.Abs(during.X - rest.X) < 3,
                     "…changer d'onglet : le contenu change aussitôt, la pastille GLISSE vers l'onglet choisi, son libellé reste en place (" + rest.Y.ToString("0.#") + " / " + during.Y.ToString("0.#") + ")");
@@ -507,7 +514,7 @@ namespace Marabook.App
                     var shift = TabSlide.CrestShiftForProbe(tabs[1]);
                     Check(Math.Abs(shift.X) + Math.Abs(shift.Y) > 1, "…sous « Ascension », le losange voyage avec la pastille (encore à " + shift.X.ToString("0") + " ; " + shift.Y.ToString("0") + " de sa place)");
                 }
-                Check(TabSlide.FreeForProbe(tabs[1]), "…et elle se voit tout du long : rien ne la rogne entre l'onglet quitté et le nouveau");
+                Check(slideFree || TabSlide.FreeForProbe(tabs[1]), "…et elle se voit tout du long : rien ne la rogne entre l'onglet quitté et le nouveau");
                 Shot(prefs, "lot31-" + id + "-onglet-en-glisse.png");
                 await Task.Delay((int)TabSlide.Milliseconds + 160);
                 await Settle();

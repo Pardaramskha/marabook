@@ -75,7 +75,9 @@ namespace Marabook.App
                 var menuBar = shell.GetVisualDescendants().OfType<Menu>().FirstOrDefault();
                 var topLeft = menuBar == null ? (Point?)null : menuBar.TranslatePoint(new Point(menuBar.Bounds.Width, menuBar.Bounds.Height), shell);
                 Check(menuBar != null && topLeft.HasValue && Math.Abs(topLeft.Value.Y - menuBar.Bounds.Height * 1.5) < 1.5, "…la barre de menus occupe une fois et demie sa hauteur (" + (menuBar == null ? "-" : Math.Round(menuBar.Bounds.Height) + " → " + Math.Round(topLeft.Value.Y) + " px") + ")");
-                Check(prefs.Content is LayoutTransformControl && prefs.Width > prefsWidth * 1.2, "…les Préférences, déjà ouvertes, suivent : leur contenu grossit et la fenêtre s'élargit (" + Math.Round(prefsWidth) + " → " + Math.Round(prefs.Width) + " px, dans la limite de l'écran)");
+                var prefsScreen = prefs.Screens == null ? null : prefs.Screens.ScreenFromWindow(prefs);
+                var prefsLimit = prefsScreen == null ? double.MaxValue : prefsScreen.WorkingArea.Width / prefsScreen.Scaling;
+                Check(prefs.Content is LayoutTransformControl && (prefs.Width > prefsWidth * 1.2 || (prefs.Width > prefsWidth && prefs.Width >= prefsLimit - 40)), "…les Préférences, déjà ouvertes, suivent : leur contenu grossit et la fenêtre s'élargit (" + Math.Round(prefsWidth) + " → " + Math.Round(prefs.Width) + " px, dans la limite de l'écran)");
                 Shot(shell, "acces-zoom-150.png");
                 Shot(prefs, "acces-zoom-150-preferences.png");
                 // Un dialogue ouvert ensuite, et un menu.

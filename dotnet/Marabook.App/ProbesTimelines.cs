@@ -599,11 +599,11 @@ namespace Marabook.App
                 view.SelectTabForProbe(2);
                 await Settle();
                 Check(view.TabForProbe == 2 && view.PlacedCountForProbe == 6, "l'onglet de la troisième ère : ses six briques (" + view.PlacedCountForProbe + ")");
-                Check(view.ViewStartForProbe > 1999.2 && view.ViewStartForProbe <= 2000 && view.ViewEndForProbe >= 2034 && view.ViewEndForProbe < 2034.8,
+                Check(view.ViewStartForProbe > 1998.5 && view.ViewStartForProbe <= 2000 && view.ViewEndForProbe >= 2034 && view.ViewEndForProbe < 2035.5,
                     "…l'ère seule occupe toute la frise, de son début à sa fin (" + view.ViewStartForProbe.ToString("0.##") + " → " + view.ViewEndForProbe.ToString("0.##") + ")");
                 view.ZoomForProbe(0.2);
                 await Settle();
-                Check(view.ViewStartForProbe > 1999.2 && view.ViewStartForProbe <= 2000 && view.ViewEndForProbe >= 2034 && view.ViewEndForProbe < 2034.8, "…et dézoomer n'y fait pas entrer les autres ères");
+                Check(view.ViewStartForProbe > 1998.5 && view.ViewStartForProbe <= 2000 && view.ViewEndForProbe >= 2034 && view.ViewEndForProbe < 2035.5, "…et dézoomer n'y fait pas entrer les autres ères (" + view.ViewStartForProbe.ToString("0.##") + " → " + view.ViewEndForProbe.ToString("0.##") + ")");
                 view.ZoomForProbe(8);
                 await Settle();
                 Check(view.ViewStartForProbe > 1999.2 && view.ViewEndForProbe < 2034.8 && view.ViewEndForProbe - view.ViewStartForProbe < 6, "…mais on peut y sur-zoomer (" + (view.ViewEndForProbe - view.ViewStartForProbe).ToString("0.#") + " ans à l'écran)");

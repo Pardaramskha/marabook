@@ -435,7 +435,8 @@ namespace Marabook.App
                         if (Math.Abs(linePiece.Advances[g] - shaper.GlyphAdvance(linePiece.Face, linePiece.GlyphIndices[g]) * linePiece.EmSize) > 0.01) { kernedPieces++; break; }
                 }
                 Check(kernedPieces > 0, "le compositeur crène : " + kernedPieces + " mots ont une paire resserrée, " + ligated + " portent une ligature");
-                Check(ligatureFamily == null || ligated >= 2, "avec " + (ligatureFamily ?? "aucune police à ligatures") + " : « fin », « fil », « officiel », « flotte » se lient (" + ligated + " mots)");
+                Check(ligatureFamily == null || ligated >= 2, "avec " + (ligatureFamily ?? "aucune police à ligatures") + " : « fin », « fil », « officiel », « flotte » se lient (" + ligated + " mots ; police servie : "
+                    + string.Join(", ", fineEngine.Current.Paragraphs[0].Lines[0].Pieces.Where(delegate(Print.ComposedPiece q) { return q.IsGlyphs; }).Select(delegate(Print.ComposedPiece q) { return q.Face == null ? "?" : q.Face.Family; }).Distinct().ToArray()) + ")");
                 // Le même texte à l'écran : la page dessinée par le rendu de l'éditeur, ligatures comprises.
                 try
                 {
