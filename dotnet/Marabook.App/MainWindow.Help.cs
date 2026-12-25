@@ -703,6 +703,9 @@ namespace Marabook.App
             LoadProject(project, path);
         }
 
+        /// <summary>Sonde : la frise, le monde et la carte du décor de l'aide, dans ce projet.</summary>
+        internal static void SeedHelpStageForProbe(Project project) { HelpStageSeed(project); }
+
         private static void HelpStageSeed(Project project)
         {
             Func<string, ItemKind, BinderItem> find = delegate(string start, ItemKind kind)

@@ -32,6 +32,10 @@ namespace Marabook.App
                 await ProbePileSections(shell);
                 await ProbeRibbonLot3(shell);
                 await ProbeRibbonLot4(shell);
+                await ProbeBackButtons(shell);
+                await ProbeAlerts(shell);
+                await ProbeProfileTips(shell);
+                ProbeMacMenu();
             }
             finally
             {
@@ -43,6 +47,311 @@ namespace Marabook.App
                     try { Directory.Delete(back, true); } catch { }
                 }
             }
+        }
+
+        // ================================================================ lot 5 : un seul bouton « Retour »
+
+        private static List<Button> ProbeBacks(Visual root)
+        {
+            var list = new List<Button>();
+            foreach (var visual in root.GetVisualDescendants())
+            {
+                var button = visual as Button;
+                if (button == null || !button.IsEffectivelyVisible) continue;
+                if (Equals(button.Tag, Buttons.BackTag) || Equals(button.Tag, "atelier-back")) list.Add(button);
+            }
+            return list;
+        }
+
+        /// <summary>Ouvre une page et contrôle son bouton de retour : un seul, le modèle commun, à gauche, le nom
+        /// de l'endroit ; puis le clique.</summary>
+        private static async Task ProbeBack(MainWindow shell, string what, string place, Func<bool> arrived, string shot)
+        {
+            for (var i = 0; i < 4; i++) await Settle();
+            var backs = ProbeBacks(shell);
+            if (backs.Count != 1) { Check(false, what + " : un seul bouton de retour (" + backs.Count + ")"); return; }
+            var back = backs[0];
+            var name = Buttons.BackPlace(back);
+            var tip = ToolTip.GetTip(back) as string;
+            var row = back.Content as StackPanel;
+            var arrow = row != null && row.Children.Count == 2 && !(row.Children[0] is TextBlock);
+            var label = row == null || row.Children.Count < 2 ? null : row.Children[1] as TextBlock;
+            Check(name == place && arrow, what + " : la flèche et le nom de l'endroit où l'on revient (« ← " + name + " »)");
+            Check(Math.Abs(back.Bounds.Height - Buttons.Bar) < 0.6 && back.Margin == new Thickness(0, 0, 12, 0) && back.Padding == new Thickness(8, 0, 10, 0)
+                && label != null && label.MaxWidth == Buttons.BackNameMax && label.TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis,
+                what + " : même hauteur (" + back.Bounds.Height.ToString("0") + " px), mêmes marges, nom abrégé au-delà de " + Buttons.BackNameMax + " px");
+            Check(tip != null && tip.StartsWith("Revenir ") && Avalonia.Automation.AutomationProperties.GetName(back) == "Retour : " + place, what + " : infobulle « " + tip + " », nom pour les lecteurs d'écran");
+            // à gauche du bandeau : rien d'autre (bouton, titre) avant lui sur sa ligne
+            var origin = back.TranslatePoint(new Point(0, 0), shell);
+            var before = 0;
+            var parent = back.GetVisualParent() as Panel;
+            if (parent != null && origin.HasValue)
+                foreach (var sibling in parent.Children)
+                {
+                    if (ReferenceEquals(sibling, back) || !sibling.IsEffectivelyVisible || sibling.Bounds.Width < 1) continue;
+                    var at = sibling.TranslatePoint(new Point(0, 0), shell);
+                    if (at.HasValue && at.Value.X < origin.Value.X - 0.5 && Math.Abs(at.Value.Y - origin.Value.Y) < back.Bounds.Height) before++;
+                }
+            Check(before == 0, what + " : le bouton est le premier à gauche de son bandeau");
+            if (shot != null) Shot(shell, shot);
+            Check(ProbeInput.Click(back), what + " : le bouton se clique");
+            for (var i = 0; i < 4; i++) await Settle();
+            Check(arrived(), what + " : on revient à « " + place + " »");
+        }
+
+        private static async Task ProbeBackButtons(MainWindow shell)
+        {
+            Console.WriteLine("-- interface, lot 5 : un seul bouton « Retour »");
+            var project = shell.Project;
+            var profileBefore = AppSettings.Profile;
+            var made = new List<BinderItem>();
+            try
+            {
+                AppSettings.Profile = null; // tout est ouvert
+                Profiles.Notify();
+                shell.Binder.Rebuild();
+                await Settle();
+                // — une fiche : le nom de sa catégorie
+                var character = ProbeCharacterCategory(project);
+                var sheets = project.Category(Project.KeySheets);
+                shell.Binder.SelectItem(sheets.Id, true);
+                for (var i = 0; i < 3; i++) await Settle();
+                var sheet = shell.SheetLibraryForProbe.CreateSheetIn(character, "Ysolde de la sonde du retour");
+                made.Add(sheet);
+                shell.Binder.Rebuild();
+                shell.Binder.SelectItem(sheet.Id, true);
+                var home = sheet.Parent;
+                await ProbeBack(shell, "fiche", home.Title, delegate { return ReferenceEquals(shell.CurrentForProbe, home); }, "interface-retour-fiche");
+                // — le tableau d'une catégorie de fiches : le nom de ce qu'il y a au-dessus
+                var above = home.Parent ?? sheets;
+                // — un nom très long s'abrège, l'infobulle le donne en entier
+                var longName = "Les très honorables personnages secondaires de la troisième partie du cycle";
+                var folder = new BinderItem { Kind = ItemKind.Folder, Title = longName, Parent = home };
+                home.Children.Add(folder);
+                made.Add(folder);
+                var deep = new BinderItem { Kind = ItemKind.Sheet, Title = "Fiche au fond", Parent = folder, TemplateId = sheet.TemplateId };
+                folder.Children.Add(deep);
+                shell.Binder.Rebuild();
+                // — le tableau d'un dossier de fiches : le nom de ce qu'il y a au-dessus
+                shell.Binder.SelectItem(folder.Id, true);
+                await ProbeBack(shell, "dossier de fiches", home.Title, delegate { return ReferenceEquals(shell.CurrentForProbe, home); }, "interface-retour-dossier");
+                shell.Binder.SelectItem(deep.Id, true);
+                for (var i = 0; i < 4; i++) await Settle();
+                var longBacks = ProbeBacks(shell);
+                var longLabel = longBacks.Count == 1 ? ((StackPanel)longBacks[0].Content).Children[1] as TextBlock : null;
+                Check(longLabel != null && longLabel.Text == longName && longLabel.Bounds.Width <= Buttons.BackNameMax + 0.5 && longLabel.TextLayout != null && longLabel.TextLayout.TextLines.Any(delegate(Avalonia.Media.TextFormatting.TextLine l) { return l.HasCollapsed; })
+                    && (ToolTip.GetTip(longBacks[0]) as string) == "Revenir à « " + longName + " »",
+                    "un nom trop long s'abrège avec « … » (" + (longLabel == null ? "-" : longLabel.Bounds.Width.ToString("0")) + " px) ; l'infobulle donne le nom entier");
+                Shot(shell, "interface-retour-nom-long");
+                // — frise, plan, carte : le nom de leur page (le projet neuf de la sonde reçoit le décor de l'aide)
+                MainWindow.SeedHelpStageForProbe(project);
+                var plans = project.Category(Project.KeyPlans);
+                var plan = new BinderItem { Title = "Plan de la sonde du retour", Kind = ItemKind.Plan, Parent = plans, Plan = new PlanInfo() };
+                plans.Children.Add(plan);
+                made.Add(plan);
+                shell.Binder.Rebuild();
+                await Settle();
+                var kinds = new[] { ItemKind.Timeline, ItemKind.Plan, ItemKind.Map };
+                var roots = new[] { Project.KeyTimelines, Project.KeyPlans, Project.KeyMaps };
+                var places = new[] { "Chronologie", "Plans", "Cartes" };
+                for (var k = 0; k < kinds.Length; k++)
+                {
+                    var root = project.Category(roots[k]);
+                    var kind = kinds[k];
+                    var item = project.AllItems().FirstOrDefault(delegate(BinderItem i) { return i.Kind == kind && i.RootCategory() != null && i.RootCategory().CategoryKey != Project.KeyTrash; });
+                    if (item == null) { Check(false, places[k] + " : le projet de la sonde n'a pas d'élément de ce genre"); continue; }
+                    shell.Binder.SelectItem(item.Id, true);
+                    await ProbeBack(shell, places[k].ToLowerInvariant(), places[k], delegate { return ReferenceEquals(shell.CurrentForProbe, root); }, "interface-retour-" + places[k].ToLowerInvariant());
+                }
+                // — l'Atelier : un outil ramène à l'Atelier
+                shell.ShowAtelier();
+                for (var i = 0; i < 3; i++) await Settle();
+                Check(ProbeBacks(shell).Count == 0, "l'accueil de l'Atelier n'a pas de bouton de retour");
+                shell.AtelierForProbe.ShowForProbe(AtelierView.ToolConjugator);
+                var box = AtelierView.ParentOf(AtelierView.ToolConjugator);
+                await ProbeBack(shell, "outil de l'Atelier", AtelierView.ScreenByKey(box).Title, delegate { return shell.AtelierForProbe.ToolForProbe == box; }, "interface-retour-atelier");
+                await ProbeBack(shell, "boîte de l'Atelier", "Atelier", delegate { return shell.AtelierForProbe.ToolForProbe == AtelierView.ToolHome; }, null);
+            }
+            finally
+            {
+                foreach (var item in made) if (item.Parent != null) item.Parent.Children.Remove(item);
+                AppSettings.Profile = profileBefore;
+                Profiles.Notify();
+                shell.Binder.Rebuild();
+                var homeRoot = project.Category(Project.KeyHome);
+                if (homeRoot != null) shell.Binder.SelectItem(homeRoot.Id, true);
+                for (var i = 0; i < 3; i++) await Settle();
+            }
+        }
+
+        // ================================================================ lot 6 : une seule icône d'alerte
+
+        private static async Task ProbeAlerts(MainWindow shell)
+        {
+            Console.WriteLine("-- interface, lot 6 : une seule icône d'alerte");
+            // — la fabrique : trois gravités
+            var check = Alerts.Make(12, AlertLevel.Check, "Une raison.");
+            var blocking = Alerts.Make(12, AlertLevel.Blocking);
+            var info = Alerts.Make(12, AlertLevel.Info);
+            Check(Alerts.IconOf(AlertLevel.Check) == "warning-fill" && Alerts.IconOf(AlertLevel.Blocking) == "warning-fill" && Alerts.IconOf(AlertLevel.Info) == "info-bold"
+                && ReferenceEquals(Alerts.BrushOf(AlertLevel.Check), Chrome.Warn) && ReferenceEquals(Alerts.BrushOf(AlertLevel.Blocking), Chrome.Danger) && ReferenceEquals(Alerts.BrushOf(AlertLevel.Info), Chrome.Accent),
+                "la règle : à vérifier = triangle + Chrome.Warn ; bloquant = triangle + Chrome.Danger ; information = « i » + Chrome.Accent");
+            Check(Equals(check.Tag, Alerts.Tag) && (ToolTip.GetTip(check) as string) == "Une raison." && ToolTip.GetTip(blocking) == null && info != null,
+                "une raison : l'infobulle la dit telle quelle ; sans raison, pas d'infobulle");
+            Check(Alerts.Reasons(new[] { "Première.", " ", "Seconde." }) == "• Première.\n• Seconde.", "plusieurs raisons : une par ligne, à puce");
+
+            var project = shell.Project;
+            var binder = shell.Binder;
+            var book = project.AllItems().FirstOrDefault(delegate(BinderItem i) { return i.Kind == ItemKind.Book && i.Book != null && i.RootCategory() != null && i.RootCategory().CategoryKey != Project.KeyTrash; });
+            var chapter = book == null ? null : project.AllItems().FirstOrDefault(delegate(BinderItem i) { return i.Kind == ItemKind.Text && ReferenceEquals(i.EnclosingBook(), book) && ReferenceEquals(i.Parent, book) && !i.IsInsideOutOfBook(); });
+            var madeBook = false;
+            if (book == null || chapter == null)
+            {
+                var writings = project.Category(Project.KeyWritings);
+                book = new BinderItem { Kind = ItemKind.Book, Title = "Livre de la sonde des alertes", Book = new BookInfo(), Parent = writings };
+                writings.Children.Add(book);
+                chapter = SceneText("Chapitre de la sonde des alertes", "Un paragraphe de livre.");
+                chapter.Parent = book;
+                book.Children.Add(chapter);
+                madeBook = true;
+            }
+            var profileBefore = AppSettings.Profile;
+            var totalBefore = binder.BookPageTotal;
+            var oddBefore = binder.ChapterOddEnd;
+            var corkOddBefore = shell.BookViewForProbe.ChapterOddEnd;
+            var pageBefore = chapter.Page;
+            var flowBefore = book.Book.FlowWarnings;
+            try
+            {
+                AppSettings.Profile = null;
+                Profiles.Notify();
+                // Les deux raisons d'un livre à la fois : un document qui s'écarte du gabarit, et un total de pages
+                // impair (le compte des pages est remplacé par un nombre fixe : c'est l'affichage qu'on essaie).
+                var stray = (chapter.Page ?? project.Page).Clone();
+                stray.MarginTopMm += 7;
+                chapter.Page = stray;
+                book.Book.FlowWarnings = true;
+                binder.BookPageTotal = delegate(BinderItem b) { return ReferenceEquals(b, book) ? 201 : 0; };
+                binder.ChapterOddEnd = delegate(BinderItem i) { return ReferenceEquals(i, chapter) ? 7 : 0; };
+                shell.BookViewForProbe.ChapterOddEnd = binder.ChapterOddEnd;
+                binder.Rebuild();
+                binder.SelectItem(book.Id, true);
+                for (var i = 0; i < 5; i++) await Settle();
+                string tip;
+                var count = binder.AlertCountForProbe(book.Id, out tip);
+                Check(count == 1 && tip != null && tip.StartsWith("• ") && tip.Contains("gabarit") && tip.Contains("impaire") && tip.Split('\n').Length == 2,
+                    "Pile : un livre aux deux raisons porte UN SEUL triangle, dont l'infobulle liste les deux (" + count + ")");
+                Check(binder.HasFlowDotForProbe(book.Id) && binder.HasFlowDotForProbe(chapter.Id), "…et la sonde d'enchaînement des pages le reconnaît toujours, sur le livre comme sur le chapitre");
+                var row = binder.HeaderForProbe(book.Id);
+                var rowTitle = row == null ? null : row.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(delegate(TextBlock t) { return t.Text == book.Title; });
+                var rowAlert = row == null ? null : row.GetVisualDescendants().OfType<Control>().FirstOrDefault(delegate(Control c) { return Equals(c.Tag, "flow-odd") || Equals(c.Tag, Alerts.Tag); });
+                var titleAt = rowTitle == null ? null : rowTitle.TranslatePoint(new Point(rowTitle.Bounds.Width, 0), shell);
+                var alertAt = rowAlert == null ? null : rowAlert.TranslatePoint(new Point(0, 0), shell);
+                Check(titleAt.HasValue && alertAt.HasValue && alertAt.Value.X >= titleAt.Value.X - 0.5, "…le triangle est APRÈS le titre");
+                Check(row != null && !row.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Any(delegate(Avalonia.Controls.Shapes.Ellipse e) { return e.Width == 7 && ToolTip.GetTip(e) != null; }), "…et le rond orange a disparu");
+                Shot(shell, "interface-alerte-pile");
+                // le tableau du livre : la tuile du chapitre
+                var tile = shell.BookViewForProbe.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(delegate(TextBlock t) { return t.Text == chapter.Title && t.IsEffectivelyVisible; });
+                var bar = tile == null ? null : tile.GetVisualParent() as Panel;
+                var alerts = bar == null ? new List<Control>() : bar.Children.OfType<Control>().Where(delegate(Control c) { return Equals(c.Tag, "flow-odd") || Equals(c.Tag, Alerts.Tag); }).ToList();
+                var tileTip = alerts.Count == 0 ? null : ToolTip.GetTip(alerts[0]) as string;
+                Check(alerts.Count == 1 && tileTip != null && tileTip.Split('\n').Length == 2 && tileTip.Contains("mise en page du livre") && tileTip.Contains("impaire"),
+                    "tableau : la tuile du chapitre aux deux raisons porte UN SEUL triangle, dont l'infobulle liste les deux (" + alerts.Count + ")");
+                Check(bar != null && alerts.Count == 1 && bar.Children.IndexOf(alerts[0]) > bar.Children.IndexOf(tile), "…après le titre, qui n'est plus coupé par deux icônes");
+                Shot(shell.BookViewForProbe, "interface-alerte-tuile");
+            }
+            finally
+            {
+                chapter.Page = pageBefore;
+                book.Book.FlowWarnings = flowBefore;
+                if (madeBook && book.Parent != null) book.Parent.Children.Remove(book);
+                binder.BookPageTotal = totalBefore;
+                binder.ChapterOddEnd = oddBefore;
+                shell.BookViewForProbe.ChapterOddEnd = corkOddBefore;
+                AppSettings.Profile = profileBefore;
+                Profiles.Notify();
+                binder.Rebuild();
+                var homeRoot = project.Category(Project.KeyHome);
+                if (homeRoot != null) binder.SelectItem(homeRoot.Id, true);
+                for (var i = 0; i < 3; i++) await Settle();
+            }
+            // — le bouton « Veuves/Orphelines » n'alerte de rien : plus de triangle
+            var widows = FindButton(shell, "Veuves/Orphelines");
+            Check(shell.Editor.WidowsIconForProbe == "paragraph-bold", "le bouton « Veuves/Orphelines » du ruban porte le « ¶ » de ses marqueurs, plus le triangle" + (widows == null ? "" : ""));
+            // — les avis et les dialogues
+            var notice = NoticeToast.Build(AlertLevel.Blocking, "Titre", "Corps", "Oui", null, "Non", null);
+            var glyph = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(notice).OfType<Control>().FirstOrDefault(delegate(Control c) { return Equals(c.Tag, Alerts.Tag); });
+            var path = glyph as Avalonia.Controls.Shapes.Path;
+            Check(glyph != null && (path == null || ReferenceEquals(path.Fill, Chrome.Danger)), "un avis bloquant porte le triangle dans la couleur de danger");
+            var band = AstrolabeUi.Notice("Texte", false);
+            Check(Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(band).OfType<Control>().Count(delegate(Control c) { return Equals(c.Tag, Alerts.Tag); }) == 1, "le bandeau de l'Astrolabe passe par la même fabrique");
+        }
+
+        // ================================================================ lot 7 : les infobulles des profils
+
+        private static async Task ProbeProfileTips(MainWindow shell)
+        {
+            Console.WriteLine("-- interface, lot 7 : les infobulles des profils");
+            var chooser = new ProfileChooser(true);
+            var window = new Window { Width = 900, Height = 640, Content = chooser };
+            window.Show();
+            for (var i = 0; i < 3; i++) await Settle();
+            try
+            {
+                var bare = 0;
+                var helped = 0;
+                foreach (var profile in Profiles.All)
+                {
+                    var frame = chooser.FrameForProbe(profile.Key);
+                    if (frame == null) continue;
+                    if (ToolTip.GetTip(frame) == null) bare++;
+                    if (Avalonia.Automation.AutomationProperties.GetHelpText(frame) == profile.Help && !string.IsNullOrEmpty(profile.Help)) helped++;
+                }
+                Check(bare == Profiles.All.Length && helped == bare && bare >= 4, "les " + bare + " tuiles de profil n'ont plus d'infobulle ; leur texte reste pour les lecteurs d'écran (" + helped + ")");
+                var tips = window.GetVisualDescendants().OfType<Control>().Count(delegate(Control c) { return c.IsEffectivelyVisible && ToolTip.GetTip(c) != null; });
+                Check(tips >= 1, "les autres infobulles du sélecteur restent (" + tips + ", dont celle du nom d'auteur·ice)");
+                Shot(window, "interface-profils");
+            }
+            finally { window.Close(); await Settle(); }
+        }
+
+        // ================================================================ lot 8 : le menu de l'application sur Mac
+
+        private static void ProbeMacMenu()
+        {
+            Console.WriteLine("-- interface, lot 8 : le menu de l'application sur Mac");
+            // Ce qu'Avalonia ajoute au menu de l'application, tel qu'il le nomme : nos libellés le remplacent.
+            var menu = new NativeMenu();
+            menu.Add(new NativeMenuItem(MacAppMenu.About));
+            menu.Add(new NativeMenuItem("Services"));
+            menu.Add(new NativeMenuItemSeparator());
+            menu.Add(new NativeMenuItem("Hide Marabook") { Gesture = new Avalonia.Input.KeyGesture(Avalonia.Input.Key.H, Avalonia.Input.KeyModifiers.Meta) });
+            var others = new NativeMenuItem("Hide Others") { Gesture = new Avalonia.Input.KeyGesture(Avalonia.Input.Key.Q, Avalonia.Input.KeyModifiers.Meta | Avalonia.Input.KeyModifiers.Alt) };
+            menu.Add(others);
+            menu.Add(new NativeMenuItem("Show All"));
+            menu.Add(new NativeMenuItemSeparator());
+            var clicked = 0;
+            var quit = new NativeMenuItem("Quit") { Gesture = new Avalonia.Input.KeyGesture(Avalonia.Input.Key.Q, Avalonia.Input.KeyModifiers.Meta) };
+            quit.Click += delegate { clicked++; };
+            menu.Add(quit);
+            MacAppMenu.Localize(menu);
+            MacAppMenu.Localize(menu); // deux fois : sans effet la seconde
+            var heads = string.Join(" | ", menu.Items.OfType<NativeMenuItem>().Where(delegate(NativeMenuItem i) { return !(i is NativeMenuItemSeparator); }).Select(delegate(NativeMenuItem i) { return i.Header; }).ToArray());
+            Check(heads == "À propos de Marabook | Services | Masquer Marabook | Masquer les autres | Tout afficher | Quitter Marabook", "le menu dit : " + heads);
+            Check(others.Gesture != null && others.Gesture.Key == Avalonia.Input.Key.H && others.Gesture.KeyModifiers == (Avalonia.Input.KeyModifiers.Meta | Avalonia.Input.KeyModifiers.Alt), "« Masquer les autres » porte ⌥⌘H (plus ⌥⌘Q)");
+            Check(quit.Gesture != null && quit.Gesture.Key == Avalonia.Input.Key.Q && quit.Gesture.KeyModifiers == Avalonia.Input.KeyModifiers.Meta, "« Quitter Marabook » garde ⌘Q et son action d'origine");
+            var real = Application.Current == null ? null : NativeMenu.GetMenu(Application.Current);
+            if (!AppPlatform.IsMac)
+            {
+                Check(real == null, "hors Mac, l'application ne pose aucun menu natif");
+                return;
+            }
+            var realHeads = real == null ? "" : string.Join(" | ", real.Items.OfType<NativeMenuItem>().Where(delegate(NativeMenuItem i) { return !(i is NativeMenuItemSeparator); }).Select(delegate(NativeMenuItem i) { return i.Header; }).ToArray());
+            Check(real != null && realHeads.StartsWith(MacAppMenu.About) && !realHeads.Contains("Avalonia"), "sur Mac, le menu de l'application est le nôtre : « " + realHeads + " »");
+            // Avec une vraie fenêtre (--visible), Avalonia a ajouté ses éléments : ils doivent être en français.
+            if (real != null && real.Items.Count > 1)
+                Check(realHeads == "À propos de Marabook | Services | Masquer Marabook | Masquer les autres | Tout afficher | Quitter Marabook", "…et rien de plus, en français : « " + realHeads + " »");
+            else Console.WriteLine("  [note] sans écran, Avalonia n'ajoute pas ses éléments au menu : la liste réelle se contrôle avec --visible");
         }
 
         private static Control ProbeTagged(Visual root, string tag)
@@ -214,7 +523,10 @@ namespace Marabook.App
                         foreach (var command in all)
                         {
                             if (panel.InOverflow(command)) { later.Add(command); continue; }
-                            if (!ProbeAtHand(command)) unreachable.Add(head + " › " + ProbeCommandName(command));
+                            if (ProbeAtHand(command)) continue;
+                            for (var i = 0; i < 3; i++) await Settle(); // la rangée finit de se poser
+                            if (panel.InOverflow(command)) later.Add(command);
+                            else if (!ProbeAtHand(command)) unreachable.Add(head + " › " + ProbeCommandName(command) + " (x " + (command.TranslatePoint(new Point(0, 0), shell) ?? new Point(-1, -1)).X.ToString("0") + ", large de " + command.Bounds.Width.ToString("0") + ", panneau " + panel.Bounds.Width.ToString("0") + ")");
                         }
                         Check(later.Count > 0 == panel.MoreShown && panel.MoreButton.IsVisible == panel.MoreShown, label + ", " + head + " : le bouton « ⋮ » n'apparaît que s'il contient quelque chose (" + later.Count + " commande(s) dans le volet)");
                         if (later.Count > 0)
