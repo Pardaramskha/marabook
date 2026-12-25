@@ -228,6 +228,30 @@ namespace Marabook.Settings
         public static string Profile;
         /// <summary>Les fonctionnalités décochées du profil « Moi-même » (clés de Profiles.Features).</summary>
         public static HashSet<string> HiddenFeatures = new HashSet<string>();
+        /// <summary>Les sections de la Pile que l'utilisateur a laissées repliées (26/12). Null : il n'y a encore
+        /// touché à aucune — toute première ouverture, ou réglages d'avant cette clé : « Outils » est alors repliée.
+        /// Seul un clic sur le nom d'une section s'y range ; une section dépliée d'office pour montrer une page non.</summary>
+        public static List<string> PileCollapsed;
+
+        /// <summary>Les sections repliées au lancement : l'état laissé par l'utilisateur, sinon « Outils ».
+        /// Un nom que cette version ne connaît pas est ignoré.</summary>
+        public static List<string> PileCollapsedAtStart(IList<string> known)
+        {
+            var list = new List<string>();
+            if (PileCollapsed == null) { if (known.Contains("Outils")) list.Add("Outils"); return list; }
+            foreach (var name in PileCollapsed) if (known.Contains(name) && !list.Contains(name)) list.Add(name);
+            return list;
+        }
+
+        /// <summary>Un clic sur le nom d'une section : son état, replié ou ouvert, se range (les autres gardent le leur).</summary>
+        public static void RememberPileSection(string name, bool collapsed, IList<string> known)
+        {
+            var list = PileCollapsedAtStart(known);
+            list.Remove(name);
+            if (collapsed) list.Add(name);
+            PileCollapsed = list;
+        }
+
         /// <summary>L'Univers est ouvert pour de bon (26/12) : cinq fiches de personnages ont été créées en profil Écrivain·e (UniverseLock).</summary>
         public static bool UniverseUnlocked;
         public static string DefaultAuthor = "";
@@ -792,6 +816,7 @@ namespace Marabook.Settings
                 Profile = profile != null && Profiles.Find(profile) != null ? profile : null;
                 Profiles.LoadHidden(Json.AsStringList(Json.Field(root, "hiddenFeatures")));
                 UniverseUnlocked = Json.AsBool(Json.Field(root, "universeUnlocked"), false);
+                PileCollapsed = Json.Field(root, "pileCollapsed") == null ? null : Json.AsStringList(Json.Field(root, "pileCollapsed")) ?? new List<string>();
                 DefaultAuthor = Json.AsString(Json.Field(root, "defaultAuthor")) ?? "";
                 DefaultPublisher = Json.AsString(Json.Field(root, "defaultPublisher")) ?? "";
                 DefaultCollection = Json.AsString(Json.Field(root, "defaultCollection")) ?? "";
@@ -1036,6 +1061,7 @@ namespace Marabook.Settings
                 if (GlobalStylesStamp.Length > 0) root["globalStylesStamp"] = GlobalStylesStamp;
                 if (Profile != null) root["profile"] = Profile;
                 if (UniverseUnlocked) root["universeUnlocked"] = true;
+                if (PileCollapsed != null) root["pileCollapsed"] = new List<object>(PileCollapsed.ToArray()); // même vide : « tout ouvert » est un état laissé
                 if (HiddenFeatures.Count > 0) root["hiddenFeatures"] = new List<object>(new List<string>(HiddenFeatures).ToArray());
                 if (DefaultAuthor.Length > 0) root["defaultAuthor"] = DefaultAuthor;
                 if (DefaultPublisher.Length > 0) root["defaultPublisher"] = DefaultPublisher;

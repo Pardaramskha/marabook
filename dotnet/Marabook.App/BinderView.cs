@@ -122,6 +122,7 @@ namespace Marabook.App
 
         public BinderView()
         {
+            RestoreSections(); // la Pile se souvient de ses sections (26/12)
             Skin.Side(this); // la Pile est du chrome (batch 40) — un voile sur le fond d'un skin (21/11), verre dépoli sous trois « Museum » (25/11)
             BorderBrush = Chrome.Border;
             BorderThickness = new Thickness(0, 0, 1, 0);
@@ -548,8 +549,17 @@ namespace Marabook.App
         };
 
         /// <summary>22/11 (Rémi) : au lancement, avant tout geste, la section Outils est REPLIÉE —
-        /// elle s'ouvre d'un clic sur son nom, ou dès qu'on ouvre un de ses éléments.</summary>
+        /// elle s'ouvre d'un clic sur son nom, ou dès qu'on ouvre un de ses éléments.
+        /// 26/12 (Rémi) : la Pile se souvient — ensuite, l'application retrouve l'état laissé par l'utilisateur
+        /// (AppSettings.PileCollapsed). Seul un clic sur le nom d'une section s'y range.</summary>
         internal static readonly HashSet<string> CollapsedSections = new HashSet<string> { "Outils" };
+
+        /// <summary>L'état des sections au lancement, relu des réglages (une fois, à la naissance de la Pile).</summary>
+        internal static void RestoreSections()
+        {
+            CollapsedSections.Clear();
+            foreach (var name in AppSettings.PileCollapsedAtStart(SectionNames())) CollapsedSections.Add(name);
+        }
 
         /// <summary>La section d'une racine, ou null (l'Accueil, une racine inconnue).</summary>
         private static PileSection SectionOf(BinderItem root)
@@ -857,6 +867,9 @@ namespace Marabook.App
                 if (e.InitialPressMouseButton != MouseButton.Left) return;
                 e.Handled = true;
                 if (!CollapsedSections.Remove(name)) CollapsedSections.Add(name);
+                // Le clic sur le nom se range dans les réglages (26/12) : cette section-là, dans l'état qu'on lui donne.
+                AppSettings.RememberPileSection(name, CollapsedSections.Contains(name), SectionNames());
+                AppSettings.Save();
                 Rebuild();
             };
             return new TreeViewItem { Header = row, Focusable = false };

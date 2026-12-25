@@ -184,6 +184,7 @@ namespace Marabook.Tests
                 SkinsTests.Run,           // C89 — 2.0.0 : lot 28 — skins : identifiants, seconde couleur, Encyclopédie en HTML et en PDF (21/11)
                 AtelierTests.Run,         // C90 — 2.0.0 : lot 29 — Atelier : paquet PDFium, PDF modernes, contrôle d'impression, recomposition (21/11)
                 ProfilesTests.Run,        // C93 — 2.0.0 : profils en choix de difficulté, « Moi-même » hérite du profil quitté (25/11)
+                PileSectionsTests.Run,    // C113 — 2.0.0 : la Pile se souvient de ses sections (26/12)
                 UniverseLockTests.Run,    // C112 — 2.0.0 : l'Univers se déverrouille à cinq personnages (26/12)
                 ProofingTests.Run,        // C93 — 2.0.0 : relecture — nature d'un cran d'annulation, bascules, verbes, synonymes par nature, ignorer défait (30/11)
                 ColorCodesTests.Run,      // C92 — 2.0.0 : lot 31 — codes de couleur du sélecteur (RVB, HSL, CMJN, TSV, lecture HEX et RVB) (25/11)

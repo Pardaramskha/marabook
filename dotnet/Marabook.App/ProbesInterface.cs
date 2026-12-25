@@ -29,6 +29,7 @@ namespace Marabook.App
             try
             {
                 await ProbeUniverseLock(shell);
+                await ProbePileSections(shell);
             }
             finally
             {
@@ -57,6 +58,80 @@ namespace Marabook.App
             foreach (var category in project.SheetCategories)
                 if (!category.IsSub && Achievements.IsCharacterCategory(category.Name)) return category;
             return null;
+        }
+
+        private static async Task ProbePileSections(MainWindow shell)
+        {
+            Console.WriteLine("-- interface, lot 2 : la Pile se souvient de ses sections");
+            var before = AppSettings.PileCollapsed;
+            var liveBefore = new List<string>(BinderView.CollapsedSections);
+            try
+            {
+                // — toute première ouverture
+                AppSettings.PileCollapsed = null;
+                BinderView.RestoreSections();
+                shell.Binder.Rebuild();
+                await Settle();
+                Check(BinderView.CollapsedSections.Count == 1 && BinderView.CollapsedSections.Contains("Outils") && !shell.Binder.TopRowsForProbe().Contains("Atelier"),
+                    "toute première ouverture : Outils est repliée, les autres sections ouvertes");
+
+                // — dépliée d'office pour montrer l'Atelier : rien ne s'enregistre
+                shell.Binder.SelectItem(shell.Binder.AtelierItem.Id, true);
+                for (var i = 0; i < 3; i++) await Settle();
+                Check(!BinderView.CollapsedSections.Contains("Outils") && AppSettings.PileCollapsed == null, "ouvrir l'Atelier déplie Outils sans rien enregistrer");
+                AppSettings.Load();
+                BinderView.RestoreSections();
+                shell.Binder.Rebuild();
+                await Settle();
+                Check(BinderView.CollapsedSections.Contains("Outils"), "…relancée, l'application la retrouve repliée");
+
+                // — un clic sur le nom : ouverte, et elle le reste
+                var name = ProbeTagged(shell.Binder, "section:Outils");
+                Check(name != null && ProbeInput.Click(name), "le nom de la section Outils se clique");
+                for (var i = 0; i < 2; i++) await Settle();
+                Check(!BinderView.CollapsedSections.Contains("Outils") && AppSettings.PileCollapsed != null && AppSettings.PileCollapsed.Count == 0 && shell.Binder.TopRowsForProbe().Contains("Atelier"),
+                    "un clic sur son nom l'ouvre, et l'état se range dans les réglages");
+                AppSettings.PileCollapsed = null;
+                AppSettings.Load();
+                BinderView.RestoreSections();
+                shell.Binder.Rebuild();
+                await Settle();
+                Check(!BinderView.CollapsedSections.Contains("Outils") && shell.Binder.TopRowsForProbe().Contains("Atelier"), "j'ouvre Outils, je relance : elle est ouverte");
+
+                // — un autre clic : fermée, et elle le reste
+                name = ProbeTagged(shell.Binder, "section:Outils");
+                Check(name != null && ProbeInput.Click(name), "le nom se clique à nouveau");
+                for (var i = 0; i < 2; i++) await Settle();
+                AppSettings.PileCollapsed = null;
+                AppSettings.Load();
+                BinderView.RestoreSections();
+                shell.Binder.Rebuild();
+                await Settle();
+                Check(BinderView.CollapsedSections.Contains("Outils") && !shell.Binder.TopRowsForProbe().Contains("Atelier"), "je la ferme, je relance : elle est fermée");
+
+                // — le même mécanisme pour une autre section, et un nom inconnu ignoré
+                name = ProbeTagged(shell.Binder, "section:Structure");
+                Check(name != null && ProbeInput.Click(name), "le nom de la section Structure se clique");
+                for (var i = 0; i < 2; i++) await Settle();
+                AppSettings.PileCollapsed.Add("Section inconnue");
+                AppSettings.Save();
+                AppSettings.Load();
+                BinderView.RestoreSections();
+                shell.Binder.Rebuild();
+                await Settle();
+                Check(BinderView.CollapsedSections.Count == 2 && BinderView.CollapsedSections.Contains("Structure") && BinderView.CollapsedSections.Contains("Outils") && !shell.Binder.TopRowsForProbe().Contains("Plans"),
+                    "Structure repliée d'un clic revient repliée, Outils aussi ; un nom de section inconnu est ignoré");
+                Shot(shell.Binder, "interface-pile-sections");
+            }
+            finally
+            {
+                AppSettings.PileCollapsed = before;
+                AppSettings.Save();
+                BinderView.CollapsedSections.Clear();
+                foreach (var kept in liveBefore) BinderView.CollapsedSections.Add(kept);
+                shell.Binder.Rebuild();
+                await Settle();
+            }
         }
 
         private static async Task ProbeUniverseLock(MainWindow shell)
