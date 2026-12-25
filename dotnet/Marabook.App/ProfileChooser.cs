@@ -355,7 +355,9 @@ namespace Marabook.App
             frame.RenderTransform = tile.Scale;
             frame.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
 
-            ToolTip.SetTip(frame, tile.Profile.Help);
+            // Plus d'infobulle sur la tuile (26/12, Rémi) : elle répétait la carte et recouvrait le bouton de
+            // validation. Le texte reste pour les lecteurs d'écran.
+            Avalonia.Automation.AutomationProperties.SetHelpText(frame, tile.Profile.Help);
             frame.PointerReleased += delegate(object sender, PointerReleasedEventArgs e)
             {
                 if (e.InitialPressMouseButton == MouseButton.Left) Select(key, true);
