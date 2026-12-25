@@ -1252,6 +1252,8 @@ namespace Marabook.App
 
         // ============================================================ selection model
 
+        internal bool HasSelectionForProbe { get { return HasSelection(); } }
+
         private bool HasSelection()
         {
             return _anchorParagraph >= 0

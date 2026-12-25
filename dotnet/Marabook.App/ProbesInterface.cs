@@ -31,6 +31,7 @@ namespace Marabook.App
                 await ProbeUniverseLock(shell);
                 await ProbePileSections(shell);
                 await ProbeRibbonLot3(shell);
+                await ProbeRibbonLot4(shell);
             }
             finally
             {
@@ -82,6 +83,268 @@ namespace Marabook.App
         {
             foreach (var window in ProbeOpenWindows()) if (!ReferenceEquals(window, shell) && window.IsVisible && window.Owner != null) window.Close();
             for (var i = 0; i < 2; i++) await Settle();
+        }
+
+        /// <summary>Les commandes d'un panneau du ruban : boutons, bascules, listes et champs visibles.</summary>
+        private static List<Control> ProbeRibbonCommands(RibbonPanel panel)
+        {
+            var list = new List<Control>();
+            foreach (var logical in Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(panel))
+            {
+                var control = logical as Control;
+                if (control == null || !(control is Button || control is ComboBox || control is TextBox)) continue;
+                if (Equals(control.Tag, RibbonPanel.MoreTag)) continue;
+                var shown = true;
+                for (Avalonia.LogicalTree.ILogical l = control; l != null && !ReferenceEquals(l, panel); l = l.LogicalParent)
+                    if (l is Control && !((Control)l).IsVisible) shown = false;
+                if (shown && control.TemplatedParent == null) list.Add(control);
+            }
+            return list;
+        }
+
+        private static string ProbeCommandName(Control control)
+        {
+            var name = Avalonia.Automation.AutomationProperties.GetName(control);
+            if (!string.IsNullOrEmpty(name)) return name;
+            var tip = ToolTip.GetTip(control) as string;
+            return control.GetType().Name + (tip == null ? "" : " « " + (tip.Length > 30 ? tip.Substring(0, 30) : tip) + " »");
+        }
+
+        /// <summary>Le contrôle est-il sous la main ? Atteignable — ou, s'il est grisé par l'état du moment (aucune
+        /// image choisie, une seule colonne), visible et dans sa fenêtre : le griser n'est pas le perdre.</summary>
+        private static bool ProbeAtHand(Control control)
+        {
+            TopLevel top; Point centre;
+            if (control.IsEffectivelyEnabled) return ProbeInput.Reachable(control, out top, out centre);
+            top = TopLevel.GetTopLevel(control);
+            if (top == null || !control.IsEffectivelyVisible) return false;
+            var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), top);
+            return point != null && point.Value.X >= 0 && point.Value.Y >= 0 && point.Value.X <= top.ClientSize.Width && point.Value.Y <= top.ClientSize.Height;
+        }
+
+        /// <summary>Clique une commande du ruban comme le ferait la main : dans la rangée si elle y est, sinon en
+        /// ouvrant d'abord le volet « ⋮ » — qui reste ouvert (à l'appelant de le fermer).</summary>
+        private static async Task<bool> ProbeRibbonClick(MainWindow shell, Control command)
+        {
+            var panel = shell.Editor.ActiveRibbonPanelForProbe;
+            if (panel != null && panel.InOverflow(command) && !panel.DrawerOpen)
+            {
+                if (!ProbeInput.Click(panel.MoreButton)) return false;
+                for (var i = 0; i < 3; i++) await Settle();
+            }
+            var done = ProbeInput.Click(command);
+            for (var i = 0; i < 2; i++) await Settle();
+            return done;
+        }
+
+        /// <summary>Ouvre un onglet du ruban comme le ferait la main : son chip s'il se voit, sinon le menu « … ».</summary>
+        private static async Task<bool> ProbeOpenRibbonTab(MainWindow shell, string header)
+        {
+            var editor = shell.Editor;
+            var strip = editor.RibbonStripForProbe;
+            foreach (var hidden in strip.HiddenTabs)
+            {
+                if ((hidden.Header as string) != header) continue;
+                if (!ProbeInput.Click(strip.MoreButton)) return false;
+                for (var i = 0; i < 2; i++) await Settle();
+                var menu = strip.MoreButton.ContextMenu;
+                var entry = menu == null ? null : menu.Items.OfType<MenuItem>().FirstOrDefault(delegate(MenuItem m) { return (m.Header as string) == header; });
+                if (entry == null) return false;
+                entry.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+                menu.Close();
+                for (var i = 0; i < 3; i++) await Settle();
+                return editor.SelectedRibbonTabForProbe == header;
+            }
+            var tab = shell.GetVisualDescendants().OfType<TabItem>().FirstOrDefault(delegate(TabItem t) { return (t.Header as string) == header && t.IsEffectivelyVisible; });
+            if (tab == null || !ProbeInput.Click(tab)) return false;
+            for (var i = 0; i < 3; i++) await Settle();
+            return editor.SelectedRibbonTabForProbe == header;
+        }
+
+        private static async Task ProbeRibbonLot4(MainWindow shell)
+        {
+            Console.WriteLine("-- interface, lot 4 : le ruban tient sur une ligne, avec un menu « … » et un volet « ⋮ »");
+            var project = shell.Project;
+            var editor = shell.Editor;
+            var writings = project.Category(Project.KeyWritings);
+            var lines = new List<string>();
+            for (var i = 0; i < 40; i++) lines.Add("Paragraphe " + (i + 1) + " — la pluie tombait sur les toits de Mànis, et personne ne songeait à compter les corneilles.");
+            var text = SceneText("Écrit de la sonde du ruban", lines.ToArray());
+            text.Parent = writings;
+            writings.Children.Add(text);
+            var width = shell.Width;
+            var height = shell.Height;
+            var profileBefore = AppSettings.Profile;
+            try
+            {
+                AppSettings.Profile = null; // tout le ruban : le cas le plus chargé
+                Profiles.Notify();
+                shell.Binder.Rebuild();
+                shell.Binder.SelectItem(text.Id, true);
+                for (var i = 0; i < 5; i++) await Settle();
+                var bar = editor.RibbonBarForTutorial;
+                var measures = new List<string>();
+                foreach (var size in new[] { new Size(1440, 900), new Size(1280, 720), new Size(1000, 700), new Size(800, 700) })
+                {
+                    shell.Width = size.Width;
+                    shell.Height = size.Height;
+                    for (var i = 0; i < 6; i++) await Settle();
+                    var label = size.Width + " × " + size.Height;
+                    var strip = editor.RibbonStripForProbe;
+                    var heads = editor.RibbonTabHeadersForProbe.Split('|');
+                    var tallest = 0.0;
+                    var commands = 0;
+                    var inDrawer = 0;
+                    var unreachable = new List<string>();
+                    var menuUsed = 0;
+                    foreach (var head in heads)
+                    {
+                        var wasHidden = strip.HiddenTabs.Any(delegate(TabItem t) { return (t.Header as string) == head; });
+                        if (wasHidden) menuUsed++;
+                        if (!await ProbeOpenRibbonTab(shell, head)) { unreachable.Add("onglet " + head); continue; }
+                        var chip = shell.GetVisualDescendants().OfType<TabItem>().FirstOrDefault(delegate(TabItem t) { return (t.Header as string) == head; });
+                        TopLevel top; Point centre;
+                        if (chip == null || !ProbeInput.Reachable(chip, out top, out centre)) unreachable.Add("onglet " + head + " (actif mais pas dans la rangée)");
+                        if (bar.Bounds.Height > tallest) tallest = bar.Bounds.Height;
+                        var panel = editor.ActiveRibbonPanelForProbe;
+                        if (panel == null) { unreachable.Add("panneau de " + head); continue; }
+                        var all = ProbeRibbonCommands(panel);
+                        commands += all.Count;
+                        var later = new List<Control>();
+                        foreach (var command in all)
+                        {
+                            if (panel.InOverflow(command)) { later.Add(command); continue; }
+                            if (!ProbeAtHand(command)) unreachable.Add(head + " › " + ProbeCommandName(command));
+                        }
+                        Check(later.Count > 0 == panel.MoreShown && panel.MoreButton.IsVisible == panel.MoreShown, label + ", " + head + " : le bouton « ⋮ » n'apparaît que s'il contient quelque chose (" + later.Count + " commande(s) dans le volet)");
+                        if (later.Count > 0)
+                        {
+                            inDrawer += later.Count;
+                            if (!ProbeInput.Click(panel.MoreButton)) unreachable.Add(head + " › bouton ⋮");
+                            for (var i = 0; i < 3; i++) await Settle();
+                            foreach (var command in later)
+                                if (!panel.DrawerOpen || !ProbeAtHand(command)) unreachable.Add(head + " › volet › " + ProbeCommandName(command));
+                            if (head == "Texte" || head == "Mise en page")
+                            {
+                                var drawer = later[0].GetVisualAncestors().OfType<Border>().FirstOrDefault(delegate(Border b) { return Equals(b.Tag, "ribbon-drawer"); });
+                                Shot(drawer, "interface-ruban-" + size.Width + "-volet-" + (head == "Texte" ? "texte" : "mise-en-page"));
+                            }
+                            panel.CloseDrawer();
+                            for (var i = 0; i < 3; i++) await Settle();
+                            var back = 0;
+                            foreach (var command in later) if (Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(command).Contains(panel)) back++;
+                            Check(back == later.Count && !panel.DrawerOpen, label + ", " + head + " : le volet fermé, ses " + later.Count + " commandes reprennent leur place dans le ruban (" + back + ")");
+                        }
+                        if (head == "Texte" || head == "Mise en page") Shot(shell, "interface-ruban-" + size.Width + "-" + (head == "Texte" ? "texte" : "mise-en-page"));
+                    }
+                    await ProbeOpenRibbonTab(shell, "Texte");
+                    var composed = ProbeComposed(shell);
+                    var sheetTop = composed == null ? -1 : composed.TranslatePoint(new Point(0, 0), shell).Value.Y;
+                    var stripHeight = strip.Bounds.Height;
+                    var floors = (int)Math.Round((tallest - stripHeight) / (RibbonPanel.MoreWidth + 24)) + 1;
+                    measures.Add(label + " : ruban " + tallest.ToString("0") + " px (onglets " + stripHeight.ToString("0") + " px + outils), feuille à " + sheetTop.ToString("0") + " px, " + commands + " commandes dont " + inDrawer + " par le volet, " + menuUsed + " onglet(s) par le menu, axe en icônes : " + (strip.Compact ? "oui" : "non"));
+                    Check(tallest <= stripHeight + 56 + 16, label + " : le ruban fait deux étages sur tous les onglets (" + tallest.ToString("0") + " px, dont " + stripHeight.ToString("0") + " px d'onglets)");
+                    Check(unreachable.Count == 0, label + " : chacune des " + commands + " commandes reste atteignable" + (unreachable.Count == 0 ? "" : " — sauf : " + string.Join(" ; ", unreachable.Take(12).ToArray())));
+                }
+                foreach (var measure in measures) Console.WriteLine("  [mesure] " + measure);
+
+                // ---------------------------------------------------------------- fenêtre étroite : les commandes marchent
+                shell.Width = 800;
+                shell.Height = 700;
+                for (var i = 0; i < 6; i++) await Settle();
+                var narrow = editor.RibbonStripForProbe;
+                Check(narrow.MoreShown && narrow.MoreButton.IsVisible && narrow.HiddenTabs.Count > 0 && Avalonia.Automation.AutomationProperties.GetName(narrow.MoreButton) == "Autres onglets"
+                    && (ToolTip.GetTip(narrow.MoreButton) as string) == "Autres onglets",
+                    "à 800 px, le bouton « … » des onglets est là, nommé « Autres onglets » (" + narrow.HiddenTabs.Count + " onglets dans son menu)");
+                Check(narrow.Compact, "…et Pages, Brouillon et Calme sont passés en icônes");
+                // — un onglet caché, choisi dans le menu, devient visible ; l'actif se voit toujours
+                var wanted = narrow.HiddenTabs[narrow.HiddenTabs.Count - 1].Header as string;
+                Check(await ProbeOpenRibbonTab(shell, wanted), "« " + wanted + " », choisi dans le menu « … », s'ouvre");
+                var chosenChip = shell.GetVisualDescendants().OfType<TabItem>().FirstOrDefault(delegate(TabItem t) { return (t.Header as string) == wanted; });
+                Check(chosenChip != null && ProbeAtHand(chosenChip) && !narrow.HiddenTabs.Contains(chosenChip), "…et son chip est dans la rangée");
+                // — l'onglet Image, caché, s'ouvre par son rang (la sélection d'une image), puis rend la place
+                await ProbeOpenRibbonTab(shell, "Texte");
+                var imageChip = shell.GetVisualDescendants().OfType<TabItem>().FirstOrDefault(delegate(TabItem t) { return (t.Header as string) == "Image"; });
+                var imageWasHidden = narrow.HiddenTabs.Contains(imageChip);
+                var indexBefore = editor.RibbonIndexForProbe;
+                editor.RibbonIndexForProbe = 1;
+                for (var i = 0; i < 3; i++) await Settle();
+                Check(editor.SelectedRibbonTabForProbe == "Image" && ProbeAtHand(imageChip), "l'onglet Image, " + (imageWasHidden ? "caché" : "visible") + ", s'ouvre par son rang et se voit dans la rangée");
+                editor.RibbonIndexForProbe = indexBefore;
+                for (var i = 0; i < 3; i++) await Settle();
+                var texteChip = shell.GetVisualDescendants().OfType<TabItem>().FirstOrDefault(delegate(TabItem t) { return (t.Header as string) == "Texte"; });
+                Check(editor.SelectedRibbonTabForProbe == "Texte" && ProbeAtHand(texteChip), "…puis rend la place à l'onglet précédent");
+
+                // — une bascule de Mise en page, par le volet : elle agit, et son état se voit dans le volet
+                await ProbeOpenRibbonTab(shell, "Mise en page");
+                var pagePanel4 = editor.ActiveRibbonPanelForProbe;
+                var numbers = editor.LineNumbersToggleForProbe;
+                Check(pagePanel4.InOverflow(numbers) && Avalonia.Automation.AutomationProperties.GetName(pagePanel4.MoreButton) == "Plus d'outils" && (ToolTip.GetTip(pagePanel4.MoreButton) as string) == "Plus d'outils",
+                    "à 800 px, « Numéros de ligne » est dans le volet ; son bouton « ⋮ » se nomme « Plus d'outils »");
+                Check(await ProbeRibbonClick(shell, numbers), "« Numéros de ligne » se clique dans le volet");
+                var setup = text.Page ?? project.Page;
+                Check(setup.LineNumbers && numbers.IsChecked == true && pagePanel4.DrawerOpen, "…la page prend ses numéros de ligne, la bascule se coche, le volet reste ouvert");
+                Check(await ProbeRibbonClick(shell, numbers) && !setup.LineNumbers && numbers.IsChecked != true, "…un second clic les retire");
+                pagePanel4.CloseDrawer();
+                for (var i = 0; i < 2; i++) await Settle();
+
+                // — une commande qui agit sur le texte, par le volet : la sélection reste, le clavier revient à la page
+                await ProbeOpenRibbonTab(shell, "Texte");
+                var composed4 = ProbeComposed(shell);
+                composed4.FocusSurface();
+                await Settle();
+                ProbeInput.Press(shell, Avalonia.Input.Key.A, ProbeCommand);
+                for (var i = 0; i < 2; i++) await Settle();
+                var bold = editor.BoldToggleForProbe;
+                var textPanel = editor.ActiveRibbonPanelForProbe;
+                var plain = ProbePdfSignature(composed4);
+                Check(composed4.HasSelectionForProbe && textPanel.InOverflow(bold), "tout l'écrit est sélectionné ; « Gras » est dans le volet");
+                Check(await ProbeRibbonClick(shell, bold), "« Gras » se clique dans le volet");
+                for (var i = 0; i < 2; i++) await Settle();
+                var focused = shell.FocusManager == null ? null : shell.FocusManager.GetFocusedElement() as Visual;
+                Check(ProbePdfSignature(composed4) != plain && bold.IsChecked == true, "…le texte passe en gras et la bascule le montre");
+                Check(composed4.HasSelectionForProbe, "…la sélection est gardée");
+                Check(focused != null && (ReferenceEquals(focused, composed4) || composed4.IsVisualAncestorOf(focused)), "…et le clavier est rendu à la page (" + (focused == null ? "rien" : focused.GetType().Name) + ")");
+                textPanel.CloseDrawer();
+                for (var i = 0; i < 2; i++) await Settle();
+
+                // — rien n'oscille : la répartition ne dépend que de la largeur, en rétrécissant comme en élargissant
+                var states = new Dictionary<int, string>();
+                var unstable = new List<string>();
+                var widths = new List<int>();
+                for (var w = 1100; w >= 780; w -= 9) widths.Add(w);
+                for (var w = 780; w <= 1100; w += 9) widths.Add(w);
+                foreach (var w in widths)
+                {
+                    shell.Width = w;
+                    for (var i = 0; i < 4; i++) await Settle();
+                    var first = editor.RibbonStripForProbe.HiddenTabs.Count + " onglets, " + editor.ActiveRibbonPanelForProbe.OverflowCount + " sections, icônes " + editor.RibbonStripForProbe.Compact
+                        + ", … " + editor.RibbonStripForProbe.MoreButton.IsVisible + ", ⋮ " + editor.ActiveRibbonPanelForProbe.MoreButton.IsVisible;
+                    for (var i = 0; i < 3; i++) await Settle();
+                    var second = editor.RibbonStripForProbe.HiddenTabs.Count + " onglets, " + editor.ActiveRibbonPanelForProbe.OverflowCount + " sections, icônes " + editor.RibbonStripForProbe.Compact
+                        + ", … " + editor.RibbonStripForProbe.MoreButton.IsVisible + ", ⋮ " + editor.ActiveRibbonPanelForProbe.MoreButton.IsVisible;
+                    if (first != second) unstable.Add(w + " px : " + first + " puis " + second);
+                    string known;
+                    if (states.TryGetValue(w, out known) && known != second) unstable.Add(w + " px : « " + known + " » en rétrécissant, « " + second + " » en élargissant");
+                    states[w] = second;
+                    if (editor.RibbonBarForTutorial.Bounds.Height > 34 + 56 + 16) unstable.Add(w + " px : ruban de " + editor.RibbonBarForTutorial.Bounds.Height.ToString("0") + " px");
+                }
+                Check(unstable.Count == 0, "de 1100 à 780 px et retour, par pas de 9 px : la répartition ne dépend que de la largeur, rien n'oscille (" + states.Count + " largeurs)"
+                    + (unstable.Count == 0 ? "" : " — " + string.Join(" ; ", unstable.Take(6).ToArray())));
+            }
+            finally
+            {
+                shell.Width = width;
+                shell.Height = height;
+                AppSettings.Profile = profileBefore;
+                Profiles.Notify();
+                var home = project.Category(Project.KeyHome);
+                if (home != null) shell.Binder.SelectItem(home.Id, true);
+                for (var i = 0; i < 3; i++) await Settle();
+                writings.Children.Remove(text);
+                shell.Binder.Rebuild();
+                await Settle();
+            }
         }
 
         private static async Task ProbeRibbonLot3(MainWindow shell)
@@ -161,16 +424,18 @@ namespace Marabook.App
                 for (var i = 0; i < 5; i++) await Settle();
                 editor.SelectRibbonTabForProbe("Mise en page");
                 for (var i = 0; i < 2; i++) await Settle();
-                Check(editor.PrintMarksShownForProbe && editor.BleedToggleForProbe.IsEffectivelyVisible && editor.BaselineToggleForProbe.IsEffectivelyVisible
-                    && editor.BaselineShowToggleForProbe.IsEffectivelyVisible && editor.BaselineStepComboForProbe.IsEffectivelyVisible,
+                var pagePanel = editor.ActiveRibbonPanelForProbe;
+                var pageCommands = ProbeRibbonCommands(pagePanel);
+                Check(editor.PrintMarksShownForProbe && pageCommands.Contains(editor.BleedToggleForProbe) && pageCommands.Contains(editor.BaselineToggleForProbe)
+                    && pageCommands.Contains(editor.BaselineShowToggleForProbe) && pageCommands.Contains(editor.BaselineStepComboForProbe),
                     "Éditeur·ice : Mise en page a « Fonds perdus », « Grille de lignes », son pas et « Voir la grille »");
                 Shot(shell, "interface-mise-en-page-editeur");
                 // l'écrit est calé sur la grille, qui se voit, et le fond perdu aussi — par les vrais boutons
-                Check(ProbeInput.Click(editor.BaselineToggleForProbe), "« Grille de lignes » se clique");
+                Check(await ProbeRibbonClick(shell, editor.BaselineToggleForProbe), "« Grille de lignes » se clique");
                 for (var i = 0; i < 3; i++) await Settle();
-                Check(ProbeInput.Click(editor.BaselineShowToggleForProbe), "« Voir la grille » se clique");
+                Check(await ProbeRibbonClick(shell, editor.BaselineShowToggleForProbe), "« Voir la grille » se clique");
                 for (var i = 0; i < 2; i++) await Settle();
-                Check(ProbeInput.Click(editor.BleedToggleForProbe), "« Fonds perdus » se clique");
+                Check(await ProbeRibbonClick(shell, editor.BleedToggleForProbe), "« Fonds perdus » se clique");
                 for (var i = 0; i < 3; i++) await Settle();
                 var page = loose.Page ?? project.Page;
                 var composed = ProbeComposed(shell);
@@ -183,10 +448,13 @@ namespace Marabook.App
                 // — Écrivain·e : les trois outils disparaissent aussitôt, sans trou ; la composition ne bouge pas
                 Profiles.Choose(Profiles.Writer);
                 for (var i = 0; i < 4; i++) await Settle();
-                Check(!editor.PrintMarksShownForProbe && !editor.BleedToggleForProbe.IsEffectivelyVisible && !editor.BaselineToggleForProbe.IsEffectivelyVisible
-                    && !editor.BaselineShowToggleForProbe.IsEffectivelyVisible && !editor.BaselineStepComboForProbe.IsEffectivelyVisible,
+                editor.ActiveRibbonPanelForProbe.CloseDrawer();
+                for (var i = 0; i < 2; i++) await Settle();
+                pageCommands = ProbeRibbonCommands(editor.ActiveRibbonPanelForProbe);
+                Check(!editor.PrintMarksShownForProbe && !pageCommands.Contains(editor.BleedToggleForProbe) && !pageCommands.Contains(editor.BaselineToggleForProbe)
+                    && !pageCommands.Contains(editor.BaselineShowToggleForProbe) && !pageCommands.Contains(editor.BaselineStepComboForProbe),
                     "Écrivain·e : les trois outils et la liste du pas disparaissent aussitôt de Mise en page");
-                Check(FindButton(shell, "Numéros de ligne") != null && FindButton(shell, "Numéros de ligne").IsEffectivelyVisible && FindButton(shell, "Folio").IsEffectivelyVisible,
+                Check(pageCommands.Contains(FindButton(shell, "Numéros de ligne")) && pageCommands.Contains(FindButton(shell, "Folio")),
                     "…le reste de l'onglet est là (repères de marges, numéros de ligne, folio)");
                 Shot(shell, "interface-mise-en-page-ecrivain");
                 composed = ProbeComposed(shell);

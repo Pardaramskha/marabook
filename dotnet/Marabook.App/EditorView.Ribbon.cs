@@ -479,6 +479,15 @@ namespace Marabook.App
             return rest;
         }
 
+        private RibbonStrip _ribbonStrip; // la bande des onglets : menu « … », axe d'affichage en icônes (26/12)
+        internal RibbonStrip RibbonStripForProbe { get { return _ribbonStrip; } }
+
+        /// <summary>Le panneau d'outils de l'onglet actif (sonde, et pour montrer un contrôle parti dans le volet).</summary>
+        internal RibbonPanel ActiveRibbonPanelForProbe
+        {
+            get { var tab = _ribbonTabs == null ? null : _ribbonTabs.SelectedItem as TabItem; return tab == null ? null : tab.Content as RibbonPanel; }
+        }
+
         /// <summary>La rangée d'onglets du ruban et l'axe d'affichage, posés
         /// dans la barre.</summary>
         private void FinishRibbon(Border bar, Control panel)
@@ -494,6 +503,7 @@ namespace Marabook.App
                 Padding = new Thickness(0)
             };
             tabs.Classes.Add("ribbon");
+            tabs.ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel>(delegate { return new RibbonTabRow(); }); // une seule rangée d'onglets (26/12)
             _ribbonTabs = tabs; // l'onglet Image suit la sélection d'une image (0.50.0)
             tabs.Items.Add(new TabItem { Header = "Texte", Content = panel });
             tabs.Items.Add(new TabItem { Header = "Image", Content = BuildImageTab() }); // 0.50.0
@@ -553,17 +563,19 @@ namespace Marabook.App
             UpdateViewButtons();
 
             tabs.Tag = views; // rendu par le gabarit, à droite des chips
-            // Ruban étroit (17/09) : sous 520 px, l'axe d'affichage passe en
-            // icônes seules pour laisser la rangée des chips respirer.
-            var compactViews = false;
-            bar.SizeChanged += delegate
+            // Ruban étroit (26/12, ex-17/09) : l'axe d'affichage passe en icônes seules quand les onglets ne tiennent
+            // plus à côté de lui — c'est la bande du ruban (RibbonStrip) qui le décide, AVANT d'envoyer un onglet
+            // dans son menu « … ».
+            tabs.TemplateApplied += delegate(object sender, Avalonia.Controls.Primitives.TemplateAppliedEventArgs e)
             {
-                var compact = bar.Bounds.Width > 0 && bar.Bounds.Width < 520;
-                if (compact == compactViews) return;
-                compactViews = compact;
-                CompactViewToggle(_pagesViewBtn, "files-bold", "Pages", compact);
-                CompactViewToggle(_draftViewBtn, "article-bold", "Brouillon", compact);
-                CompactViewToggle(_calmViewBtn, "book-open-text-bold", "Calme", compact);
+                _ribbonStrip = e.NameScope.Find<RibbonStrip>("Strip");
+                if (_ribbonStrip == null) return;
+                _ribbonStrip.CompactChanged += delegate(bool compact)
+                {
+                    CompactViewToggle(_pagesViewBtn, "files-bold", "Pages", compact);
+                    CompactViewToggle(_draftViewBtn, "article-bold", "Brouillon", compact);
+                    CompactViewToggle(_calmViewBtn, "book-open-text-bold", "Calme", compact);
+                };
             };
             bar.Child = tabs;
             _ribbonBar = bar;
@@ -1303,6 +1315,16 @@ namespace Marabook.App
                 var tab = _ribbonTabs == null ? null : _ribbonTabs.SelectedItem as TabItem;
                 return tab == null ? null : tab.Header as string;
             }
+        }
+
+        internal ToggleButton BoldToggleForProbe { get { return _boldBtn; } }
+        internal ToggleButton LineNumbersToggleForProbe { get { return _lineNumbersBtn; } }
+        /// <summary>Sonde : l'onglet choisi par son rang, comme le fait la sélection d'une image.</summary>
+        internal int RibbonIndexForProbe { get { return _ribbonTabs.SelectedIndex; } set { _ribbonTabs.SelectedIndex = value; } }
+
+        internal string SelectedRibbonTabForProbe
+        {
+            get { var tab = _ribbonTabs == null ? null : _ribbonTabs.SelectedItem as TabItem; return tab == null ? null : tab.Header as string; }
         }
 
         public bool SelectRibbonTabForProbe(string header)

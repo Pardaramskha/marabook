@@ -616,12 +616,10 @@ namespace Marabook.App
         {
             var extra = new ContentPresenter { Name = "Extra", VerticalAlignment = VerticalAlignment.Top };
             extra.Bind(ContentPresenter.ContentProperty, new TemplateBinding(Control.TagProperty), BindingPriority.Template);
-            DockPanel.SetDock(extra, Dock.Right);
             var chips = new ItemsPresenter { Name = "PART_ItemsPresenter" };
             chips.Bind(ItemsPresenter.ItemsPanelProperty, new TemplateBinding(ItemsControl.ItemsPanelProperty), BindingPriority.Template);
-            var strip = new DockPanel { LastChildFill = true };
-            strip.Children.Add(extra);
-            strip.Children.Add(chips);
+            // Une seule rangée (26/12) : la bande répartit les onglets, leur menu « … » et l'axe d'affichage.
+            var strip = new RibbonStrip(parent, chips, extra) { Name = "Strip" };
             DockPanel.SetDock(strip, Dock.Top);
             var content = new ContentPresenter { Name = "PART_SelectedContentHost" };
             content.Bind(ContentPresenter.ContentProperty, new TemplateBinding(TabControl.SelectedContentProperty), BindingPriority.Template);
@@ -637,6 +635,7 @@ namespace Marabook.App
             extra.RegisterInNameScope(scope);
             chips.RegisterInNameScope(scope);
             content.RegisterInNameScope(scope);
+            strip.RegisterInNameScope(scope);
             return border;
         }
 
