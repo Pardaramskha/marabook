@@ -141,12 +141,7 @@ namespace Marabook.App
             };
             SetDock(banner, Dock.Top);
             var bannerRow = new DockPanel();
-            var back = new Button
-            {
-                Content = Icons.Label("arrow-left-bold", "Retour", 12, Chrome.Ink),
-                Padding = new Thickness(10, 4, 12, 4),
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            var back = Buttons.Back("Fiches"); // le bouton de retour commun (26/12) : il porte le nom de la catégorie de la fiche
             back.Click += delegate { var h = BackRequested; if (h != null) h(); };
             DockPanel.SetDock(back, Dock.Left);
             bannerRow.Children.Add(back);
@@ -550,6 +545,7 @@ namespace Marabook.App
         internal void ShowGeneralTabPublic() { _tabs.SelectedIndex = 0; } // sonde des champs cross-fiche (07/10)
         private ScrollViewer _generalScroll;
         private Button _backButton;
+        internal Button BackButtonForProbe { get { return _backButton; } }
 
         /// <summary>Dans la vue scindée (21/11), « Retour » n'a pas où mener et le bandeau est étroit : le bouton s'efface.</summary>
         public bool BackShown
@@ -2202,6 +2198,7 @@ namespace Marabook.App
             var category = _project == null ? null : _project.SheetCategoryOf(item);
             _portraitIcon.Content = SheetLibraryView.CategoryPlaceholder(category, 48, _project);
             _titleLabel.Text = item.Title;
+            Buttons.SetBack(_backButton, item.Parent == null ? "Fiches" : item.Parent.Title); // le retour dit où il ramène (26/12)
             RefreshEpoch();
             _categoryLabel.Text = (category != null ? "Fiche " + _project.CategoryPath(category) : "Fiche")
                 + (template != null ? " — modèle " + template.Name : " (modèle introuvable — champs libres uniquement)");

@@ -172,14 +172,7 @@ namespace Marabook.App
 
             // Un DockPanel (26/11) : le bouton du système, dernier, prend la place qui RESTE et s'abrège — il passait sous « Aller à une date ».
             var left = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
-            var back = new Button
-            {
-                Content = Icons.Make("arrow-left-bold", 12, Chrome.Ink),
-                Padding = new Thickness(8, 3, 8, 3),
-                Margin = new Thickness(0, 0, 12, 0),
-                [ToolTip.TipProperty] = "Revenir à la Chronologie",
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            var back = Buttons.Back("Chronologie", "Revenir à la Chronologie"); // le bouton de retour commun (26/12)
             back.Click += delegate { var h = BackRequested; if (h != null) h(); };
             left.Children.Add(back);
             _title = new TextBlock
