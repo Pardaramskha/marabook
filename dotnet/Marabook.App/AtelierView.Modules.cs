@@ -4,6 +4,9 @@ using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using Avalonia.Layout;
 using Avalonia.Threading;
 
@@ -58,6 +61,7 @@ namespace Marabook.App
             _moduleBody = new Panel { IsVisible = false, Tag = "atelier-module-tool" };
             body.Children.Add(_moduleBody);
             _host = new ToolHost(this);
+            InstallDrop();
             ToolModules.Changed += OnToolModulesChanged;
         }
 
@@ -158,6 +162,119 @@ namespace Marabook.App
             }
         }
 
+        // ================================================================ le glisser-déposer (25/12/2026)
+
+        // LE DÉPÔT DE FICHIERS SUR L'ATELIER (phase 3 de la Toolbox). Il se tient ICI, dans l'hôte, une fois
+        // pour tous les outils de tous les modules : un outil dit seulement ce qu'il accepte (ToolInfo.Accepts).
+        //   — sur un outil ouvert : les fichiers qu'il accepte lui sont donnés ;
+        //   — ailleurs (l'accueil, une boîte), ou si l'outil ouvert n'en veut pas : l'Atelier propose les outils
+        //     qui acceptent ces fichiers, dans un menu, et ouvre celui qu'on choisit avec eux.
+        private void InstallDrop()
+        {
+            DragDrop.SetAllowDrop(this, true);
+            AddHandler(DragDrop.DragOverEvent, delegate(object sender, DragEventArgs e)
+            {
+                e.DragEffects = FilesOf(e.Data).Count == 0 ? DragDropEffects.None : DragDropEffects.Copy;
+                e.Handled = true;
+            });
+            AddHandler(DragDrop.DropEvent, delegate(object sender, DragEventArgs e)
+            {
+                var files = FilesOf(e.Data);
+                if (files.Count == 0) return;
+                e.Handled = true;
+                DropFiles(files, e.Source as Control);
+            });
+        }
+
+        private static List<string> FilesOf(IDataObject data)
+        {
+            var result = new List<string>();
+            try
+            {
+                var items = data == null ? null : data.GetFiles();
+                if (items == null) return result;
+                foreach (var item in items)
+                {
+                    var path = item.TryGetLocalPath();
+                    if (path != null && File.Exists(path)) result.Add(path);
+                }
+            }
+            catch (Exception error) { ToolHost.Report("lecture des fichiers déposés sur l'Atelier", error); }
+            return result;
+        }
+
+        private static List<string> Accepted(ToolInfo info, IReadOnlyList<string> files)
+        {
+            var kept = new List<string>();
+            if (info == null || info.Accepts == null) return kept;
+            foreach (var file in files)
+            {
+                var extension = (Path.GetExtension(file) ?? "").ToLowerInvariant();
+                foreach (var accepted in info.Accepts)
+                    if (string.Equals(accepted, extension, StringComparison.OrdinalIgnoreCase)) { kept.Add(file); break; }
+            }
+            return kept;
+        }
+
+        /// <summary>Sonde : les outils proposés au dernier dépôt (leurs clés), ou « donné:clé » quand l'outil ouvert a pris les fichiers.</summary>
+        internal string LastDrop = "";
+
+        /// <summary>Des fichiers viennent d'être déposés sur l'Atelier.</summary>
+        internal void DropFiles(IReadOnlyList<string> files, Control near)
+        {
+            LastDrop = "";
+            if (files == null || files.Count == 0) return;
+            var open = _moduleTool == null ? null : ScreenOf(_tool);
+            if (open != null && open.Info != null)
+            {
+                var mine = Accepted(open.Info, files);
+                if (mine.Count > 0)
+                {
+                    LastDrop = "donné:" + open.Key;
+                    // L'outil qui prend plusieurs fichiers les reçoit TOUS, ceux qu'il ne lit pas compris : c'est lui
+                    // qui les écarte et qui le dit (« 1 fichier n'est pas d'un format que cet outil lit »). Les
+                    // écarter ici les ferait disparaître sans un mot.
+                    GiveFiles(open.Info.Many ? files : new[] { mine[0] });
+                    return;
+                }
+            }
+            var offers = new List<Screen>();
+            foreach (var screen in AllScreens())
+                if (screen.Info != null && Accepted(screen.Info, files).Count > 0) offers.Add(screen);
+            if (offers.Count == 0)
+            {
+                var extension = Path.GetExtension(files[0]);
+                var _ = MessageDialog.Show(Ui.OwnerOf(this), "Aucun outil de l'Atelier ne prend ce genre de fichier" + (string.IsNullOrEmpty(extension) ? "" : " (" + extension.ToLowerInvariant() + ")") + ".", "Atelier", MessageButtons.OK, MessageIcon.Information);
+                return;
+            }
+            var keys = new List<string>();
+            var menu = new ContextMenu { PlacementTarget = this, Placement = PlacementMode.Pointer };
+            foreach (var offer in offers)
+            {
+                var screen = offer;
+                keys.Add(screen.Key);
+                var given = Accepted(screen.Info, files);
+                var header = screen.Title;
+                var box = screen.Box == null ? null : ScreenOf(screen.Box);
+                if (box != null) header += "  —  " + box.Title;
+                var item = new MenuItem { Header = header, Tag = "atelier-drop:" + screen.Key, Icon = Icons.Make(screen.Icon, 14, Chrome.Ink) };
+                if (!string.IsNullOrEmpty(screen.Text)) ToolTip.SetTip(item, screen.Text);
+                item.Click += delegate
+                {
+                    Ui.Post(DispatcherPriority.Background, delegate
+                    {
+                        var __ = _host.OpenTool(screen.Key, screen.Info.Many ? (IReadOnlyList<string>)given : new[] { given[0] });
+                    });
+                };
+                menu.Items.Add(item);
+            }
+            LastDrop = string.Join(" ", keys);
+            Ui.ShowMenu(menu, this);
+        }
+
+        /// <summary>L'outil ouvert, s'il sait annuler ses gestes et que l'Atelier est à l'écran ; sinon null.</summary>
+        internal IToolUndo UndoOwner { get { return IsVisible ? _moduleTool as IToolUndo : null; } }
+
         // — Sonde.
         internal ITool ModuleToolForProbe { get { return _moduleTool; } }
         internal IToolHost HostForProbe { get { return _host; } }
@@ -192,32 +309,80 @@ namespace Marabook.App
                 return true;
             }
 
+            // LE DERNIER DOSSIER (25/12/2026, phase 3 de la Toolbox) : les sélecteurs des outils rouvrent là où
+            // le dernier a servi — retenu d'un lancement à l'autre, dans le dossier de données.
+            private static string _lastFolder;
+            private static bool _lastFolderRead;
+
+            private static string LastFolderFile { get { return Path.Combine(Marabook.Model.Platform.Current.DataFolder, "atelier-dernier-dossier.txt"); } }
+
+            internal static string LastFolder
+            {
+                get
+                {
+                    if (!_lastFolderRead && !Isolated)
+                    {
+                        _lastFolderRead = true;
+                        try { if (File.Exists(LastFolderFile)) _lastFolder = File.ReadAllText(LastFolderFile).Trim(); }
+                        catch (Exception error) { Report("lecture du dernier dossier des outils", error); }
+                    }
+                    return _lastFolder;
+                }
+            }
+
+            /// <summary>Retient le dossier de ce fichier (ou ce dossier lui-même) pour le prochain sélecteur.</summary>
+            private static void Remember(string path, bool isFolder)
+            {
+                if (string.IsNullOrEmpty(path)) return;
+                var folder = isFolder ? path : Path.GetDirectoryName(path);
+                if (string.IsNullOrEmpty(folder) || folder == _lastFolder) return;
+                _lastFolder = folder;
+                if (Isolated) return; // un lancement isolé n'écrit jamais chez l'utilisateur
+                try { File.WriteAllText(LastFolderFile, folder); }
+                catch (Exception error) { Report("écriture du dernier dossier des outils", error); }
+            }
+
+            private async Task<T> Picking<T>(Func<Task<T>> pick)
+            {
+                Ui.StartFolder = LastFolder;
+                try { return await pick(); }
+                finally { Ui.StartFolder = null; }
+            }
+
             public async Task<string> PickOpen(string title, string filter)
             {
                 IReadOnlyList<string> answer;
                 if (Answered(title, out answer)) return answer == null || answer.Count == 0 ? null : answer[0];
-                return await Ui.PickOpenFile(_view, title, filter);
+                var path = await Picking(delegate { return Ui.PickOpenFile(_view, title, filter); });
+                Remember(path, false);
+                return path;
             }
 
             public async Task<IReadOnlyList<string>> PickOpenMany(string title, string filter)
             {
                 IReadOnlyList<string> answer;
                 if (Answered(title, out answer)) return answer ?? new string[0];
-                return await Ui.PickOpenFiles(_view, title, filter) ?? new string[0];
+                var paths = await Picking(delegate { return Ui.PickOpenFiles(_view, title, filter); }) ?? new string[0];
+                if (paths.Length > 0) Remember(paths[0], false);
+                return paths;
             }
 
             public async Task<string> PickSave(string title, string filter, string suggestedName)
             {
                 IReadOnlyList<string> answer;
                 if (Answered(title, out answer)) return answer == null || answer.Count == 0 ? null : answer[0];
-                return await Ui.PickSaveFile(_view, title, filter, suggestedName);
+                var path = await Picking(delegate { return Ui.PickSaveFile(_view, title, filter, suggestedName); });
+                Remember(path, false);
+                return path;
             }
 
             public async Task<string> PickFolder(string title)
             {
                 IReadOnlyList<string> answer;
                 if (Answered(title, out answer)) return answer == null || answer.Count == 0 ? null : answer[0];
-                return await Ui.PickFolder(_view, title);
+                var folder = await Picking(delegate { return Ui.PickFolder(_view, title); });
+                Remember(folder, true);
+                return folder;
             }
 
             public Task<MessageResult> Message(string text, string caption, MessageButtons buttons, MessageIcon icon)
@@ -242,14 +407,22 @@ namespace Marabook.App
                 catch { /* le journal lui-même ne doit rien faire tomber */ }
             }
 
+            /// <summary>Essais : ce que l'hôte a tendu au système en dernier (« ouvrir:chemin », « montrer:chemin »).
+            /// Un lancement isolé ne lance RIEN chez l'utilisateur — ni son lecteur de PDF, ni son Finder — : il le note.</summary>
+            internal static string LastShell = "";
+
             public void OpenWithSystem(string path)
             {
+                LastShell = "ouvrir:" + path;
+                if (Isolated) return;
                 try { AppPlatform.OpenWithShell(path); }
                 catch (Exception error) { Report("ouverture de " + path, error); }
             }
 
             public void RevealInFolder(string path)
             {
+                LastShell = "montrer:" + path;
+                if (Isolated) return;
                 try { AppPlatform.RevealInFolder(path); }
                 catch (Exception error) { Report("affichage du dossier de " + path, error); }
             }

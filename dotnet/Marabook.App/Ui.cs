@@ -257,6 +257,19 @@ namespace Marabook.App
             return types;
         }
 
+        /// <summary>LE DOSSIER DE DÉPART des sélecteurs (25/12/2026, la Toolbox) : posé par qui veut rouvrir le
+        /// sélecteur là où il a servi la dernière fois (l'Atelier, pour ses outils), remis à null ensuite. Null :
+        /// le système choisit, comme avant.</summary>
+        public static string StartFolder;
+
+        private static async Task<IStorageFolder> StartOf(TopLevel top)
+        {
+            var folder = StartFolder;
+            if (string.IsNullOrEmpty(folder)) return null;
+            try { return System.IO.Directory.Exists(folder) ? await top.StorageProvider.TryGetFolderFromPathAsync(folder) : null; }
+            catch (Exception) { return null; } // un dossier disparu ou refusé : le système choisit
+        }
+
         /// <summary>Le fichier choisi à l'ouverture, ou null.</summary>
         public static async Task<string> PickOpenFile(Visual visual, string title, string wpfFilter)
         {
@@ -266,6 +279,7 @@ namespace Marabook.App
             {
                 Title = title,
                 AllowMultiple = false,
+                SuggestedStartLocation = await StartOf(top),
                 FileTypeFilter = FileTypes(wpfFilter)
             });
             return picked == null || picked.Count == 0 ? null : picked[0].TryGetLocalPath();
@@ -281,6 +295,7 @@ namespace Marabook.App
             var picked = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = title,
+                SuggestedStartLocation = await StartOf(top),
                 SuggestedFileName = suggestedName,
                 DefaultExtension = extension.Length > 1 ? extension.Substring(1) : null,
                 FileTypeChoices = types
@@ -299,7 +314,7 @@ namespace Marabook.App
             if (top == null) return null;
             try
             {
-                var picked = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
+                var picked = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false, SuggestedStartLocation = await StartOf(top) });
                 return picked == null || picked.Count == 0 ? null : picked[0].TryGetLocalPath();
             }
             catch (Exception error)
@@ -338,6 +353,7 @@ namespace Marabook.App
             {
                 Title = title,
                 AllowMultiple = true,
+                SuggestedStartLocation = await StartOf(top),
                 FileTypeFilter = FileTypes(wpfFilter)
             });
             if (picked == null) return null;

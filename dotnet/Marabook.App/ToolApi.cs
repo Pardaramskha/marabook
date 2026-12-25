@@ -40,12 +40,26 @@ namespace Marabook.App
         public bool Many;
     }
 
+    /// <summary>FACULTATIF, porté par l'outil (25/12/2026) : il sait annuler et rétablir ses propres gestes.
+    /// Les raccourcis « Annuler » et « Rétablir » sont des raccourcis de FENÊTRE : ils partent avant que
+    /// l'outil ne voie la touche. Tant que l'Atelier est à l'écran et que l'outil ouvert a un geste à annuler
+    /// (ou à rétablir), Marabook les lui donne — au lieu de défaire, sans le montrer, un geste du projet.</summary>
+    public interface IToolUndo
+    {
+        bool CanUndo { get; }
+        bool CanRedo { get; }
+        void Undo();
+        void Redo();
+    }
+
     /// <summary>Un outil ouvert. L'Atelier lui donne toute la place sous le fil
     /// d'Ariane : l'outil fait défiler lui-même ce qui dépasse.</summary>
     public interface ITool
     {
         Control View { get; }
-        /// <summary>Des fichiers lui sont donnés (dépôt, « Continuer avec… », palette). Liste vide = rien.</summary>
+        /// <summary>Des fichiers lui sont donnés (dépôt, « Continuer avec… », palette). Liste vide = rien.
+        /// Un dépôt de plusieurs fichiers arrive ENTIER à l'outil qui en prend plusieurs (25/12) : ceux qui
+        /// ne sont pas d'un format qu'il lit s'y trouvent aussi — à lui de les écarter, et de le dire.</summary>
         void Open(IReadOnlyList<string> files);
         /// <summary>Le nom de l'outil tel qu'on le cite (« Chop-Chop », « l'Unlocker »)
         /// s'il tient du travail PAS ENCORE ENREGISTRÉ ; null = rien à perdre.</summary>
@@ -190,6 +204,17 @@ namespace Marabook.App
         /// (test d'atteinte, focus, capture), pas par le gestionnaire du bouton. Faux si le contrôle
         /// n'est pas atteignable — caché, désactivé, recouvert, hors de la fenêtre.</summary>
         Task<bool> Click(Control target);
+        /// <summary>25/12/2026 — DÉPOSE ces fichiers sur l'Atelier, comme un glisser depuis le gestionnaire de
+        /// fichiers : l'événement de dépôt part vers « target » (null : la page de l'Atelier), et remonte.</summary>
+        Task Drop(IReadOnlyList<string> files, Control target = null);
+        /// <summary>Ce que le dernier dépôt a donné : « donné:clé » (l'outil ouvert a pris les fichiers), ou les
+        /// clés des outils proposés, séparées par des espaces.</summary>
+        string LastDrop { get; }
+        /// <summary>Choisit une entrée du menu ouvert (celui du dépôt, « Continuer avec… ») par son Tag. Vrai si elle y était.</summary>
+        Task<bool> PickInMenu(string tag);
+        /// <summary>Ce que l'hôte a tendu au système en dernier : « ouvrir:chemin » ou « montrer:chemin ». Pendant
+        /// un essai, rien n'est réellement lancé chez l'utilisateur.</summary>
+        string LastShell { get; }
         /// <summary>Tape ce texte au clavier : il va au contrôle qui a le focus dans cette fenêtre (null = la fenêtre principale).</summary>
         Task Type(string text, Window window = null);
         /// <summary>Presse et relâche une touche dans cette fenêtre (null = la fenêtre principale).</summary>

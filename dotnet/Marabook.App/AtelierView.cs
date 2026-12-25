@@ -316,11 +316,16 @@ namespace Marabook.App
             };
         }
 
+        /// <summary>La largeur d'un nom d'outil dans l'aperçu d'une boîte : deux par ligne dans une tuile de 440
+        /// (25/12 — à 168, « Effacer les données cachées » débordait sur son voisin).</summary>
+        private const double PreviewLine = 200;
+
         /// <summary>La tuile d'une boîte : son nom, ce qu'elle fait, et l'APERÇU de ses outils.</summary>
         private Control BoxTile(Screen box)
         {
             var column = new StackPanel();
-            var top = new StackPanel { Orientation = Orientation.Horizontal };
+            // Un WrapPanel (25/12) : un sous-titre trop long pour la tuile passe à la ligne au lieu d'être coupé par son bord.
+            var top = new WrapPanel();
             var glyph = Icons.Make(box.Icon, 24, Chrome.AccentStrong);
             glyph.Margin = new Thickness(0, 0, 10, 0);
             glyph.VerticalAlignment = VerticalAlignment.Center;
@@ -336,17 +341,17 @@ namespace Marabook.App
             foreach (var screen in AllScreens())
             {
                 if (screen.Box != box.Key) continue;
-                var line = new StackPanel { Orientation = Orientation.Horizontal, Width = 168, Margin = new Thickness(0, 2, 0, 2) };
+                var line = new StackPanel { Orientation = Orientation.Horizontal, Width = PreviewLine, Margin = new Thickness(0, 2, 0, 2) };
                 var small = Icons.Make(screen.Icon, 13, Chrome.SoftText);
                 small.Margin = new Thickness(0, 0, 6, 0);
                 small.VerticalAlignment = VerticalAlignment.Center;
                 line.Children.Add(small);
-                line.Children.Add(new TextBlock { Text = screen.Title, Foreground = Chrome.Ink, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center });
+                line.Children.Add(new TextBlock { Text = screen.Title, Foreground = Chrome.Ink, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, MaxWidth = PreviewLine - 21, TextTrimming = TextTrimming.CharacterEllipsis });
                 preview.Children.Add(line);
             }
             if (box.Key == BoxWgyc)
             {
-                var line = new StackPanel { Orientation = Orientation.Horizontal, Width = 168, Margin = new Thickness(0, 2, 0, 2) };
+                var line = new StackPanel { Orientation = Orientation.Horizontal, Width = PreviewLine, Margin = new Thickness(0, 2, 0, 2) };
                 var small = Icons.Make(IconLinks, 13, Chrome.SoftText);
                 small.Margin = new Thickness(0, 0, 6, 0);
                 small.VerticalAlignment = VerticalAlignment.Center;
@@ -357,7 +362,7 @@ namespace Marabook.App
             column.Children.Add(preview);
             var card = new Border
             {
-                Width = 400, MinHeight = 190, Margin = new Thickness(0, 6, 14, 8), Padding = new Thickness(18, 16, 18, 16), CornerRadius = new CornerRadius(10),
+                Width = 440, MinHeight = 190, Margin = new Thickness(0, 6, 14, 8), Padding = new Thickness(18, 16, 18, 16), CornerRadius = new CornerRadius(10),
                 Background = Chrome.CardBg, BorderBrush = Chrome.Border, BorderThickness = new Thickness(1), Cursor = new Cursor(StandardCursorType.Hand), Child = column, Tag = "atelier-box:" + box.Key
             };
             card.PointerEntered += delegate { card.BorderBrush = Chrome.Accent; };

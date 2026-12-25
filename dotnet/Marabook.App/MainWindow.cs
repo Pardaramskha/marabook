@@ -4313,6 +4313,9 @@ namespace Marabook.App
         /// ever swallowing a text undo/redo into the (often empty) Pile stack.</summary>
         private async void DoUndo()
         {
+            // L'outil de l'Atelier d'abord (25/12) : Chop-Chop annule son dernier geste sur les pages.
+            var tool = _atelierView == null ? null : _atelierView.UndoOwner;
+            if (tool != null && tool.CanUndo) { tool.Undo(); RefreshHistoryMenu(); return; }
             if (SplitOpen && _split.HasKeyboard && _split.TryUndo()) return; // le clavier est dans le volet scindé : c'est lui qu'on annule (21/11)
             if (_editor.IsVisible && _editor.TryUndo()) return;
             if (_sheetView.IsVisible && _sheetView.TryUndo()) return;
@@ -4336,6 +4339,8 @@ namespace Marabook.App
 
         private void DoRedo()
         {
+            var tool = _atelierView == null ? null : _atelierView.UndoOwner;
+            if (tool != null && tool.CanRedo) { tool.Redo(); RefreshHistoryMenu(); return; }
             if (SplitOpen && _split.HasKeyboard && _split.TryRedo()) return;
             if (_editor.IsVisible && _editor.TryRedo()) return;
             if (_sheetView.IsVisible && _sheetView.TryRedo()) return;
@@ -4369,6 +4374,8 @@ namespace Marabook.App
             _editMenu.RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent));
             return new[] { _undoMenu.IsEnabled, _redoMenu.IsEnabled };
         }
+        /// <summary>Sonde : l'historique du PROJET a un geste à rétablir (laissé, parfois, par une sonde jouée avant).</summary>
+        internal bool ProjectRedoForProbe { get { return _history.CanRedo; } }
         internal void RefreshShortcutsForProbe() { RefreshShortcuts(); }
         internal int ToastsForProbe { get { return _toastHost.Children.Count; } }
         internal void ClearToastsForProbe() { _toastHost.Children.Clear(); }
@@ -4405,12 +4412,16 @@ namespace Marabook.App
         /// dans le même ordre.</summary>
         private bool CanUndoNow()
         {
+            var tool = _atelierView == null ? null : _atelierView.UndoOwner;
+            if (tool != null && tool.CanUndo) return true;
             return (SplitOpen && _split.HasKeyboard && _split.CanUndo) || (_editor.IsVisible && _editor.CanUndo)
                 || (_sheetView.IsVisible && _sheetView.CanUndo) || _history.CanUndo;
         }
 
         private bool CanRedoNow()
         {
+            var tool = _atelierView == null ? null : _atelierView.UndoOwner;
+            if (tool != null && tool.CanRedo) return true;
             return (SplitOpen && _split.HasKeyboard && _split.CanRedo) || (_editor.IsVisible && _editor.CanRedo)
                 || (_sheetView.IsVisible && _sheetView.CanRedo) || _history.CanRedo;
         }

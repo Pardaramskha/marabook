@@ -167,6 +167,45 @@ namespace Marabook.App
                 return done;
             }
 
+            public async Task Drop(IReadOnlyList<string> files, Control target = null)
+            {
+                var atelier = _shell.AtelierForProbe;
+                var data = new Avalonia.Input.DataObject();
+                var items = new List<Avalonia.Platform.Storage.IStorageItem>();
+                foreach (var file in files)
+                {
+                    var item = await _shell.StorageProvider.TryGetFileFromPathAsync(new Uri(file));
+                    if (item != null) items.Add(item);
+                }
+                data.Set(Avalonia.Input.DataFormats.Files, items);
+                var on = target ?? atelier;
+#pragma warning disable CS0618 // le constructeur public de DragEventArgs : le seul moyen de lever un vrai événement de dépôt
+                var args = new Avalonia.Input.DragEventArgs(Avalonia.Input.DragDrop.DropEvent, data, on, new Avalonia.Point(20, 20), Avalonia.Input.KeyModifiers.None) { Source = on };
+#pragma warning restore CS0618
+                on.RaiseEvent(args);
+                for (var i = 0; i < 3; i++) await Probes.Settle();
+            }
+
+            public string LastDrop { get { return _shell.AtelierForProbe.LastDrop; } }
+
+            public string LastShell { get { return AtelierView.ToolHost.LastShell; } }
+
+            public async Task<bool> PickInMenu(string tag)
+            {
+                var menu = Ui.OpenMenuForProbe;
+                if (menu == null) return false;
+                foreach (var entry in menu.Items)
+                {
+                    var item = entry as MenuItem;
+                    if (item == null || (item.Tag as string) != tag) continue;
+                    item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+                    menu.Close();
+                    for (var i = 0; i < 4; i++) await Probes.Settle();
+                    return true;
+                }
+                return false;
+            }
+
             public async Task Type(string text, Window window = null)
             {
                 ProbeInput.Type(window ?? _shell, text);

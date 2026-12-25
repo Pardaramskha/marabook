@@ -115,8 +115,11 @@ namespace Marabook.App
                 Check(ProbeFlat(text) != before, "le curseur dans l'écrit, une lettre tapée s'y écrit (témoin)");
 
                 // — « Annuler » et « Rétablir » du menu Édition suivent ce que Ctrl+Z ferait vraiment.
+                // 25/12 — « Rétablir » se compare à ce que l'historique du PROJET tient encore : une sonde jouée avant
+                // celle-ci (les sondes se jouent désormais par parties, dans un ordre libre) peut y avoir laissé un geste.
+                var left = shell.ProjectRedoForProbe;
                 var menu = shell.EditMenuOpenedForProbe();
-                Check(menu[0] && !menu[1], "une lettre tapée dans l'écrit : « Annuler » est actif dans le menu Édition, « Rétablir » ne l'est pas (" + menu[0] + ", " + menu[1] + ")");
+                Check(menu[0] && menu[1] == left, "une lettre tapée dans l'écrit : « Annuler » est actif dans le menu Édition, « Rétablir » ne l'est pas (" + menu[0] + ", " + menu[1] + ")");
                 shell.DoUndoForProbe();
                 await Settle();
                 menu = shell.EditMenuOpenedForProbe();
@@ -124,7 +127,7 @@ namespace Marabook.App
                 shell.DoRedoForProbe();
                 await Settle();
                 menu = shell.EditMenuOpenedForProbe();
-                Check(ProbeFlat(text) != before && menu[0] && !menu[1], "…rétablie, c'est de nouveau « Annuler » (" + menu[0] + ", " + menu[1] + ")");
+                Check(ProbeFlat(text) != before && menu[0] && menu[1] == left, "…rétablie, c'est de nouveau « Annuler » (" + menu[0] + ", " + menu[1] + ")");
 
                 // — Les quatre lignes de la revue, TAPÉES dans un écrit neuf (la majuscule automatique et le correcteur).
                 var dialogue = SceneText("Dialogues de la sonde de revue", "");
