@@ -206,10 +206,10 @@ namespace Marabook.App
             IBrush brush;
             switch (icon)
             {
-                case MessageIcon.Warning: name = "warning-fill"; brush = Chrome.Warn; break;
-                case MessageIcon.Error: name = "warning-fill"; brush = Chrome.Danger; break;
+                case MessageIcon.Warning: return Alerts.Make(22, AlertLevel.Check);   // l'icône d'alerte commune (26/12)
+                case MessageIcon.Error: return Alerts.Make(22, AlertLevel.Blocking);
                 case MessageIcon.Question: name = "lifebuoy-bold"; brush = Chrome.Accent; break;
-                case MessageIcon.Information: name = "info-bold"; brush = Chrome.Accent; break;
+                case MessageIcon.Information: return Alerts.Make(22, AlertLevel.Info);
                 default: return null;
             }
             if (!Icons.Has(name)) return null;

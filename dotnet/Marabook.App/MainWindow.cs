@@ -3376,7 +3376,7 @@ namespace Marabook.App
                 {
                     if (_autosaveWarned) return;
                     _autosaveWarned = true;
-                    ShowNotice(NoticeToast.Build("warning-bold", "Sauvegarde automatique impossible",
+                    ShowNotice(NoticeToast.Build(AlertLevel.Blocking, "Sauvegarde automatique impossible",
                         detail + "\n\nLe secours continue d'écrire vos textes ; réessayez Fichier › Enregistrer quand le fichier sera libre.",
                         "Enregistrer maintenant", delegate { SaveProject(false); }, "Plus tard", null));
                     return;
@@ -8058,6 +8058,9 @@ namespace Marabook.App
                   + "\nPages : " + BookPageTotal(book).ToString("N0", culture);
             return label;
         }
+
+        /// <summary>« À propos de Marabook », depuis le menu de l'application sur Mac (26/12).</summary>
+        internal void ShowAboutFromSystemMenu() { ShowAbout(); }
 
         private void ShowAbout()
         {

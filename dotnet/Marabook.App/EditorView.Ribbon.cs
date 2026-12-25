@@ -1188,7 +1188,7 @@ namespace Marabook.App
             // MARQUEURS du détecteur — l'affichage seul, la composition ne
             // bouge pas. Actif par défaut ; caché pour un profil sans
             // détecteur (Écrivain·e).
-            _widowsBtn = OneLineToggle("warning-fill", "Veuves/Orphelines",
+            _widowsBtn = OneLineToggle(_widowsIcon, "Veuves/Orphelines",
                 "Afficher ou masquer les marqueurs de veuves et d'orphelines");
             _widowsBtn.IsChecked = Marabook.Settings.AppSettings.ShowWidowMarks;
             _widowsBtn.IsVisible = Profiles.Enabled(Profiles.Widows);
@@ -1317,6 +1317,8 @@ namespace Marabook.App
             }
         }
 
+        internal string WidowsIconForProbe { get { return _widowsIcon; } }
+        private const string _widowsIcon = "paragraph-bold"; // le « ¶ » de ses marqueurs : ce bouton n'alerte de rien (26/12)
         internal ToggleButton BoldToggleForProbe { get { return _boldBtn; } }
         internal ToggleButton LineNumbersToggleForProbe { get { return _lineNumbersBtn; } }
         /// <summary>Sonde : l'onglet choisi par son rang, comme le fait la sélection d'une image.</summary>

@@ -1261,56 +1261,43 @@ namespace Marabook.App
                 return row;
             }
 
-            // Un chapitre qui finit sur une page impaire (18/10) : la pastille
-            // d'enchaînement, même signe que l'entrée « Unifier » du menu.
+            // UN SEUL TRIANGLE PAR LIGNE, APRÈS LE TITRE (26/12, Rémi) : un livre pouvait en porter deux (un
+            // rond orange et une pastille). Les raisons s'additionnent dans l'infobulle du triangle unique.
+            var reasons = new List<string>();
+            var flowReason = false;
+            // — un chapitre qui finit sur une page impaire (18/10), même signe que l'entrée « Unifier » du menu
             var oddEnd = item.Kind == ItemKind.Text && ChapterOddEnd != null ? ChapterOddEnd(item) : 0;
             if (oddEnd > 0)
             {
-                var flow = FlowIcon(12);
-                if (flow != null)
-                {
-                    flow.Margin = new Thickness(5, 0, 0, 0);
-                    ToolTip.SetTip(flow, "Ce chapitre finit sur une page impaire (p. " + oddEnd
-                        + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
-                    panel.Children.Add(flow);
-                }
+                reasons.Add("Ce chapitre finit sur une page impaire (p. " + oddEnd
+                    + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
+                flowReason = true;
             }
-
-            // Books: alert chip when a document strays from the gabarit.
+            // — un livre dont des documents s'écartent du gabarit
             if (item.Kind == ItemKind.Book && Profiles.Enabled(Profiles.BookFormat) && BookHasDivergentDocs(item))
-                panel.Children.Add(new Ellipse
-                {
-                    Width = 7,
-                    Height = 7,
-                    Margin = new Thickness(5, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Fill = new SolidColorBrush(Color.FromRgb(230, 126, 34)),
-                    [ToolTip.TipProperty] = "Des documents de ce livre ne suivent pas son gabarit "
-                        + "(clic droit → Appliquer le gabarit à tous les documents)"
-                });
-
-            // Livres : garde-fou d'imposition — le livre entier finit sur une
-            // page IMPAIRE (18/10 : la règle était inversée ; un nombre de
-            // pages impair est ce que l'imprimeur refuse). Débrayable par
-            // livre (Gabarits & Format › Contenu & Fichiers).
+                reasons.Add("Des documents de ce livre ne suivent pas son gabarit (clic droit › Appliquer le gabarit à tous les documents).");
+            // — garde-fou d'imposition : le livre entier finit sur une page IMPAIRE (18/10 : un nombre de pages
+            // impair est ce que l'imprimeur refuse). Débrayable par livre (Gabarits & Format › Contenu & Fichiers).
             if (item.Kind == ItemKind.Book && BookPageTotal != null && BookFlow.Enabled(item))
             {
                 var total = BookPageTotal(item);
                 if (total > 0 && total % 2 == 1)
                 {
-                    var danger = FlowIcon(12);
-                    if (danger != null)
-                    {
-                        danger.Margin = new Thickness(5, 0, 0, 0);
-                        ToolTip.SetTip(danger, "La page finale de ce livre (" + total
-                            + ") est impaire : il manque une page blanche pour une imposition correcte "
-                            + "(clic droit sur le dernier chapitre › Unifier).");
-                        panel.Children.Add(danger);
-                    }
+                    reasons.Add("La page finale de ce livre (" + total
+                        + ") est impaire : il manque une page blanche pour une imposition correcte "
+                        + "(clic droit sur le dernier chapitre › Unifier).");
+                    flowReason = true;
                 }
             }
+            if (reasons.Count > 0)
+            {
+                var alert = Alerts.Make(12, AlertLevel.Check, reasons.ToArray());
+                alert.Margin = new Thickness(5, 0, 0, 0);
+                if (flowReason) alert.Tag = "flow-odd"; // sonde
+                panel.Children.Add(alert);
+            }
 
-            // Plus de renommage au double-clic (04/12, Rémi) : il ne tombait jamais juste. « Renommer… »
+                        // Plus de renommage au double-clic (04/12, Rémi) : il ne tombait jamais juste. « Renommer… »
             // (clic droit, F2) ouvre une petite fenêtre — voir Rename.
             return panel;
         }
@@ -2427,19 +2414,37 @@ namespace Marabook.App
             RunAndSelect(new DelegateAction(delegate { project.ActiveScopeId = next; }, delegate { project.ActiveScopeId = previous; }), null, null);
         }
 
-        /// <summary>La pastille d'enchaînement des pages (18/10) : le signe
-        /// « danger » dans la couleur d'avertissement du thème — la même sur
-        /// la ligne, la tuile et l'entrée « Unifier ».</summary>
+        /// <summary>La pastille d'enchaînement des pages (18/10) : l'icône d'alerte commune (26/12) — la même
+        /// sur la ligne, la tuile et l'entrée « Unifier ».</summary>
         internal static Control FlowIcon(double size)
         {
-            var icon = Icons.Make("warning-fill", size, Chrome.Warn) as Control;
-            if (icon != null)
-            {
-                icon.VerticalAlignment = VerticalAlignment.Center;
-                icon.Tag = "flow-odd"; // sonde
-            }
+            var icon = Alerts.Make(size, AlertLevel.Check);
+            icon.Tag = "flow-odd"; // sonde
             return icon;
         }
+
+        /// <summary>Sonde : les triangles d'alerte de cette ligne, et l'infobulle du premier.</summary>
+        internal int AlertCountForProbe(string id, out string tip)
+        {
+            tip = null;
+            TreeViewItem node;
+            if (!_nodesById.TryGetValue(id, out node)) return 0;
+            var header = node.Header as Control;
+            if (header == null) return 0;
+            var count = 0;
+            foreach (var visual in Avalonia.VisualTree.VisualExtensions.GetSelfAndVisualDescendants(header))
+            {
+                var control = visual as Control;
+                var tag = control == null ? null : control.Tag as string;
+                if (tag != Alerts.Tag && tag != "flow-odd") continue;
+                if (count == 0) tip = ToolTip.GetTip(control) as string;
+                count++;
+            }
+            return count;
+        }
+
+        /// <summary>Sonde : l'en-tête de la ligne de cet élément.</summary>
+        internal Control HeaderForProbe(string id) { TreeViewItem node; return _nodesById.TryGetValue(id, out node) ? node.Header as Control : null; }
 
         /// <summary>Sonde : la pastille d'enchaînement est-elle posée sur cette ligne ?</summary>
         internal bool HasFlowDotForProbe(string id)

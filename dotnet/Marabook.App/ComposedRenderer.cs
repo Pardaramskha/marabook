@@ -280,7 +280,7 @@ namespace Marabook.App
                 {
                     var brush = mark.Disabled
                         ? (IBrush)Brushes.Gray
-                        : new SolidColorBrush(Color.FromRgb(230, 126, 34));
+                        : Chrome.Warn; // la couleur d'avertissement du thème (26/12)
                     dc.DrawRectangle(brush, null,
                         new Rect(Math.Max(2, left - 22), mark.Y, 14, 14), 3, 3);
                     var glyph = new FormattedText("¶",

@@ -28,6 +28,7 @@ namespace Marabook.App
         private TextBox _bleed;
         private ComboBox _preset;
         private TextBlock _templateSummary, _divergence;
+        private DockPanel _divergenceRow; // l'icône d'alerte et sa phrase (26/12)
 
         public event Action Changed;                 // gabarit édité
 
@@ -99,14 +100,21 @@ namespace Marabook.App
 
             _divergence = new TextBlock
             {
-                Foreground = new SolidColorBrush(Color.FromRgb(230, 126, 34)),
+                Foreground = Chrome.Ink,
                 FontSize = 12,
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 8, 0, 2),
                 Text = "Des documents ne suivent pas la mise en page du livre "
-                    + "(icône orange à côté de leur titre → clic droit pour corriger)."
+                    + "(triangle d'alerte après leur titre → clic droit pour corriger)."
             };
-            Children.Add(_divergence);
+            // L'icône d'alerte commune (26/12), devant la phrase.
+            _divergenceRow = new DockPanel { Margin = new Thickness(0, 8, 0, 2) };
+            var divergenceIcon = Alerts.Make(13, AlertLevel.Check);
+            divergenceIcon.VerticalAlignment = VerticalAlignment.Top;
+            divergenceIcon.Margin = new Thickness(0, 2, 7, 0);
+            DockPanel.SetDock(divergenceIcon, Dock.Left);
+            _divergenceRow.Children.Add(divergenceIcon);
+            _divergenceRow.Children.Add(_divergence);
+            Children.Add(_divergenceRow);
         }
 
         // ============================================================ gabarit
@@ -200,7 +208,7 @@ namespace Marabook.App
         public void RefreshAlert()
         {
             if (_item == null) return;
-            _divergence.IsVisible = DivergentCount(_item, _project) > 0 ? true : false;
+            _divergenceRow.IsVisible = DivergentCount(_item, _project) > 0 ? true : false;
         }
 
         public void Sync()
@@ -229,7 +237,7 @@ namespace Marabook.App
             {
                 _syncing = false;
             }
-            _divergence.IsVisible = DivergentCount(_item, _project) > 0 ? true : false;
+            _divergenceRow.IsVisible = DivergentCount(_item, _project) > 0 ? true : false;
         }
 
         private void RaiseChanged()
