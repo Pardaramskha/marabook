@@ -223,7 +223,9 @@ namespace Marabook.Setup
 
         private static void AssocierType(string exe, string dossier, string extension, string progId, string libelle)
         {
-            var icone = Path.Combine(dossier, Path.Combine("assets", "plot.ico"));
+            // Une icône par type (25/12) : beta.ico pour les relectures, plot.ico sinon ou à défaut.
+            var icone = Path.Combine(dossier, Path.Combine("assets", (extension == ExtensionRelecture ? "beta" : "plot") + ".ico"));
+            if (!File.Exists(icone)) icone = Path.Combine(dossier, Path.Combine("assets", "plot.ico"));
             using (var classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes"))
             {
                 using (var cle = classes.CreateSubKey(extension)) cle.SetValue(null, progId);
@@ -240,7 +242,40 @@ namespace Marabook.Setup
         {
             DissocierType(exe, Extension, ProgId);
             DissocierType(exe, ExtensionRelecture, ProgIdRelecture);
+            DissocierIcones(Path.GetDirectoryName(exe) ?? "");
             RafraichirIcones();
+        }
+
+        // Les types qui n'ont qu'un nom et une icône (25/12, posés par l'application
+        // au lancement — FileAssociation.Kinds) : retirés si l'icône est celle de ce dossier.
+        private static void DissocierIcones(string dossier)
+        {
+            var types = new[] { "Marabook.Loupe|.loupe", "Marabook.Gabarit|.marag|.usgab", "Marabook.Module|.mdlc", "Marabook.MindMap|.tea" };
+            try
+            {
+                using (var classes = Registry.CurrentUser.OpenSubKey(@"Software\Classes", true))
+                {
+                    if (classes == null) return;
+                    foreach (var type in types)
+                    {
+                        var parts = type.Split('|');
+                        using (var icone = classes.OpenSubKey(parts[0] + @"\DefaultIcon"))
+                        {
+                            var valeur = icone == null ? null : icone.GetValue(null) as string;
+                            if (valeur == null || valeur.IndexOf(dossier, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        }
+                        classes.DeleteSubKeyTree(parts[0], false);
+                        for (var i = 1; i < parts.Length; i++)
+                        {
+                            var ext = classes.OpenSubKey(parts[i]);
+                            var notre = ext != null && string.Equals(ext.GetValue(null) as string, parts[0]);
+                            if (ext != null) ext.Close();
+                            if (notre) classes.DeleteSubKeyTree(parts[i], false);
+                        }
+                    }
+                }
+            }
+            catch { }
         }
 
         private static void DissocierType(string exe, string extension, string progId)
