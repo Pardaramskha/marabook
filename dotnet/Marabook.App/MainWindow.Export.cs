@@ -530,7 +530,9 @@ namespace Marabook.App
             if (format == ExportFormats.Docx)
                 Docx.Export(merged, styles, path, last, commentsAuthor, _project, extras); // annotations → commentaires Word (b49), images ancrées (0.50.0)
             else if (format == ExportFormats.Odt)
-                Odt.Export(Compiler.FlattenLists(merged), styles, path, _project, last); // images posées (lot F, 07/12)
+                // 25/12/2026 : l'écrivain OpenDocument écrit de vraies listes ; seuls les filets
+                // restent à aplatir (avant : FlattenLists, puces et numéros en texte).
+                Odt.Export(Compiler.FlattenRules(merged), styles, path, _project, last); // images posées (lot F, 07/12)
             else if (format == ExportFormats.Rtf)
                 Rtf.Export(Compiler.FlattenRules(merged), styles, path, _project);
             else if (format == ExportFormats.Markdown)

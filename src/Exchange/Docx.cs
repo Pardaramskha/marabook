@@ -671,10 +671,74 @@ namespace Marabook.Exchange
             return names;
         }
 
+        /// <summary>Le NIVEAU DE TITRE d'un style (25/12/2026) : 1 à 9, 0 si ce n'est pas un
+        /// titre. Les titres de la maison (« title1 », « title2 »…), les styles de niveau de
+        /// l'export (ceux que l'export Markdown écrit en « # » et « ## »), puis tout style nommé
+        /// « Titre n » — ou « heading n », resté d'un import d'avant.</summary>
+        internal static int HeadingLevel(ParagraphStyle style)
+        {
+            if (style == null || style.IsSeparator) return 0;
+            var id = style.Id ?? "";
+            int level;
+            if (id.StartsWith("title", StringComparison.Ordinal)
+                && int.TryParse(id.Substring(5), NumberStyles.None, CultureInfo.InvariantCulture, out level))
+                return level >= 1 && level <= 9 ? level : 0;
+            if (id == ExportLevels.StyleSubfolder || id == ExportFlow.StyleSheetTitle) return 2;
+            if (ExportLevels.IsLevelStyle(id) || id == ExportFlow.StyleSection) return 1;
+            return NamedHeadingLevel(style.Name);
+        }
+
+        /// <summary>« Titre 3 », « Titre3 », « heading 3 », « Heading3 » → 3 ; sinon 0.</summary>
+        internal static int NamedHeadingLevel(string name)
+        {
+            name = (name ?? "").Trim();
+            foreach (var prefix in new[] { "titre", "heading" })
+            {
+                if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                var rest = name.Substring(prefix.Length).Trim();
+                int level;
+                if (rest.Length == 1 && int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out level) && level >= 1)
+                    return level;
+            }
+            return 0;
+        }
+
+        /// <summary>LES TITRES NATIFS DE WORD (25/12/2026). Word ne tient un paragraphe pour un
+        /// titre — volet de navigation, sommaire, « Titre 1 » du ruban — que si son style porte
+        /// le nom natif « heading n » (le même dans toutes les langues ; l'identifiant, lui,
+        /// est libre) ; nos « Titre 1 » partaient sous leur nom français, donc en styles
+        /// quelconques. Un seul style par niveau peut porter ce nom : celui de la maison
+        /// (« title n ») d'abord, sinon le premier écrit. Les autres gardent leur nom et
+        /// reçoivent quand même le niveau de plan (w:outlineLvl), que Word suit aussi.
+        /// Rend : identifiant du style → nom natif.</summary>
+        private static Dictionary<string, string> NativeHeadings(StyleSheet styles, Dictionary<string, string> names)
+        {
+            var byLevel = new Dictionary<int, ParagraphStyle>();
+            foreach (var style in styles.Styles)
+            {
+                if (!names.ContainsKey(style.Id)) continue;
+                var level = HeadingLevel(style);
+                if (level == 0) continue;
+                ParagraphStyle holder;
+                if (!byLevel.TryGetValue(level, out holder) || (style.Id == "title" + level && holder.Id != style.Id))
+                    byLevel[level] = style;
+            }
+            var native = new Dictionary<string, string>();
+            foreach (var pair in byLevel) native[pair.Value.Id] = "heading " + pair.Key;
+            // La citation de la maison part sous le nom natif « Quote » : Word et LibreOffice
+            // (qui en fait son « Quotations ») la reconnaissent, comme les titres.
+            if (names.ContainsKey("quote")) native["quote"] = "Quote";
+            return native;
+        }
+
         private static string StylesXml(StyleSheet styles, TextDocument document = null)
         {
             var body = styles.Body;
             var names = StyleNames(styles, document);
+            var native = NativeHeadings(styles, names);
+            // Un style resté nommé « heading 1 » (import d'avant le 25/12) à côté du titre qui
+            // prend ce nom natif : Word fusionnerait les deux (voir StyleNames). Il prend un rang.
+            var nativeNames = new HashSet<string>(native.Values, StringComparer.OrdinalIgnoreCase);
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
               .Append("<w:styles ").Append(W).Append(">")
@@ -687,6 +751,16 @@ namespace Marabook.Exchange
             {
                 string styleName;
                 if (!names.TryGetValue(style.Id, out styleName)) continue; // un homonyme inemployé
+                string nativeName;
+                if (native.TryGetValue(style.Id, out nativeName)) styleName = nativeName;
+                else if (nativeNames.Contains(styleName))
+                {
+                    var taken = new HashSet<string>(names.Values, StringComparer.OrdinalIgnoreCase);
+                    var rank = 2;
+                    while (taken.Contains(styleName + " (" + rank + ")")) rank++;
+                    styleName = styleName + " (" + rank + ")";
+                }
+                var headingLevel = HeadingLevel(style);
                 sb.Append("<w:style w:type=\"paragraph\" w:styleId=\"").Append(Esc(style.Id)).Append("\">")
                   .Append("<w:name w:val=\"").Append(Esc(styleName)).Append("\"/>")
                   .Append("<w:pPr>");
@@ -707,8 +781,9 @@ namespace Marabook.Exchange
                     sb.Append("<w:suppressAutoHyphens/>");
                 if (style.KeepLinesTogether) sb.Append("<w:keepLines/>");
                 if (style.KeepNextLines > 0) sb.Append("<w:keepNext/>");
-                sb.Append("<w:jc w:val=\"").Append(Jc(style.Align)).Append("\"/>")
-                  .Append("</w:pPr><w:rPr>")
+                sb.Append("<w:jc w:val=\"").Append(Jc(style.Align)).Append("\"/>");
+                if (headingLevel > 0) sb.Append("<w:outlineLvl w:val=\"").Append(headingLevel - 1).Append("\"/>"); // le niveau de plan (25/12)
+                sb.Append("</w:pPr><w:rPr>")
                   .Append("<w:rFonts w:ascii=\"").Append(Esc(style.FontFamily))
                   .Append("\" w:hAnsi=\"").Append(Esc(style.FontFamily)).Append("\"/>");
                 if (style.EffectiveWeight() >= 600) sb.Append("<w:b/>"); // la variante de police (01/10) : demi-gras et plus = gras Word
@@ -1111,6 +1186,36 @@ namespace Marabook.Exchange
                         || string.Equals(existing.Name, name, StringComparison.CurrentCultureIgnoreCase))
                     { target = existing; break; }
 
+                // LES TITRES NATIFS (25/12/2026) : Word, Pandoc et LibreOffice écrivent leurs
+                // titres au style natif — nom « heading n » dans toutes les langues, identifiant
+                // « Heading1 » (« Titre1 » dans un Word français) — et le nôtre repart désormais
+                // sous ce nom. Ils entraient en styles neufs nommés « heading 1 », que rien ici
+                // ne prenait pour un titre. Le niveau se lit au nom, à l'identifiant, sinon au
+                // niveau de plan du style (0 à 8 ; 9 = corps de texte) ; il mène à notre
+                // « Titre n », ou à un style neuf nommé ainsi.
+                var headingLevel = target != null ? 0 : NamedHeadingLevel(name);
+                if (target == null && headingLevel == 0) headingLevel = NamedHeadingLevel(docxId);
+                if (target == null && headingLevel == 0)
+                {
+                    int outline;
+                    var outlineNode = styleNode.SelectSingleNode("w:pPr/w:outlineLvl", ns);
+                    if (outlineNode != null && int.TryParse(Attr(outlineNode, "w:val") ?? "", NumberStyles.None, CultureInfo.InvariantCulture, out outline)
+                        && outline >= 0 && outline <= 8)
+                        headingLevel = outline + 1;
+                }
+                if (headingLevel > 0)
+                {
+                    foreach (var existing in projectStyles.Styles)
+                        if (existing.Id == "title" + headingLevel) { target = existing; break; }
+                    if (target == null)
+                        foreach (var existing in projectStyles.Styles)
+                            if (!existing.IsSeparator && NamedHeadingLevel(existing.Name) == headingLevel) { target = existing; break; }
+                    if (target == null) name = "Titre " + headingLevel; // le style neuf, créé plus bas
+                }
+                // La citation native (« Quote », « Block Text », « Block Quotation ») est la nôtre.
+                if (target == null && headingLevel == 0 && (ImportStyles.IsQuoteName(docxId) || ImportStyles.IsQuoteName(name)))
+                    target = ImportStyles.Quote(projectStyles);
+
                 // Le style des légendes de Word (« Caption », « Légende ») est le
                 // nôtre (lot F, 07/12) : c'est à lui qu'on reconnaît la légende d'une image.
                 if (target == null && IsCaptionStyle(docxId, name)) target = projectStyles.EnsureCaptionStyle();
@@ -1255,7 +1360,9 @@ namespace Marabook.Exchange
                     var id = Attr(abstractNode, "w:abstractNumId");
                     if (id == null) continue;
                     var format = Attr(abstractNode.SelectSingleNode("w:lvl/w:numFmt", ns), "w:val");
-                    abstractKinds[id] = format == "bullet" ? "bullet" : "number";
+                    // « none » (25/12/2026) : une numérotation sans marque — celle que LibreOffice
+                    // attache au plan de ses titres. Pas une liste : null.
+                    abstractKinds[id] = format == "bullet" ? "bullet" : format == "none" ? null : "number";
                 }
                 foreach (XmlNode numNode in xml.SelectNodes("//w:num", ns))
                 {
@@ -1280,10 +1387,48 @@ namespace Marabook.Exchange
             {
                 if (child.LocalName == "p")
                     document.Paragraphs.Add(ReadParagraph(child, ns, projectStyles, styleMap, footnotes, numbering, ctx));
+                else if (child.LocalName == "tr")
+                    ReadRow(child, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
                 else if (child.LocalName == "tbl" || child.LocalName == "tc"
-                    || child.LocalName == "tr" || child.LocalName == "sdt"
-                    || child.LocalName == "sdtContent")
+                    || child.LocalName == "sdt" || child.LocalName == "sdtContent")
                     ReadBlock(child, ns, document, projectStyles, styleMap, footnotes, numbering, ctx); // flatten
+            }
+        }
+
+        /// <summary>UNE RANGÉE DE TABLEAU (25/12/2026) : un seul paragraphe, les cellules
+        /// séparées par une tabulation (ImportStyles.Row). Avant, chaque cellule faisait son
+        /// paragraphe et la rangée n'existait plus. Le contenu d'une cellule est lu comme le
+        /// reste (un tableau imbriqué y rend ses propres rangées), puis repris au document.</summary>
+        private static void ReadRow(XmlNode row, XmlNamespaceManager ns,
+            TextDocument document, StyleSheet projectStyles,
+            Dictionary<string, string> styleMap, Dictionary<string, Footnote> footnotes,
+            Dictionary<string, string> numbering, ImportContext ctx)
+        {
+            var cells = new List<List<TextParagraph>>();
+            CollectCells(row, cells, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
+            var paragraph = ImportStyles.Row(cells);
+            if (paragraph != null) document.Paragraphs.Add(paragraph);
+        }
+
+        private static void CollectCells(XmlNode container, List<List<TextParagraph>> cells, XmlNamespaceManager ns,
+            TextDocument document, StyleSheet projectStyles,
+            Dictionary<string, string> styleMap, Dictionary<string, Footnote> footnotes,
+            Dictionary<string, string> numbering, ImportContext ctx)
+        {
+            foreach (XmlNode child in container.ChildNodes)
+            {
+                if (child.LocalName == "sdt" || child.LocalName == "sdtContent")
+                {
+                    CollectCells(child, cells, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
+                    continue;
+                }
+                if (child.LocalName != "tc") continue;
+                var start = document.Paragraphs.Count;
+                ReadBlock(child, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
+                var content = document.Paragraphs.GetRange(start, document.Paragraphs.Count - start);
+                document.Paragraphs.RemoveRange(start, content.Count);
+                foreach (var paragraph in content) { paragraph.ListKind = null; paragraph.ListLevel = 0; }
+                cells.Add(content);
             }
         }
 
@@ -1338,7 +1483,7 @@ namespace Marabook.Exchange
                 paragraph.ListKind = numbering.TryGetValue(numId, out kind) ? kind : "bullet";
                 var ilvl = Attr(pPr.SelectSingleNode("w:numPr/w:ilvl", ns), "w:val"); // le niveau (15/10)
                 int level;
-                if (ilvl != null && int.TryParse(ilvl, out level))
+                if (paragraph.ListKind != null && ilvl != null && int.TryParse(ilvl, out level))
                     paragraph.ListLevel = Math.Max(0, Math.Min(TextParagraph.MaxListLevel, level));
             }
 

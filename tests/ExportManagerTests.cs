@@ -493,7 +493,10 @@ namespace Marabook.Tests
             path = Path.Combine(dir, "titres.docx");
             Docx.Export(titled, styles, path, new PageSetup(), "moi", w.Project);
             var stylesXml = Entry(path, "word/styles.xml");
-            t.Equal(1, CountOf(stylesXml, "<w:name w:val=\"Titre 1\"/>"), "styles.xml : un seul style nommé « Titre 1 »");
+            // 25/12/2026 : le Titre 1 global part sous le nom NATIF de Word (« heading 1 », voir
+            // C111) — c'est lui, et lui seul, qui le porte ; plus aucun style ne s'appelle « Titre 1 ».
+            t.Equal(1, CountOf(stylesXml, "<w:name w:val=\"heading 1\"/>"), "styles.xml : un seul style au nom natif « heading 1 »");
+            t.Check(stylesXml.Contains("w:styleId=\"title1\"><w:name w:val=\"heading 1\"/>") && CountOf(stylesXml, "<w:name w:val=\"Titre 1\"/>") == 0, "…le Titre 1 global, et aucun homonyme « Titre 1 » à côté");
             t.Check(stylesXml.Contains("w:styleId=\"t1livre\"><w:name w:val=\"Titre 1 (2)\"/>") && stylesXml.Contains("w:ascii=\"Garamond\""), "…le Titre 1 du livre y est, avec sa police");
             t.Check(!stylesXml.Contains("Impact"), "…et le style fantôme n'y est pas");
             // Un exemplaire stable pour le contrôle dans Word, à la main.

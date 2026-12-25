@@ -33,6 +33,8 @@ namespace Marabook.Exchange
             public bool Optional;  // « \* » vient de passer : le mot suivant dit si on connaît la destination
             public bool Footnote;  // on est dans le corps d'une note
             public bool Picture;   // on est dans un \pict
+            public bool Sheet;     // on est dans la feuille de styles (25/12/2026)
+            public bool ListText;  // on est dans la marque d'un article de liste, {\listtext …}
             public State Clone() { return (State)MemberwiseClone(); }
         }
 
@@ -73,6 +75,26 @@ namespace Marabook.Exchange
             StringBuilder noteText = null;
             Picture picture = null;
             string align = null;
+            // LA FEUILLE DE STYLES, LES LISTES ET LES TABLEAUX (25/12/2026). Le lecteur sautait
+            // la feuille de styles et rendait tout en corps ; un tableau sortait d'un seul bloc,
+            // le paragraphe suivant collé derrière. Il retient maintenant, pour chaque style de
+            // paragraphe, son nom et son niveau de plan (« heading 1 », \outlinelevel0 : un
+            // titre ; « Block Quotation » : la citation) ; pour chaque paragraphe, son style
+            // (\sN), son niveau de plan, son niveau de liste (\ilvlN) et la marque que le
+            // logiciel d'origine a écrite pour lui ({\listtext • } ou {\listtext 1.}) — c'est
+            // elle qui dit puce ou numéro, sans avoir à lire les tables de listes ; et, dans un
+            // tableau (\intbl), \cell sépare les cellules et \row clôt la rangée.
+            var sheet = new Dictionary<int, KeyValuePair<string, int>>(); // \sN → (nom, niveau de plan ou -1)
+            var sheetDepth = -1;
+            var sheetNumber = 0;
+            var sheetOutline = -1;
+            var sheetName = new StringBuilder();
+            var listMark = new StringBuilder();
+            string paragraphMark = null; // la marque de liste du paragraphe en cours, null = aucune
+            var paragraphStyle = -1;
+            var paragraphOutline = -1;
+            var paragraphLevel = 0;
+            var inTable = false;
 
             Action flushBytes = delegate
             {
@@ -86,6 +108,8 @@ namespace Marabook.Exchange
                 if (text.Length == 0) return;
                 var value = text.ToString();
                 text.Length = 0;
+                if (state.Sheet) { sheetName.Append(value); return; }   // le nom d'un style, pas du texte d'auteur
+                if (state.ListText) { listMark.Append(value); return; } // la marque d'un article, idem
                 if (state.Footnote && note != null) { noteText.Append(value); return; }
                 var run = new TextRun { Text = value };
                 if (state.Bold) run.Bold = true;
@@ -95,11 +119,48 @@ namespace Marabook.Exchange
                 if (state.SmallCaps) run.SmallCaps = true;
                 paragraph.Runs.Add(run);
             };
+            // Le style et la liste du paragraphe qui se termine.
+            Action dressParagraph = delegate
+            {
+                string name = null;
+                var outline = paragraphOutline;
+                KeyValuePair<string, int> definition;
+                if (paragraphStyle >= 0 && sheet.TryGetValue(paragraphStyle, out definition))
+                {
+                    name = definition.Key;
+                    if (outline < 0) outline = definition.Value;
+                }
+                var level = Docx.NamedHeadingLevel(name);
+                if (level == 0 && outline >= 0 && outline <= 8) level = outline + 1; // 9 = corps de texte
+                var heading = level > 0 ? ImportStyles.EnsureHeading(styles, level) : null;
+                if (heading != null)
+                {
+                    paragraph.StyleId = heading.Id;
+                    // Le gras et l'italique du style d'origine sont répétés sur le texte : ils
+                    // viennent du titre, pas de l'auteur.
+                    foreach (var run in paragraph.Runs)
+                    {
+                        if (heading.EffectiveWeight() >= 600 && run.Bold == true) run.Bold = null;
+                        if (heading.Italic && run.Italic == true) run.Italic = null;
+                    }
+                }
+                else if (ImportStyles.IsQuoteName(name) && ImportStyles.Quote(styles) != null) paragraph.StyleId = "quote";
+                else if (paragraphMark != null && paragraphMark.Trim().Length > 0)
+                {
+                    // « 1. », « b) », « iv. » : un numéro ; tout le reste (•, ◦, –) : une puce.
+                    var mark = paragraphMark.Trim();
+                    var numbered = char.IsLetterOrDigit(mark[0]) && (mark[mark.Length - 1] == '.' || mark[mark.Length - 1] == ')');
+                    paragraph.ListKind = numbered ? "number" : "bullet";
+                    paragraph.ListLevel = Math.Max(0, Math.Min(TextParagraph.MaxListLevel, paragraphLevel));
+                }
+                paragraphMark = null;
+            };
             Action endParagraph = delegate
             {
                 flushRun();
                 if (state.Footnote && note != null) { noteText.Append(' '); return; }
                 paragraph.AlignOverride = align;
+                dressParagraph();
                 document.Paragraphs.Add(paragraph);
                 paragraph = new TextParagraph();
             };
@@ -127,6 +188,7 @@ namespace Marabook.Exchange
                 if (b == '{')
                 {
                     flushRun();
+                    if (state.Sheet && depth == sheetDepth) { sheetNumber = 0; sheetOutline = -1; sheetName.Length = 0; } // une définition de style s'ouvre
                     stack.Push(state);
                     state = state.Clone();
                     depth++;
@@ -143,6 +205,18 @@ namespace Marabook.Exchange
                     state = stack.Pop();
                     depth--;
                     i++;
+                    if (closing.Sheet && state.Sheet && depth == sheetDepth)
+                    {
+                        // Une définition de style se ferme : « {\s1\outlinelevel0 … Heading 1;} ».
+                        var styleName = sheetName.ToString().Trim().TrimEnd(';').Trim();
+                        if (styleName.Length > 0) sheet[sheetNumber] = new KeyValuePair<string, int>(styleName, sheetOutline);
+                        sheetName.Length = 0;
+                    }
+                    if (closing.ListText && !state.ListText)
+                    {
+                        paragraphMark = listMark.ToString();
+                        listMark.Length = 0;
+                    }
                     if (wasPicture && !state.Picture && picture != null)
                     {
                         AddPicture(picture, project, state.Footnote ? null : paragraph, closing.Skip || state.Skip);
@@ -222,14 +296,43 @@ namespace Marabook.Exchange
                     }
                     if (word == "bin") { if (hasParam && param > 0) i = Math.Min(data.Length, i + param); continue; }
                     if (state.Skip) continue;
+                    if (state.Sheet)
+                    {
+                        if (word == "s" && hasParam) sheetNumber = param;
+                        else if (word == "outlinelevel" && hasParam) sheetOutline = param;
+                        continue;
+                    }
+                    // Dans la marque d'un article, « \pard\plain » ne concerne qu'elle.
+                    if (state.ListText && Array.IndexOf(ParagraphWords, word) >= 0) continue;
                     var on = !hasParam || param != 0;
                     switch (word)
                     {
-                        case "par": endParagraph(); break;
+                        // Dans une cellule, un paragraphe de plus reste dans sa rangée.
+                        case "par": if (inTable && !state.Footnote) put(' '); else endParagraph(); break;
+                        case "intbl": inTable = true; break;
+                        case "cell":
+                            flushRun();
+                            paragraph.Runs.Add(new TextRun { Text = "\t" });
+                            break;
+                        case "nestcell": put(' '); break; // un tableau dans une cellule : son texte, à la suite
+                        case "row":
+                            flushRun();
+                            // La dernière cellule a posé sa tabulation : la rangée finit sur son texte.
+                            if (paragraph.Runs.Count > 0 && paragraph.Runs[paragraph.Runs.Count - 1].Text == "\t" && !paragraph.Runs[paragraph.Runs.Count - 1].IsLineBreak)
+                                paragraph.Runs.RemoveAt(paragraph.Runs.Count - 1);
+                            if (paragraph.Runs.Count > 0) document.Paragraphs.Add(paragraph);
+                            paragraph = new TextParagraph();
+                            paragraphMark = null;
+                            break;
+                        case "s": if (hasParam) paragraphStyle = param; break;
+                        case "outlinelevel": if (hasParam) paragraphOutline = param; break;
+                        case "ilvl": if (hasParam) paragraphLevel = param; break;
+                        case "stylesheet": state.Sheet = true; sheetDepth = depth; break;
+                        case "listtext": case "pntext": state.ListText = true; listMark.Length = 0; break;
                         case "sect": case "page": case "shppict": break;
                         case "line": flushRun(); if (state.Footnote) put(' '); else paragraph.Runs.Add(new TextRun { IsLineBreak = true }); break;
                         case "tab": put('\t'); break;
-                        case "pard": align = null; break;
+                        case "pard": align = null; paragraphStyle = -1; paragraphOutline = -1; paragraphLevel = 0; inTable = false; break;
                         case "plain": flushRun(); state.Bold = state.Italic = state.Underline = state.Strike = state.SmallCaps = state.Hidden = false; break;
                         case "b": flushRun(); state.Bold = on; break;
                         case "i": flushRun(); state.Italic = on; break;
@@ -278,12 +381,12 @@ namespace Marabook.Exchange
                             picture = new Picture();
                             break;
                         // Les destinations qui ne sont pas du texte d'auteur.
-                        case "fonttbl": case "colortbl": case "stylesheet": case "info": case "header": case "headerl": case "headerr": case "headerf":
+                        case "fonttbl": case "colortbl": case "info": case "header": case "headerl": case "headerr": case "headerf":
                         case "footer": case "footerl": case "footerr": case "footerf": case "fldinst": case "object": case "datafield":
                         case "themedata": case "colorschememapping": case "latentstyles": case "datastore": case "generator": case "listtable":
                         case "listoverridetable": case "revtbl": case "rsidtbl": case "xmlnstbl": case "pgdsctbl": case "filetbl": case "nonshppict":
                         case "shpinst": case "bkmkstart": case "bkmkend": case "annotation": case "atnid": case "atnauthor": case "comment":
-                        case "listtext": case "pntext": case "xe": case "tc":
+                        case "xe": case "tc":
                             state.Skip = true;
                             break;
                     }
@@ -308,10 +411,15 @@ namespace Marabook.Exchange
             if (paragraph.Runs.Count > 0 || document.Paragraphs.Count == 0)
             {
                 paragraph.AlignOverride = align;
+                dressParagraph();
                 document.Paragraphs.Add(paragraph);
             }
             return document;
         }
+
+        /// <summary>Les mots qui règlent le PARAGRAPHE : ignorés dans la marque d'un article
+        /// ({\listtext\pard\plain • }), où ils ne valent que pour elle.</summary>
+        private static readonly string[] ParagraphWords = { "pard", "par", "s", "ilvl", "outlinelevel", "qc", "qr", "qj", "ql", "intbl", "cell", "row", "sect", "page", "line" };
 
         private static bool IsLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
 

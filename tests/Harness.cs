@@ -153,6 +153,7 @@ namespace Marabook.Tests
                 BookFlowTests.Run,       // C51 — enchaînement des pages d'un livre (1.0.6)
                 BookChartTests.Run,      // C94 — graphique des statistiques d'un livre (2.0.0)
                 PlotHoldTests.Run,       // C110 — 2.0.0 : la prise du système sur un .plot ouvert (24/12)
+                PivotLossesTests.Run,    // C111 — 2.0.0 : pertes du pivot — titres Word natifs, listes OpenDocument, barré Markdown (25/12)
                 RtfReaderTests.Run,      // C109 — 2.0.0 : le lecteur RTF du cœur (24/12)
                 SheetSectionsTests.Run,  // C108 — 2.0.0 : sections personnalisées d'une fiche — la marque, l'agrégat, le dialecte, les exports (23/12)
                 AutoCapitalTests.Run,    // C52 — majuscule automatique en début de phrase (1.0.6)

@@ -110,7 +110,7 @@ namespace Marabook.Exchange
                     else if (paragraph.StyleId == "quote") sb.Append("> ");
                 }
 
-                foreach (var run in paragraph.Runs)
+                foreach (var run in SameMarksJoined(paragraph.Runs))
                 {
                     if (run.IsRule) { sb.Append("---"); continue; }
                     if (run.IsLineBreak) { sb.Append("  \n"); continue; }
@@ -154,6 +154,30 @@ namespace Marabook.Exchange
                       .Append(document.Footnotes[i].Text.Replace("\n", " ")).Append("\n");
             }
             return sb.ToString();
+        }
+
+        /// <summary>Les runs voisins aux MÊMES marques réunis en un seul (25/12/2026). Deux runs
+        /// barrés qui ne diffèrent que par ce que Markdown ne porte pas (couleur, police,
+        /// « ne pas corriger ») sortaient en « ~~bar~~~~ré~~ » : les autres lecteurs de Markdown
+        /// y montrent des tildes bruts — de même « **gras****gras** ». Le pivot n'est pas touché.</summary>
+        private static List<TextRun> SameMarksJoined(List<TextRun> runs)
+        {
+            var joined = new List<TextRun>(runs.Count);
+            TextRun last = null; // le dernier run de texte ajouté, encore prolongeable
+            foreach (var run in runs)
+            {
+                var plain = !run.IsRule && !run.IsLineBreak && run.ImageId == null && run.FootnoteId == null;
+                if (plain && last != null
+                    && (last.Bold == true) == (run.Bold == true) && (last.Italic == true) == (run.Italic == true) && (last.Strike == true) == (run.Strike == true))
+                {
+                    last.Text += run.Text;
+                    continue;
+                }
+                if (!plain) { joined.Add(run); last = null; continue; }
+                last = new TextRun { Text = run.Text ?? "", Bold = run.Bold, Italic = run.Italic, Strike = run.Strike };
+                joined.Add(last);
+            }
+            return joined;
         }
 
         private static string Reverse(string marks)

@@ -278,6 +278,14 @@ namespace Marabook.Exchange
             return sb.ToString();
         }
 
+        /// <summary>Le nom OpenDocument d'un style du projet : « US_ » + son identifiant — sauf la
+        /// Citation de la maison, qui part sous « Quotations », le style de citation natif de
+        /// LibreOffice (25/12/2026) : il la range alors avec les siennes, et Word après lui.</summary>
+        private static string OdtName(ParagraphStyle style)
+        {
+            return style.Id == "quote" ? "Quotations" : "US_" + style.Id;
+        }
+
         private static string StylesXml(StyleSheet styles)
         {
             var sb = new StringBuilder();
@@ -285,8 +293,10 @@ namespace Marabook.Exchange
               .Append("<office:document-styles ").Append(OfficeNs).Append("><office:styles>");
             foreach (var style in styles.Styles)
             {
-                sb.Append("<style:style style:family=\"paragraph\" style:name=\"US_")
-                  .Append(Esc(style.Id)).Append("\" style:display-name=\"").Append(Esc(style.Name)).Append("\">")
+                // Un style natif n'a pas de nom d'affichage à lui : avec le nôtre (« Citation »),
+                // LibreOffice en ferait un style quelconque de ce nom.
+                sb.Append("<style:style style:family=\"paragraph\" style:name=\"")
+                  .Append(Esc(OdtName(style))).Append("\" style:display-name=\"").Append(Esc(style.Id == "quote" ? OdtName(style) : style.Name)).Append("\">")
                   .Append(StyleProps(style))
                   .Append("</style:style>");
             }
@@ -303,13 +313,54 @@ namespace Marabook.Exchange
 
             var body = new StringBuilder();
             var noteNumber = 0;
+            // LES LISTES (25/12/2026) : puces et numéros sortaient en paragraphes nus, ListKind
+            // n'était pas lu ici. Les articles qui se suivent partent dans de vraies listes
+            // (text:list › text:list-item), imbriquées selon le niveau. « open » tient la nature
+            // de chaque liste ouverte, de la racine au niveau courant ; l'article du niveau
+            // courant reste ouvert tant qu'un article plus profond peut encore s'y loger.
+            var open = new List<string>();
+            var anyList = false;
             foreach (var paragraph in document.Paragraphs)
             {
                 var style = styles.Find(paragraph.StyleId);
-                var styleName = "US_" + style.Id;
+                var styleName = OdtName(style);
+                // LES TITRES (25/12/2026) : un titre est un text:h avec son niveau de plan — en
+                // text:p, LibreOffice n'y voyait qu'un paragraphe (ni navigateur, ni sommaire).
+                var headingLevel = Docx.HeadingLevel(style);
                 var shifted = paragraph.Indent.HasValue || paragraph.FirstIndent.HasValue;
                 double left = 0, first = 0;
                 if (shifted) paragraph.EffectiveIndents(style, out left, out first);
+                var listLevel = -1;
+                if (paragraph.ListKind != null)
+                {
+                    anyList = true;
+                    listLevel = Math.Max(0, Math.Min(TextParagraph.MaxListLevel, paragraph.ListLevel));
+                    var kind = paragraph.ListKind == "number" ? "number" : "bullet";
+                    while (open.Count > listLevel + 1) CloseList(body, open);
+                    if (open.Count == listLevel + 1)
+                    {
+                        if (open[listLevel] == kind) body.Append("</text:list-item><text:list-item>");
+                        else CloseList(body, open); // une puce après des numéros : une autre liste
+                    }
+                    while (open.Count < listLevel + 1)
+                    {
+                        // Le style est nommé sur chaque liste, imbriquée comprise : une puce
+                        // peut vivre sous un numéro.
+                        body.Append("<text:list text:style-name=\"").Append(kind == "number" ? ListNumberStyle : ListBulletStyle).Append("\"><text:list-item>");
+                        open.Add(kind);
+                    }
+                    // Les retraits : nos styles de paragraphe posent tous leur marge et leur
+                    // alinéa, et LibreOffice les fait alors passer AVANT ceux du niveau de
+                    // liste — tous les niveaux sortiraient au même aplomb, l'alinéa du corps
+                    // en prime. Chaque article porte donc les siens, sauf décalage voulu.
+                    if (!shifted)
+                    {
+                        shifted = true;
+                        left = style.LeftIndent + ListStepPx * (listLevel + 1);
+                        first = left - ListStepPx;
+                    }
+                }
+                else while (open.Count > 0) CloseList(body, open);
                 var spaced = Math.Abs(document.LineSpacing - 1) > 0.001; // interligne du document (22/09)
                 var leading = style.LineHeight > 1 ? style.LineHeight : style.FontSize * Math.Max(100, style.AutoLeadingPercent) / 100.0;
                 if (paragraph.AlignOverride != null || paragraph.PageBreakBefore || shifted || spaced)
@@ -323,7 +374,7 @@ namespace Marabook.Exchange
                         autoName = "PA" + (autoKeys.Count + 1);
                         autoKeys[key] = autoName;
                         autoStyles.Append("<style:style style:family=\"paragraph\" style:name=\"")
-                          .Append(autoName).Append("\" style:parent-style-name=\"US_").Append(Esc(style.Id))
+                          .Append(autoName).Append("\" style:parent-style-name=\"").Append(Esc(OdtName(style)))
                           .Append("\"><style:paragraph-properties");
                         if (paragraph.AlignOverride != null)
                             autoStyles.Append(" fo:text-align=\"").Append(FoAlign(paragraph.AlignOverride)).Append("\"");
@@ -339,7 +390,8 @@ namespace Marabook.Exchange
                     styleName = autoName;
                 }
 
-                body.Append("<text:p text:style-name=\"").Append(styleName).Append("\">");
+                if (headingLevel > 0) body.Append("<text:h text:style-name=\"").Append(Esc(styleName)).Append("\" text:outline-level=\"").Append(headingLevel).Append("\">");
+                else body.Append("<text:p text:style-name=\"").Append(Esc(styleName)).Append("\">");
                 foreach (var run in paragraph.Runs)
                 {
                     if (run.IsLineBreak) { body.Append("<text:line-break/>"); continue; }
@@ -370,9 +422,11 @@ namespace Marabook.Exchange
                     }
                     AppendSpanRun(body, run, autoStyles, autoKeys);
                 }
-                body.Append("</text:p>");
+                body.Append(headingLevel > 0 ? "</text:h>" : "</text:p>");
                 AppendCaptions(body, paragraph, pictures, autoStyles, autoKeys);
             }
+            while (open.Count > 0) CloseList(body, open);
+            if (anyList) AppendListStyles(autoStyles);
 
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
@@ -381,6 +435,43 @@ namespace Marabook.Exchange
               .Append("<office:body><office:text>").Append(body).Append("</office:text></office:body>")
               .Append("</office:document-content>");
             return sb.ToString();
+        }
+
+        // ------------------------------------------------------- listes (25/12/2026)
+
+        private const string ListBulletStyle = "MB_Puces", ListNumberStyle = "MB_Numeros";
+        /// <summary>Le pas d'un niveau de liste : 0,635 cm, celui de LibreOffice et de Word.</summary>
+        private const double ListStepPx = 24;
+
+        private static void CloseList(StringBuilder body, List<string> open)
+        {
+            body.Append("</text:list-item></text:list>");
+            open.RemoveAt(open.Count - 1);
+        }
+
+        /// <summary>Les deux styles de liste, un niveau ODF par niveau du pivot, aux marques de
+        /// TextParagraph.ListMarker : • ◦ ▪ en boucle, et 1. a. i. en boucle. La marque est
+        /// suivie d'une espace (pas d'un taquet : nos paragraphes n'en posent pas).</summary>
+        private static void AppendListStyles(StringBuilder autoStyles)
+        {
+            var bullets = new[] { "•", "◦", "▪" };
+            var formats = new[] { "1", "a", "i" };
+            foreach (var number in new[] { false, true })
+            {
+                autoStyles.Append("<text:list-style style:name=\"").Append(number ? ListNumberStyle : ListBulletStyle).Append("\">");
+                for (var level = 0; level <= TextParagraph.MaxListLevel; level++)
+                {
+                    var tag = number ? "text:list-level-style-number" : "text:list-level-style-bullet";
+                    autoStyles.Append("<").Append(tag).Append(" text:level=\"").Append(level + 1).Append("\"");
+                    if (number) autoStyles.Append(" style:num-format=\"").Append(formats[level % 3]).Append("\" style:num-suffix=\".\"");
+                    else autoStyles.Append(" text:bullet-char=\"").Append(bullets[level % 3]).Append("\"");
+                    autoStyles.Append("><style:list-level-properties text:list-level-position-and-space-mode=\"label-alignment\">")
+                      .Append("<style:list-level-label-alignment text:label-followed-by=\"space\" fo:margin-left=\"").Append(Pt(ListStepPx * (level + 1)))
+                      .Append("\" fo:text-indent=\"").Append(Pt(-ListStepPx)).Append("\"/>")
+                      .Append("</style:list-level-properties></").Append(tag).Append(">");
+                }
+                autoStyles.Append("</text:list-style>");
+            }
         }
 
         /// <summary>Un run de texte dans le corps : nu, ou dans un text:span
@@ -503,6 +594,23 @@ namespace Marabook.Exchange
                         foreach (var existing in projectStyles.Styles)
                             if (string.Equals(existing.Name, wanted, StringComparison.CurrentCultureIgnoreCase))
                             { target = existing; break; }
+                    // LES STYLES NATIFS (25/12/2026) : « Heading n » de LibreOffice (ou tout style
+                    // qui porte un niveau de plan) est notre « Titre n », « Quotations » notre
+                    // Citation — la même règle que la lecture de Word. Avant : des styles neufs
+                    // « Heading 1 », que rien ne prenait pour des titres.
+                    if (target == null)
+                    {
+                        var level = Docx.NamedHeadingLevel(wanted);
+                        if (level == 0) level = Docx.NamedHeadingLevel(odt.Name.Replace("_20_", " "));
+                        if (level == 0 && odt.OutlineLevel >= 1 && odt.OutlineLevel <= 9) level = odt.OutlineLevel;
+                        if (level > 0)
+                        {
+                            target = ImportStyles.Heading(projectStyles, level);
+                            if (target == null) wanted = "Titre " + level; // le style neuf, créé juste après
+                        }
+                        else if (ImportStyles.IsQuoteName(wanted) || ImportStyles.IsQuoteName(odt.Name))
+                            target = ImportStyles.Quote(projectStyles);
+                    }
                     if (target == null && odt.Name != "Standard")
                     {
                         target = new ParagraphStyle { Name = wanted };
@@ -529,6 +637,8 @@ namespace Marabook.Exchange
         private sealed class OdtStyle
         {
             public string Name, DisplayName, Family, Parent;
+            public int OutlineLevel; // style:default-outline-level (1…), 0 = aucun
+            public Dictionary<int, string> ListKinds; // style de liste : niveau (1…) → "bullet" | "number" | null (sans marque)
             public bool Automatic;
             public bool? Bold, Italic, Underline, Strike, SmallCaps;
             public string FontFamily, Color, Highlight, Align;
@@ -589,6 +699,25 @@ namespace Marabook.Exchange
         private static void ReadStyleCatalog(XmlDocument xml, Dictionary<string, OdtStyle> catalog)
         {
             var ns = Ns(xml);
+            // Les styles de liste (25/12/2026) : pour chaque niveau, puce ou numéro. Rangés
+            // sous « list:nom » — un style de liste peut porter le nom d'un style de paragraphe.
+            foreach (XmlNode listNode in xml.SelectNodes("//text:list-style", ns))
+            {
+                var name = Attr(listNode, "name", StyleUri);
+                if (name == null) continue;
+                var list = new OdtStyle { Name = name, Family = "list", ListKinds = new Dictionary<int, string>() };
+                foreach (XmlNode levelNode in listNode.ChildNodes)
+                {
+                    int level;
+                    if (!int.TryParse(Attr(levelNode, "level", TextUri) ?? "", out level)) continue;
+                    if (levelNode.LocalName == "list-level-style-number")
+                        // Un « numéro » sans format est une marque vide : LibreOffice en fait une liste sans marque.
+                        list.ListKinds[level] = string.IsNullOrEmpty(Attr(levelNode, "num-format", StyleUri)) ? null : "number";
+                    else if (levelNode.LocalName == "list-level-style-bullet" || levelNode.LocalName == "list-level-style-image")
+                        list.ListKinds[level] = "bullet";
+                }
+                catalog[ListKey + name] = list;
+            }
             foreach (XmlNode styleNode in xml.SelectNodes("//style:style", ns))
             {
                 var style = new OdtStyle
@@ -601,6 +730,8 @@ namespace Marabook.Exchange
                         && styleNode.ParentNode.LocalName == "automatic-styles"
                 };
                 if (style.Name == null) continue;
+                int outline;
+                if (int.TryParse(Attr(styleNode, "default-outline-level", StyleUri) ?? "", out outline)) style.OutlineLevel = outline;
 
                 var textProps = styleNode.SelectSingleNode("style:text-properties", ns);
                 if (textProps != null)
@@ -666,11 +797,81 @@ namespace Marabook.Exchange
                 if (paragraph.Runs.Count > 0) document.Paragraphs.Add(paragraph);
                 return;
             }
-            if (node.LocalName == "list" || node.LocalName == "list-item"
-                || node.LocalName == "section" || node.LocalName == "table"
-                || node.LocalName == "table-row" || node.LocalName == "table-cell")
+            if (node.LocalName == "list")
+            {
+                ReadList(node, 0, null, ns, document, projectStyles, catalog, map, images);
+                return;
+            }
+            // UNE RANGÉE DE TABLEAU (25/12/2026) : un seul paragraphe, les cellules séparées par
+            // une tabulation (ImportStyles.Row). Avant, chaque cellule faisait son paragraphe —
+            // et les rangées d'en-tête (table:table-header-rows) n'étaient pas lues du tout.
+            if (node.LocalName == "table-row")
+            {
+                var cells = new List<List<TextParagraph>>();
+                foreach (XmlNode cell in node.ChildNodes)
+                {
+                    if (cell.LocalName != "table-cell") continue; // une cellule couverte par une fusion n'a rien
+                    var start = document.Paragraphs.Count;
+                    foreach (XmlNode child in cell.ChildNodes)
+                        ReadTextNode(child, ns, document, projectStyles, catalog, map, images);
+                    var content = document.Paragraphs.GetRange(start, document.Paragraphs.Count - start);
+                    document.Paragraphs.RemoveRange(start, content.Count);
+                    foreach (var paragraph in content) { paragraph.ListKind = null; paragraph.ListLevel = 0; }
+                    cells.Add(content);
+                }
+                var row = ImportStyles.Row(cells);
+                if (row != null) document.Paragraphs.Add(row);
+                return;
+            }
+            if (node.LocalName == "section" || node.LocalName == "table"
+                || node.LocalName == "table-header-rows" || node.LocalName == "table-rows" || node.LocalName == "table-row-group")
                 foreach (XmlNode child in node.ChildNodes)
                     ReadTextNode(child, ns, document, projectStyles, catalog, map, images);
+        }
+
+        private const string ListKey = "list:";
+
+        /// <summary>UNE LISTE (25/12/2026) : le lecteur l'aplatissait en paragraphes simples.
+        /// Le premier paragraphe de chaque article devient un article du pivot — puce ou numéro
+        /// selon le style de la liste à ce niveau (celui de la liste elle-même, sinon celui
+        /// de la liste qui la contient ; sans style, une puce). Le pivot n'a qu'un paragraphe
+        /// par article : les suivants, et l'en-tête d'une liste (text:list-header, sans
+        /// marque), restent des paragraphes ordinaires.</summary>
+        private static void ReadList(XmlNode list, int level, string inheritedStyle, XmlNamespaceManager ns,
+            TextDocument document, StyleSheet projectStyles,
+            Dictionary<string, OdtStyle> catalog, Dictionary<string, string> map, ImportedImages images)
+        {
+            var styleName = Attr(list, "style-name", TextUri) ?? inheritedStyle;
+            var kind = "bullet";
+            OdtStyle style;
+            if (styleName != null && catalog.TryGetValue(ListKey + styleName, out style) && style.ListKinds != null)
+                if (!style.ListKinds.TryGetValue(level + 1, out kind)) kind = "bullet";
+            foreach (XmlNode item in list.ChildNodes)
+            {
+                if (item.LocalName != "list-item" && item.LocalName != "list-header") continue;
+                var marked = item.LocalName == "list-header" || kind == null;
+                foreach (XmlNode child in item.ChildNodes)
+                {
+                    if (child.LocalName == "list")
+                    {
+                        ReadList(child, level + 1, styleName, ns, document, projectStyles, catalog, map, images);
+                        continue;
+                    }
+                    if (child.LocalName != "p" && child.LocalName != "h")
+                    {
+                        ReadTextNode(child, ns, document, projectStyles, catalog, map, images);
+                        continue;
+                    }
+                    var paragraph = ReadParagraph(child, ns, document, projectStyles, catalog, map, images);
+                    if (!marked)
+                    {
+                        paragraph.ListKind = kind;
+                        paragraph.ListLevel = Math.Min(TextParagraph.MaxListLevel, level);
+                        marked = true;
+                    }
+                    document.Paragraphs.Add(paragraph);
+                }
+            }
         }
 
         /// <summary>Les images d'un draw:frame (23/09) : chaque draw:image à
@@ -723,6 +924,15 @@ namespace Marabook.Exchange
             string ourId;
             paragraph.StyleId = styleName != null && map.TryGetValue(styleName, out ourId)
                 ? ourId : "body";
+            // Un text:h est un titre par nature (25/12/2026) : si son style n'en est pas un chez
+            // nous, son niveau de plan (1 par défaut) désigne le « Titre n ».
+            if (p.LocalName == "h" && !ExportBlankPages.IsTitleStyle(projectStyles, paragraph.StyleId))
+            {
+                int level;
+                if (!int.TryParse(Attr(p, "outline-level", TextUri) ?? "", out level) || level < 1) level = 1;
+                var heading = ImportStyles.EnsureHeading(projectStyles, Math.Min(9, level));
+                if (heading != null) paragraph.StyleId = heading.Id;
+            }
             var style = projectStyles.Find(paragraph.StyleId);
             if (auto != null && auto.Align != null && auto.Align != style.Align)
                 paragraph.AlignOverride = auto.Align;
