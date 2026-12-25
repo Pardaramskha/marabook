@@ -74,6 +74,9 @@ namespace Marabook.App
         /// <summary>Les marqueurs veuves/orphelines à l'écran — éteints par le
         /// mode calme (13/09), comme les guides de marges.</summary>
         public static bool ShowWidowMarks = true;
+        /// <summary>Les repères d'impression se dessinent (26/12) : le fond perdu et la grille de lignes, à l'écran.
+        /// Faux pour un profil sans ces outils (Écrivain·e) — la composition, elle, ne bouge pas.</summary>
+        public static bool ShowPrintMarks = true;
         /// <summary>Le fond perdu montré autour de la page en cours de dessin (écran), en px ; 0 = la page finie, coupée.</summary>
         public static double ScreenBleedPx;
 
@@ -126,7 +129,7 @@ namespace Marabook.App
 
             // LA GRILLE DE LIGNES DE BASE (lot D, 05/12), à l'écran seulement :
             // un trait par cran, là où repose le texte du corps.
-            if (screenExtras && setup.ShowBaselineGrid && composition.GridStepPx > 0 && !page.IsPlate)
+            if (screenExtras && ShowPrintMarks && setup.ShowBaselineGrid && composition.GridStepPx > 0 && !page.IsPlate)
                 for (var gy = top + composition.GridBaselinePx; gy <= height - bottom + 0.5; gy += composition.GridStepPx)
                 {
                     var snapped = Math.Round(gy) + 0.5;

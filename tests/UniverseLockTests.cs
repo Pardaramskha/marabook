@@ -69,7 +69,7 @@ namespace Marabook.Tests
                 // — Écrivain·e : verrouillé, puis ouvert à cinq
                 AppSettings.Profile = Profiles.Writer;
                 t.Check(UniverseLock.StateFor(project) == UniverseLock.State.Locked && !Profiles.Enabled(Profiles.Universe), "Écrivain·e, trois personnages : verrouillé");
-                t.Check(Array.IndexOf(Profiles.HiddenBy(Profiles.Writer), Profiles.Universe) >= 0 && Profiles.HiddenBy(Profiles.Writer).Length == 10, "…et l'Univers compte parmi ce que le profil cache (dix fonctions)");
+                t.Check(Array.IndexOf(Profiles.HiddenBy(Profiles.Writer), Profiles.Universe) >= 0 && Profiles.HiddenBy(Profiles.Writer).Length == 11, "…et l'Univers compte parmi ce que le profil cache (onze fonctions)");
                 t.Check(!UniverseLock.TryUnlock(project), "trois personnages n'ouvrent rien");
                 AddSheet(project, character, "Dara");
                 t.Check(!UniverseLock.TryUnlock(project) && UniverseLock.CountText(project) == "4 sur 5", "quatre non plus");
@@ -77,7 +77,7 @@ namespace Marabook.Tests
                 t.Check(UniverseLock.TryUnlock(project) && AppSettings.UniverseUnlocked, "le cinquième ouvre l'Univers");
                 t.Check(!UniverseLock.TryUnlock(project), "…une seule fois");
                 t.Check(UniverseLock.StateFor(project) == UniverseLock.State.Open && Profiles.Enabled(Profiles.Universe), "il est ouvert");
-                t.Check(Profiles.HiddenBy(Profiles.Writer).Length == 9, "…et ne compte plus parmi ce que le profil cache (neuf fonctions)");
+                t.Check(Profiles.HiddenBy(Profiles.Writer).Length == 10, "…et ne compte plus parmi ce que le profil cache (dix fonctions)");
                 fifth.Parent.Children.Remove(fifth);
                 t.Check(UniverseLock.StateFor(project) == UniverseLock.State.Open, "supprimer une fiche ne referme rien");
                 t.Check(UniverseLock.StateFor(Project.CreateNew()) == UniverseLock.State.Open, "un autre projet, neuf, le trouve ouvert");

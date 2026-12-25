@@ -30,6 +30,7 @@ namespace Marabook.App
             {
                 await ProbeUniverseLock(shell);
                 await ProbePileSections(shell);
+                await ProbeRibbonLot3(shell);
             }
             finally
             {
@@ -58,6 +59,176 @@ namespace Marabook.App
             foreach (var category in project.SheetCategories)
                 if (!category.IsSub && Achievements.IsCharacterCategory(category.Name)) return category;
             return null;
+        }
+
+        private static string ProbePdfSignature(ComposedView composed)
+        {
+            var pdf = Marabook.Print.PdfWriter.Build(new[] { new Marabook.Print.PdfPart { Composition = composed.CurrentComposition } }, new Marabook.Print.PdfExportOptions { Title = "Sonde" });
+            var text = System.Text.Encoding.GetEncoding(28591).GetString(pdf);
+            // sans ce qui change d'une fabrication à l'autre (dates, identifiant)
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"/(CreationDate|ModDate) ?\([^)]*\)", "");
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"/ID ?\[[^\]]*\]", "");
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"<xmp:[A-Za-z]+Date>[^<]*</xmp:[A-Za-z]+Date>|<xmpMM:[A-Za-z]+ID>[^<]*</xmpMM:[A-Za-z]+ID>", "");
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return composed.CurrentComposition.Pages.Count + " p. " + BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.GetEncoding(28591).GetBytes(text))).Substring(0, 23);
+        }
+
+        private static ComposedView ProbeComposed(MainWindow shell)
+        {
+            return shell.GetVisualDescendants().OfType<ComposedView>().FirstOrDefault(delegate(ComposedView v) { return v.IsEffectivelyVisible; });
+        }
+
+        private static async Task ProbeCloseDialogs(MainWindow shell)
+        {
+            foreach (var window in ProbeOpenWindows()) if (!ReferenceEquals(window, shell) && window.IsVisible && window.Owner != null) window.Close();
+            for (var i = 0; i < 2; i++) await Settle();
+        }
+
+        private static async Task ProbeRibbonLot3(MainWindow shell)
+        {
+            Console.WriteLine("-- interface, lot 3 : Gabarit rejoint Prépresse, Mise en page s'allège");
+            var profileBefore = AppSettings.Profile;
+            var hiddenBefore = new List<string>(AppSettings.HiddenFeatures);
+            var project = shell.Project;
+            var editor = shell.Editor;
+            var writings = project.Category(Project.KeyWritings);
+            var lines = new List<string>();
+            for (var i = 0; i < 60; i++) lines.Add("Paragraphe " + (i + 1) + " — la pluie tombait sur les toits de Mànis, et personne, cette nuit-là, ne songeait à compter les corneilles qui revenaient une à une vers la tour du guet.");
+            var loose = SceneText("Écrit hors livre de la sonde d'interface", lines.ToArray());
+            loose.Parent = writings;
+            writings.Children.Add(loose);
+            var book = new BinderItem { Kind = ItemKind.Book, Title = "Livre de la sonde d'interface", Book = new BookInfo(), Parent = writings };
+            writings.Children.Add(book);
+            var chapter = SceneText("Chapitre de la sonde d'interface", "Un paragraphe de livre.");
+            chapter.Parent = book;
+            book.Children.Add(chapter);
+            try
+            {
+                AppSettings.Profile = Profiles.Publisher;
+                Profiles.Notify();
+                shell.Binder.Rebuild();
+                shell.Binder.SelectItem(loose.Id, true);
+                for (var i = 0; i < 5; i++) await Settle();
+
+                // — Prépresse : l'onglet Gabarit a disparu, ses deux boutons ont leur section, Prépresse reste le dernier
+                var heads = editor.RibbonTabHeadersForProbe;
+                Check(!heads.Contains("Gabarit") && heads.EndsWith("|Prépresse"), "l'onglet Gabarit a disparu, Prépresse reste le dernier onglet (" + heads + ")");
+                editor.SelectRibbonTabForProbe("Prépresse");
+                for (var i = 0; i < 2; i++) await Settle();
+                var header = FindButton(shell, "Éditer l'en-tête…");
+                var footer = FindButton(shell, "Éditer le pied de page…");
+                var preview = FindButton(shell, "Aperçu des pages");
+                var export = FindButton(shell, "Exporter l'écrit…");
+                Check(header != null && footer != null && header.IsEffectivelyVisible && footer.IsEffectivelyVisible && preview != null && export != null
+                    && header.TranslatePoint(new Point(0, 0), shell).Value.X > export.TranslatePoint(new Point(0, 0), shell).Value.X
+                    && export.TranslatePoint(new Point(0, 0), shell).Value.X > preview.TranslatePoint(new Point(0, 0), shell).Value.X,
+                    "Prépresse porte « Éditer l'en-tête… » et « Éditer le pied de page… », dans leur section, après l'aperçu, l'impression et l'export");
+                Shot(shell, "interface-prepresse-hors-livre");
+                foreach (var button in new[] { header, footer })
+                {
+                    var windowsBefore = ProbeOpenWindows().Count;
+                    Check(ProbeInput.Click(button), "hors livre, le bouton se clique");
+                    for (var i = 0; i < 3; i++) await Settle();
+                    var dialog = ProbeOpenWindows().OfType<HeaderFooterDialog>().FirstOrDefault(delegate(HeaderFooterDialog w) { return w.IsVisible; });
+                    Check(dialog != null && ProbeOpenWindows().Count == windowsBefore + 1, "…et ouvre sa fenêtre (« " + (dialog == null ? "aucune" : dialog.Title) + " »)");
+                    await ProbeCloseDialogs(shell);
+                }
+
+                // — dans un livre : cette section seule est grisée, avec l'infobulle ; le reste de Prépresse marche
+                shell.Binder.Rebuild();
+                shell.Binder.SelectItem(chapter.Id, true);
+                for (var i = 0; i < 5; i++) await Settle();
+                editor.SelectRibbonTabForProbe("Prépresse");
+                for (var i = 0; i < 2; i++) await Settle();
+                header = FindButton(shell, "Éditer l'en-tête…");
+                footer = FindButton(shell, "Éditer le pied de page…");
+                preview = FindButton(shell, "Aperçu des pages");
+                export = FindButton(shell, "Exporter l'écrit…");
+                var print = FindButton(shell, "Imprimer");
+                var pdfButton = FindButton(shell, "Exporter en PDF…");
+                var section = editor.DecorSectionForProbe;
+                Check(!header.IsEffectivelyEnabled && !footer.IsEffectivelyEnabled && section.Opacity < 1 && (ToolTip.GetTip(section) as string) == "Réglés au niveau du livre (Gabarits & Format)",
+                    "dans un livre, les deux boutons sont grisés, avec l'infobulle « Réglés au niveau du livre (Gabarits & Format) »");
+                Check(preview.IsEffectivelyEnabled && export.IsEffectivelyEnabled && print.IsEffectivelyEnabled && pdfButton.IsEffectivelyEnabled, "…et l'aperçu, l'impression et les exports restent actifs");
+                var before = ProbeOpenWindows().Count;
+                ProbeInput.Click(header);
+                for (var i = 0; i < 2; i++) await Settle();
+                Check(ProbeOpenWindows().Count == before, "…un clic sur le bouton grisé n'ouvre rien");
+                Shot(shell, "interface-prepresse-livre");
+
+                // — Mise en page : en Éditeur·ice, les trois outils d'imprimeur y sont
+                shell.Binder.SelectItem(loose.Id, true);
+                for (var i = 0; i < 5; i++) await Settle();
+                editor.SelectRibbonTabForProbe("Mise en page");
+                for (var i = 0; i < 2; i++) await Settle();
+                Check(editor.PrintMarksShownForProbe && editor.BleedToggleForProbe.IsEffectivelyVisible && editor.BaselineToggleForProbe.IsEffectivelyVisible
+                    && editor.BaselineShowToggleForProbe.IsEffectivelyVisible && editor.BaselineStepComboForProbe.IsEffectivelyVisible,
+                    "Éditeur·ice : Mise en page a « Fonds perdus », « Grille de lignes », son pas et « Voir la grille »");
+                Shot(shell, "interface-mise-en-page-editeur");
+                // l'écrit est calé sur la grille, qui se voit, et le fond perdu aussi — par les vrais boutons
+                Check(ProbeInput.Click(editor.BaselineToggleForProbe), "« Grille de lignes » se clique");
+                for (var i = 0; i < 3; i++) await Settle();
+                Check(ProbeInput.Click(editor.BaselineShowToggleForProbe), "« Voir la grille » se clique");
+                for (var i = 0; i < 2; i++) await Settle();
+                Check(ProbeInput.Click(editor.BleedToggleForProbe), "« Fonds perdus » se clique");
+                for (var i = 0; i < 3; i++) await Settle();
+                var page = loose.Page ?? project.Page;
+                var composed = ProbeComposed(shell);
+                Check(page.BaselineGrid && page.ShowBaselineGrid && page.ShowBleed && composed != null && composed.CurrentComposition.GridStepPx > 0 && composed.BleedPx > 0,
+                    "l'écrit est calé sur la grille de lignes, repères visibles (pas " + (composed == null ? 0 : composed.CurrentComposition.GridStepPx).ToString("0.##") + " px, fond perdu " + (composed == null ? 0 : composed.BleedPx).ToString("0.#") + " px)");
+                var twice = ProbePdfSignature(composed) == ProbePdfSignature(composed);
+                var signature = ProbePdfSignature(composed);
+                Check(twice, "(témoin : deux PDF du même écrit ont la même empreinte)");
+
+                // — Écrivain·e : les trois outils disparaissent aussitôt, sans trou ; la composition ne bouge pas
+                Profiles.Choose(Profiles.Writer);
+                for (var i = 0; i < 4; i++) await Settle();
+                Check(!editor.PrintMarksShownForProbe && !editor.BleedToggleForProbe.IsEffectivelyVisible && !editor.BaselineToggleForProbe.IsEffectivelyVisible
+                    && !editor.BaselineShowToggleForProbe.IsEffectivelyVisible && !editor.BaselineStepComboForProbe.IsEffectivelyVisible,
+                    "Écrivain·e : les trois outils et la liste du pas disparaissent aussitôt de Mise en page");
+                Check(FindButton(shell, "Numéros de ligne") != null && FindButton(shell, "Numéros de ligne").IsEffectivelyVisible && FindButton(shell, "Folio").IsEffectivelyVisible,
+                    "…le reste de l'onglet est là (repères de marges, numéros de ligne, folio)");
+                Shot(shell, "interface-mise-en-page-ecrivain");
+                composed = ProbeComposed(shell);
+                page = loose.Page ?? project.Page;
+                Check(page.BaselineGrid && page.ShowBaselineGrid && page.ShowBleed && composed.CurrentComposition.GridStepPx > 0, "l'écrit garde ses réglages et sa composition calée sur la grille");
+                Check(composed.BleedPx == 0 && !ComposedRenderer.ShowPrintMarks, "…seuls les repères dessinés à l'écran s'effacent (fond perdu et grille)");
+                var after = ProbePdfSignature(composed);
+                Check(after == signature, "le PDF est identique avant et après le changement de profil (" + signature + " / " + after + ")");
+                Profiles.Choose(Profiles.Publisher);
+                for (var i = 0; i < 4; i++) await Settle();
+                composed = ProbeComposed(shell);
+                Check(editor.PrintMarksShownForProbe && composed.BleedPx > 0 && ProbePdfSignature(composed) == signature && editor.BaselineToggleForProbe.IsChecked == true,
+                    "revenu en Éditeur·ice : les outils reviennent, cochés, les repères aussi, le PDF toujours identique");
+
+                // — « Moi-même » a la case « Repères d'impression »
+                Profiles.Choose(Profiles.Everything);
+                Profiles.Choose(Profiles.Custom);
+                Profiles.SetHidden(Profiles.PrintMarks, true);
+                for (var i = 0; i < 3; i++) await Settle();
+                var feature = Profiles.FindFeature(Profiles.PrintMarks);
+                Check(feature != null && feature.Label == "Repères d'impression" && feature.Group == "Éditeur de texte" && !editor.PrintMarksShownForProbe, "« Moi-même » a la case « Repères d'impression » (groupe Éditeur de texte) : décochée, les outils se cachent");
+                Profiles.SetHidden(Profiles.PrintMarks, false);
+                for (var i = 0; i < 3; i++) await Settle();
+                Check(editor.PrintMarksShownForProbe, "…cochée, ils reviennent");
+                Profiles.Choose(Profiles.Everything);
+                for (var i = 0; i < 3; i++) await Settle();
+                Check(editor.PrintMarksShownForProbe, "Cinglé·e garde tout");
+            }
+            finally
+            {
+                await ProbeCloseDialogs(shell);
+                AppSettings.Profile = profileBefore;
+                Profiles.LoadHidden(hiddenBefore);
+                Profiles.Notify();
+                var home = project.Category(Project.KeyHome);
+                if (home != null) shell.Binder.SelectItem(home.Id, true);
+                await Settle();
+                writings.Children.Remove(loose);
+                writings.Children.Remove(book);
+                shell.Binder.Rebuild();
+                await Settle();
+            }
         }
 
         private static async Task ProbePileSections(MainWindow shell)

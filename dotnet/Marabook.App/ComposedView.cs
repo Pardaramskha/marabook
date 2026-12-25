@@ -42,7 +42,7 @@ namespace Marabook.App
         {
             get
             {
-                if (_setup == null || !_setup.ShowBleed || _calmLook) return 0;
+                if (_setup == null || !_setup.ShowBleed || _calmLook || !ComposedRenderer.ShowPrintMarks) return 0;
                 var book = _item == null || _item.IsOutOfBook ? null : _item.EnclosingBook();
                 var mm = book != null && book.Book != null ? book.Book.BleedMm : 3;
                 return Math.Max(0, Math.Min(20, mm)) * PageSetup.PxPerMm;

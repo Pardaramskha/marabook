@@ -92,6 +92,7 @@ namespace Marabook.Settings
         public const string BookExtraPages = "livre-pages-editeur";
         public const string LooseLines = "lignes-laches"; // « Options d'espacement » : lignes lâches et approche (27/10)
         public const string Widows = "veuves-orphelines";
+        public const string PrintMarks = "reperes-impression"; // fonds perdus, grille de lignes et son pas, « Voir la grille » (26/12) — outils d'imprimeur
         public const string Sheets = "fiches";
         public const string Plans = "plans";
         public const string Sprints = "sprints";
@@ -113,7 +114,8 @@ namespace Marabook.Settings
             new Feature { Key = BookExtraPages, Group = "Livres", Label = "Pages éditeur", Help = "Liminaires, pages de fin et annexes d'un livre ; le chapitrage et la pagination de chaque texte." },
             new Feature { Key = StylePao, Group = "Éditeur de texte", Label = "Options PAO des styles", Help = "Césure, justification et enchaînements des styles de paragraphe (ils gardent leurs valeurs par défaut, césure activée)." },
             new Feature { Key = LooseLines, Group = "Éditeur de texte", Label = "Options d'espacement", Help = "Les lignes lâches (ruban Mise en page) et l'approche des caractères (ruban Texte)." },
-            new Feature { Key = Widows, Group = "Éditeur de texte", Label = "Détecteur de veuves et orphelines", Help = "Les marqueurs des lignes isolées en haut ou en bas de page, cliquables pour les tolérer." }
+            new Feature { Key = Widows, Group = "Éditeur de texte", Label = "Détecteur de veuves et orphelines", Help = "Les marqueurs des lignes isolées en haut ou en bas de page, cliquables pour les tolérer." },
+            new Feature { Key = PrintMarks, Group = "Éditeur de texte", Label = "Repères d'impression", Help = "Fonds perdus, grille de lignes et son pas, « Voir la grille » (ruban Mise en page). Masqués, un écrit calé sur la grille garde sa composition : seuls les repères dessinés à l'écran s'effacent." }
         };
 
         /// <summary>Les fonctionnalités que chaque profil prédéfini cache.</summary>
@@ -123,7 +125,7 @@ namespace Marabook.Settings
             {
                 case Writer:
                     // L'Univers (26/12) : fermé tant que les cinq personnages ne l'ont pas ouvert — « Moi-même » hérite de l'état du moment.
-                    var hidden = new List<string> { BookPublicationDetails, BookAudienceDetails, BookCommercialDetails, BookFormat, StylePao, BookChecklistEdition, BookExtraPages, LooseLines, Widows };
+                    var hidden = new List<string> { BookPublicationDetails, BookAudienceDetails, BookCommercialDetails, BookFormat, StylePao, BookChecklistEdition, BookExtraPages, LooseLines, Widows, PrintMarks };
                     if (!UniverseLock.Acquired) hidden.Add(Universe);
                     return hidden.ToArray();
                 case Publisher:

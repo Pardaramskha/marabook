@@ -500,10 +500,8 @@ namespace Marabook.App
             tabs.Items.Add(new TabItem { Header = "Insertion", Content = BuildInsertTab() });
             tabs.Items.Add(new TabItem { Header = "Formatage", Content = BuildFormatTab() });
             tabs.Items.Add(new TabItem { Header = "Mise en page", Content = BuildPageSetupTab() });
-            // Gabarit : grisé pour un écrit de livre (le gabarit du livre
-            // gouverne, 29/10). Prépresse (ex-Composition) ferme la rangée.
-            _decorTab = new TabItem { Header = "Gabarit", Content = BuildDecorTab() };
-            tabs.Items.Add(_decorTab);
+            // L'onglet Gabarit a rejoint Prépresse (26/12, Rémi) : ses deux boutons y ont leur section.
+            // Prépresse (ex-Composition) ferme la rangée.
             tabs.Items.Add(new TabItem { Header = "Révision", Content = BuildRevisionTab() });
             tabs.Items.Add(new TabItem { Header = "Correction", Content = BuildCorrectionTab() });
             tabs.Items.Add(new TabItem { Header = "Prépresse", Content = BuildCompositionTab() });
@@ -692,17 +690,17 @@ namespace Marabook.App
         /// <summary>Onglet « Gabarit » (13/09) : en-tête et pied de page en
         /// deux boutons d'une ligne superposés, même largeur ; la note sur
         /// les gabarits de livre dans sa propre section, repliée.</summary>
-        private Control BuildDecorTab()
+        /// <summary>L'en-tête et le pied de page (l'ancien onglet Gabarit, 26/12) : une section de Prépresse,
+        /// après l'aperçu, l'impression et l'export. Pour un écrit de livre, elle seule est grisée — le
+        /// gabarit du livre gouverne.</summary>
+        private Control BuildDecorSection()
         {
-            var panel = TabPanel();
             var header = OneLine("sort-descending-bold", "Éditer l'en-tête…", null);
             header.Click += delegate { EditHeaderFooter(true); };
             var footer = OneLine("sort-ascending-bold", "Éditer le pied de page…", null);
             footer.Click += delegate { EditHeaderFooter(false); };
-            panel.Children.Add(Stacked(header, footer));
-            // Plus de texte d'aide (29/10, Rémi) : pour un écrit de livre,
-            // l'onglet entier est grisé — le gabarit du livre gouverne.
-            return panel;
+            _decorSection = Stacked(header, footer);
+            return _decorSection;
         }
 
         /// <summary>Approche sur la sélection (le réglage s'applique au pivot
@@ -856,6 +854,8 @@ namespace Marabook.App
             var export = OneLine("file-arrow-down-bold", "Exporter l'écrit…", null);
             export.Click += delegate { var handler = ExportRequested; if (handler != null) handler(); };
             panel.Children.Add(export);
+            panel.Children.Add(VerticalRuleTall());
+            panel.Children.Add(BuildDecorSection());
             return panel;
         }
 
@@ -974,7 +974,8 @@ namespace Marabook.App
         }
         private ToggleButton _widowsBtn;              // Mise en page › Veuves/Orphelines : l'affichage des marqueurs (29/10)
         private Grid _pageGrid;                        // Marges et Taille — grisés pour un écrit de livre (29/10)
-        private TabItem _decorTab;                     // Gabarit — grisé pour un écrit de livre (29/10)
+        private Control _decorSection;                 // Prépresse › en-tête et pied de page — grisés pour un écrit de livre (26/12 : l'ancien onglet Gabarit)
+        private Control _baselineStack;                // Grille de lignes + Voir la grille — cachés sans « Repères d'impression » (26/12)
         private Control _trackingRule, _trackingPanel; // l'approche (Formatage depuis le 29/10), masquable par le profil (27/10)
         private Control _formatTab;                    // le panneau de l'onglet Formatage (sonde)
         private ToggleButton _marksBtn;
@@ -1138,7 +1139,8 @@ namespace Marabook.App
                 _pageSetup.ShowBaselineGrid = _baselineShowBtn.IsChecked == true;
                 AfterPageSetupEdit();
             };
-            panel.Children.Add(Stacked(_baselineBtn, _baselineShowBtn));
+            _baselineStack = Stacked(_baselineBtn, _baselineShowBtn);
+            panel.Children.Add(_baselineStack);
             _baselineStepCombo = new ComboBox
             {
                 Width = 156,
@@ -1225,7 +1227,9 @@ namespace Marabook.App
         public bool WidowMarksShownForProbe { get { return _widowsBtn != null && _widowsBtn.IsChecked == true && ComposedRenderer.ShowWidowMarks; } }
         public bool WidowMarksButtonVisibleForProbe { get { return _widowsBtn != null && _widowsBtn.IsVisible; } }
         public void ToggleWidowMarksForProbe() { ApplyWidowMarks(!Marabook.Settings.AppSettings.ShowWidowMarks); }
-        public bool DecorTabEnabledForProbe { get { return _decorTab != null && _decorTab.IsEnabled; } }
+        public bool DecorSectionEnabledForProbe { get { return _decorSection != null && _decorSection.IsEffectivelyEnabled; } }
+        internal Control DecorSectionForProbe { get { return _decorSection; } }
+        internal bool PrintMarksShownForProbe { get { return _bleedBtn != null && _bleedBtn.IsVisible && _baselineStack.IsVisible && _baselineStepCombo.IsVisible; } }
         public bool PageGridEnabledForProbe { get { return _pageGrid != null && _pageGrid.IsEnabled; } }
         public bool TrackingInFormatTabForProbe { get { return _trackingPanel != null && _looseBtn != null && _formatTab != null && IsInside(_trackingPanel, _formatTab) && IsInside(_looseBtn, _formatTab); } }
         public string RibbonTabHeadersForProbe
@@ -1258,6 +1262,17 @@ namespace Marabook.App
             if (_trackingPanel != null) _trackingPanel.IsVisible = loose;
             if (_widowsBtn != null) _widowsBtn.IsVisible = Profiles.Enabled(Profiles.Widows); // le bouton Veuves/Orphelines (29/10)
             ComposedRenderer.ShowWidowMarks = WidowMarksWanted(); // le détecteur de veuves / orphelines
+            // Les repères d'impression (26/12) : fonds perdus, grille de lignes et son pas, « Voir la grille » — cachés
+            // sans la fonction. Un écrit calé sur la grille GARDE sa composition ; seuls les repères dessinés s'effacent.
+            var marks = Profiles.Enabled(Profiles.PrintMarks);
+            if (_bleedBtn != null) _bleedBtn.IsVisible = marks;
+            if (_baselineStack != null) _baselineStack.IsVisible = marks;
+            if (_baselineStepCombo != null) _baselineStepCombo.IsVisible = marks;
+            if (ComposedRenderer.ShowPrintMarks != marks)
+            {
+                ComposedRenderer.ShowPrintMarks = marks;
+                if (_composed != null && ComposedActive && _item != null) _composed.RefreshComposition(); // le fond perdu élargit l'espace entre les pages
+            }
             if (_composed != null) _composed.SetLooseLines(loose && Marabook.Settings.AppSettings.ShowLooseLines); // redessine les pages (marqueurs compris)
             if (_linkBtn != null) _linkBtn.IsVisible = Profiles.Enabled(Profiles.Sheets);
             RefreshPlanButton();
