@@ -8061,6 +8061,7 @@ namespace Marabook.App
 
         /// <summary>« À propos de Marabook », depuis le menu de l'application sur Mac (26/12).</summary>
         internal void ShowAboutFromSystemMenu() { ShowAbout(); }
+        internal void MarkDirtyForProbe() { MarkDirty(); }
 
         private void ShowAbout()
         {

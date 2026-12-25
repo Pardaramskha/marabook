@@ -35,7 +35,8 @@ namespace Marabook.App
                 await ProbeBackButtons(shell);
                 await ProbeAlerts(shell);
                 await ProbeProfileTips(shell);
-                ProbeMacMenu();
+                await ProbeMacMenu(shell);
+                await ProbeHelpLot9(shell);
             }
             finally
             {
@@ -44,7 +45,7 @@ namespace Marabook.App
                     Directory.CreateDirectory(back);
                     await shell.CreateProjectAt(before, Path.Combine(back, "Sonde" + PlotFile.Extension));
                     for (var i = 0; i < 3; i++) await Settle();
-                    try { Directory.Delete(back, true); } catch { }
+                    ProbeDeleteAtExit(back); // pas tout de suite : le projet rendu y vit, et le garde-fou du disque le dirait disparu
                 }
             }
         }
@@ -143,6 +144,21 @@ namespace Marabook.App
                     && (ToolTip.GetTip(longBacks[0]) as string) == "Revenir à « " + longName + " »",
                     "un nom trop long s'abrège avec « … » (" + (longLabel == null ? "-" : longLabel.Bounds.Width.ToString("0")) + " px) ; l'infobulle donne le nom entier");
                 Shot(shell, "interface-retour-nom-long");
+                // — dans une fenêtre étroite, le titre de la fiche s'abrège : il ne passe plus sur les boutons de droite
+                var widthBefore = shell.Width;
+                var titleBefore = sheet.Title;
+                sheet.Title = "Ysolde de la sonde du retour, dite la Très Longue";
+                shell.Width = 1000;
+                shell.Binder.Rebuild();
+                shell.Binder.SelectItem(sheet.Id, true);
+                for (var i = 0; i < 5; i++) await Settle();
+                Check(shell.Sheet.BannerCompactForProbe, "à 1000 px, Pile et rail ouverts, « Mode wiki » et « Généalogie » passent en icônes");
+                Check(shell.Sheet.TitleWidthForProbe > 100 && shell.Sheet.TitleOverToolsForProbe <= 0.5, "…et le titre de la fiche garde sa place : il s'abrège avant les boutons du bandeau (large de " + shell.Sheet.TitleWidthForProbe.ToString("0") + " px, dépassement : " + shell.Sheet.TitleOverToolsForProbe.ToString("0") + " px)");
+                Shot(shell, "interface-retour-fenetre-etroite");
+                sheet.Title = titleBefore;
+                shell.Width = widthBefore;
+                shell.Binder.Rebuild();
+                for (var i = 0; i < 3; i++) await Settle();
                 // — frise, plan, carte : le nom de leur page (le projet neuf de la sonde reçoit le décor de l'aide)
                 MainWindow.SeedHelpStageForProbe(project);
                 var plans = project.Category(Project.KeyPlans);
@@ -315,9 +331,259 @@ namespace Marabook.App
             finally { window.Close(); await Settle(); }
         }
 
+        // ================================================================ les neuf skins, clair et sombre ; le zoom
+
+        /// <summary>MARABOOK_PROBE_ONLY=interface-skins : le ruban étroit, l'écran verrouillé, un bandeau avec retour et
+        /// une tuile en alerte, sous les neuf skins, en clair et en sombre ; puis le ruban à 1280 px au zoom maximal.</summary>
+        private static async Task ProbeInterfaceSkins(MainWindow shell)
+        {
+            shell.HideVeilForProbe();
+            await Settle();
+            Console.WriteLine("-- interface : les neuf skins en clair et en sombre, le zoom maximal");
+            var project = shell.Project;
+            var editor = shell.Editor;
+            var binder = shell.Binder;
+            string skinBefore = AppSettings.Skin, accentBefore = AppSettings.AccentColor, profileBefore = AppSettings.Profile;
+            var darkBefore = AppSettings.DarkTheme;
+            var zoomBefore = AppSettings.UiZoom;
+            double width = shell.Width, height = shell.Height;
+            var totalBefore = binder.BookPageTotal;
+            var oddBefore = binder.ChapterOddEnd;
+            var bookOddBefore = shell.BookViewForProbe.ChapterOddEnd;
+            var writings = project.Category(Project.KeyWritings);
+            var lines = new List<string>();
+            for (var i = 0; i < 12; i++) lines.Add("Paragraphe " + (i + 1) + " — la pluie tombait sur les toits de Mànis, et personne ne songeait à compter les corneilles.");
+            var text = SceneText("Écrit de la sonde des skins", lines.ToArray());
+            text.Parent = writings;
+            writings.Children.Add(text);
+            var book = new BinderItem { Kind = ItemKind.Book, Title = "Livre de la sonde des skins", Book = new BookInfo(), Parent = writings };
+            writings.Children.Add(book);
+            var chapter = SceneText("Chapitre en alerte", "Un paragraphe de livre.");
+            chapter.Parent = book;
+            book.Children.Add(chapter);
+            var stray = project.Page.Clone();
+            stray.MarginTopMm += 7;
+            chapter.Page = stray;
+            BinderItem sheet = null;
+            try
+            {
+                AppSettings.Profile = null;
+                Profiles.Notify();
+                binder.BookPageTotal = delegate(BinderItem b) { return ReferenceEquals(b, book) ? 201 : 0; };
+                binder.ChapterOddEnd = delegate(BinderItem i) { return ReferenceEquals(i, chapter) ? 7 : 0; };
+                shell.BookViewForProbe.ChapterOddEnd = binder.ChapterOddEnd;
+                var sheets = project.Category(Project.KeySheets);
+                binder.SelectItem(sheets.Id, true);
+                for (var i = 0; i < 3; i++) await Settle();
+                sheet = shell.SheetLibraryForProbe.CreateSheetIn(ProbeCharacterCategory(project), "Ysolde des skins");
+                binder.Rebuild();
+                await Settle();
+                var astrolabe = project.Category(Project.KeyAstrolabe);
+                var failures = new List<string>();
+                var done = 0;
+                foreach (var id in Skins.Ids)
+                    foreach (var dark in new[] { false, true })
+                    {
+                        var label = id + (dark ? "-sombre" : "-clair");
+                        AppSettings.Skin = id;
+                        AppSettings.AccentColor = null;
+                        AppSettings.DarkTheme = dark;
+                        shell.ApplyAppearanceForProbe();
+                        for (var i = 0; i < 4; i++) await Settle();
+                        // — le ruban, à trois largeurs : deux étages, et tout reste sous la main
+                        binder.SelectItem(text.Id, true);
+                        for (var i = 0; i < 3; i++) await Settle();
+                        foreach (var w in new[] { 1280, 1000, 800 })
+                        {
+                            shell.Width = w;
+                            shell.Height = 700;
+                            for (var i = 0; i < 5; i++) await Settle();
+                            foreach (var head in new[] { "Texte", "Mise en page" })
+                            {
+                                if (!await ProbeOpenRibbonTab(shell, head)) { failures.Add(label + " " + w + " : onglet " + head + " inatteignable"); continue; }
+                                var panel = editor.ActiveRibbonPanelForProbe;
+                                var bar = editor.RibbonBarForTutorial;
+                                var strip = editor.RibbonStripForProbe;
+                                if (bar.Bounds.Height > strip.Bounds.Height + panel.LineHeight + 16) failures.Add(label + " " + w + " " + head + " : ruban de " + bar.Bounds.Height.ToString("0") + " px");
+                                foreach (var command in ProbeRibbonCommands(panel))
+                                {
+                                    if (panel.InOverflow(command) || ProbeAtHand(command)) continue;
+                                    for (var i = 0; i < 3; i++) await Settle();
+                                    if (!panel.InOverflow(command) && !ProbeAtHand(command)) failures.Add(label + " " + w + " " + head + " : " + ProbeCommandName(command));
+                                }
+                                if (w == 800 && head == "Texte") Shot(bar, "skins-ruban-" + label);
+                            }
+                            await ProbeOpenRibbonTab(shell, "Texte");
+                        }
+                        shell.Width = 1000;
+                        for (var i = 0; i < 4; i++) await Settle();
+                        // — l'écran verrouillé
+                        UniverseLock.Staged = UniverseLock.State.Locked;
+                        binder.Rebuild();
+                        binder.SelectItem(astrolabe.Id, true);
+                        for (var i = 0; i < 4; i++) await Settle();
+                        var lockScreen = shell.GetVisualDescendants().OfType<LockScreen>().FirstOrDefault(delegate(LockScreen l) { return l.IsEffectivelyVisible; });
+                        if (lockScreen == null || !binder.UniverseLockRowForProbe) failures.Add(label + " : pas d'écran verrouillé");
+                        else Shot(shell, "skins-verrou-" + label);
+                        UniverseLock.Staged = null;
+                        binder.Rebuild();
+                        // — un bandeau avec retour
+                        binder.SelectItem(sheet.Id, true);
+                        for (var i = 0; i < 4; i++) await Settle();
+                        var backs = ProbeBacks(shell);
+                        if (backs.Count != 1 || Math.Abs(backs[0].Bounds.Height - Buttons.Bar) > 0.6 || !ProbeAtHand(backs[0])) failures.Add(label + " : bouton de retour (" + backs.Count + ")");
+                        else Shot(backs[0].GetVisualAncestors().OfType<Border>().FirstOrDefault(delegate(Border b) { return b.Bounds.Width > 400; }) ?? (Control)shell, "skins-retour-" + label);
+                        // — une tuile en alerte
+                        binder.SelectItem(book.Id, true);
+                        for (var i = 0; i < 5; i++) await Settle();
+                        var tile = shell.BookViewForProbe.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(delegate(TextBlock t) { return t.Text == chapter.Title && t.IsEffectivelyVisible; });
+                        var titleBar = tile == null ? null : tile.GetVisualParent() as Panel;
+                        var alert = titleBar == null ? null : titleBar.Children.OfType<Control>().FirstOrDefault(delegate(Control c) { return Equals(c.Tag, "flow-odd") || Equals(c.Tag, Alerts.Tag); });
+                        var path = alert as Avalonia.Controls.Shapes.Path;
+                        if (alert == null || (path != null && !ReferenceEquals(path.Fill, Chrome.Warn))) failures.Add(label + " : triangle de la tuile");
+                        else Shot(tile.GetVisualAncestors().OfType<Border>().FirstOrDefault(delegate(Border b) { return b.Bounds.Width > 150 && b.Bounds.Height > 80; }) ?? (Control)shell, "skins-tuile-" + label);
+                        done++;
+                    }
+                Check(done == 18 && failures.Count == 0, "les neuf skins, en clair et en sombre (" + done + ") : ruban sur deux étages à 1280, 1000 et 800 px, écran verrouillé, bouton de retour et triangle de la tuile"
+                    + (failures.Count == 0 ? "" : " — " + string.Join(" ; ", failures.Take(10).ToArray())));
+
+                // ---------------------------------------------------------------- le zoom maximal, à 1280 px
+                AppSettings.Skin = null;
+                AppSettings.DarkTheme = false;
+                AppSettings.UiZoom = AppSettings.UiZoomMax;
+                shell.ApplyAppearanceForProbe();
+                shell.Width = 1280;
+                shell.Height = 720;
+                binder.SelectItem(text.Id, true);
+                for (var i = 0; i < 6; i++) await Settle();
+                var zoomFailures = new List<string>();
+                var tallest = 0.0;
+                foreach (var head in editor.RibbonTabHeadersForProbe.Split('|'))
+                {
+                    if (!await ProbeOpenRibbonTab(shell, head)) { zoomFailures.Add("onglet " + head); continue; }
+                    var panel = editor.ActiveRibbonPanelForProbe;
+                    var bar = editor.RibbonBarForTutorial;
+                    if (bar.Bounds.Height > tallest) tallest = bar.Bounds.Height;
+                    if (bar.Bounds.Height > editor.RibbonStripForProbe.Bounds.Height + panel.LineHeight + 16) zoomFailures.Add(head + " : " + bar.Bounds.Height.ToString("0") + " px");
+                    var later = new List<Control>();
+                    foreach (var command in ProbeRibbonCommands(panel))
+                    {
+                        if (panel.InOverflow(command)) { later.Add(command); continue; }
+                        if (ProbeAtHand(command)) continue;
+                        for (var i = 0; i < 3; i++) await Settle();
+                        if (panel.InOverflow(command)) later.Add(command); else if (!ProbeAtHand(command)) zoomFailures.Add(head + " › " + ProbeCommandName(command));
+                    }
+                    if (later.Count > 0)
+                    {
+                        if (!ProbeInput.Click(panel.MoreButton)) zoomFailures.Add(head + " › ⋮");
+                        for (var i = 0; i < 3; i++) await Settle();
+                        foreach (var command in later) if (!ProbeAtHand(command)) zoomFailures.Add(head + " › volet › " + ProbeCommandName(command));
+                        if (head == "Texte") Shot(shell, "interface-zoom-200-volet");
+                        panel.CloseDrawer();
+                        for (var i = 0; i < 2; i++) await Settle();
+                    }
+                }
+                await ProbeOpenRibbonTab(shell, "Texte");
+                Shot(shell, "interface-zoom-200");
+                Check(zoomFailures.Count == 0, "zoom de l'interface à " + (AppSettings.UiZoomMax * 100).ToString("0") + " %, fenêtre de 1280 px : le ruban reste sur deux étages (" + tallest.ToString("0") + " px avant mise à l'échelle) et chaque commande s'atteint, volet compris"
+                    + (zoomFailures.Count == 0 ? "" : " — " + string.Join(" ; ", zoomFailures.Take(10).ToArray())));
+            }
+            finally
+            {
+                UniverseLock.Staged = null;
+                AppSettings.UiZoom = zoomBefore;
+                AppSettings.Skin = skinBefore;
+                AppSettings.AccentColor = accentBefore;
+                AppSettings.DarkTheme = darkBefore;
+                AppSettings.Profile = profileBefore;
+                shell.ApplyAppearanceForProbe();
+                Profiles.Notify();
+                shell.Width = width;
+                shell.Height = height;
+                binder.BookPageTotal = totalBefore;
+                binder.ChapterOddEnd = oddBefore;
+                shell.BookViewForProbe.ChapterOddEnd = bookOddBefore;
+                writings.Children.Remove(text);
+                writings.Children.Remove(book);
+                if (sheet != null && sheet.Parent != null) sheet.Parent.Children.Remove(sheet);
+                binder.Rebuild();
+                var home = project.Category(Project.KeyHome);
+                if (home != null) binder.SelectItem(home.Id, true);
+                for (var i = 0; i < 4; i++) await Settle();
+            }
+        }
+
+        // ================================================================ lot 9 : les tutoriels et l'aide
+
+        private static async Task ProbeHelpLot9(MainWindow shell)
+        {
+            Console.WriteLine("-- interface, lot 9 : les tutoriels et l'aide");
+            var book = MainWindow.HelpBookNow();
+            // — chaque image citée existe, et aucune ne traîne dans le dossier
+            var cited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var missing = new List<string>();
+            foreach (var image in book.Images())
+            {
+                if (image.File.StartsWith("tb-", StringComparison.Ordinal)) continue; // celles d'un DLC
+                cited.Add(image.File);
+                if (MainWindow.TutorialAsset(Path.Combine("images", image.File)) == null) missing.Add(image.File);
+            }
+            var folder = Path.GetDirectoryName(MainWindow.TutorialAsset(Path.Combine("images", "t-bienvenue.jpg")) ?? "");
+            var stray = new List<string>();
+            if (!string.IsNullOrEmpty(folder))
+                foreach (var file in Directory.GetFiles(folder))
+                {
+                    var name = Path.GetFileName(file);
+                    if (name.StartsWith(".", StringComparison.Ordinal) || name.StartsWith("_", StringComparison.Ordinal)) continue;
+                    if (!cited.Contains(name)) stray.Add(name);
+                }
+            Check(missing.Count == 0 && cited.Count >= 92, "les " + cited.Count + " images citées par le tutoriel et l'aide existent" + (missing.Count == 0 ? "" : " — manquent : " + string.Join(", ", missing.ToArray())));
+            Check(stray.Count == 0, "aucune image du dossier n'est sans emploi" + (stray.Count == 0 ? "" : " — " + string.Join(", ", stray.ToArray())));
+            // — le tutoriel, de bout en bout, aux trois niveaux
+            var earned = AppSettings.Achievements.ContainsKey(Achievements.Tutorial);
+            var names = new[] { "", "Écrivain·e", "Éditeur·ice", "Cinglé·e" };
+            for (var level = 1; level <= 3; level++)
+            {
+                var steps = book.Tutorial(level);
+                Check(shell.StartTutorial() && shell.HelpWindowForProbe != null, names[level] + " : le tutoriel s'ouvre");
+                await Settle();
+                var window = shell.HelpWindowForProbe;
+                if (window == null) continue;
+                window.ChooseLevelForProbe(level);
+                await Settle();
+                var walked = 0;
+                var withoutPicture = new List<string>();
+                var titles = new List<string>();
+                for (var i = 0; i < steps.Count; i++)
+                {
+                    if (window.IndexForProbe != i) break;
+                    walked++;
+                    titles.Add(window.StepTitleForProbe);
+                    if (steps[i].Images.Count > 0 && !window.PictureShownForProbe) withoutPicture.Add(window.StepTitleForProbe);
+                    if (window.StepTitleForProbe == "Un univers à déverrouiller") Shot(window, "interface-tutoriel-univers");
+                    if (i < steps.Count - 1) { window.NextForProbe(); await Settle(); }
+                }
+                Check(walked == steps.Count && withoutPicture.Count == 0 && (window.NextLabelForProbe ?? "").StartsWith("Terminer"),
+                    names[level] + " : les " + steps.Count + " étapes se suivent jusqu'à « Terminer », chacune avec son image" + (withoutPicture.Count == 0 ? "" : " — sans image : " + string.Join(", ", withoutPicture.ToArray())));
+                var world = titles.IndexOf("Créer un monde");
+                var locked = titles.IndexOf("Un univers à déverrouiller");
+                if (level == 1) Check(world >= 0 && locked == world + 1, "Écrivain·e : après « Créer un monde », l'étape « Un univers à déverrouiller » dit comment l'ouvrir");
+                else if (level == 2) Check(world < 0 && locked < 0, "Éditeur·ice : ni « Créer un monde » ni l'étape du verrou");
+                else Check(world >= 0 && locked < 0, "Cinglé·e : « Créer un monde », sans l'étape du verrou (l'Univers est ouvert d'office)");
+                window.NextForProbe(); // Terminer
+                await Settle();
+                Check(shell.HelpWindowForProbe == null, names[level] + " : « Terminer » ferme le tutoriel");
+            }
+            if (!earned) AppSettings.Achievements.Remove(Achievements.Tutorial);
+            // — la FAQ : les deux questions nouvelles
+            var asked = new List<string>();
+            foreach (var section in book.Faq) foreach (var question in section.Steps) asked.Add(question.Title);
+            Check(asked.Contains("Pourquoi l'Univers est-il verrouillé ?") && asked.Contains("Où est passé un outil du ruban ?"), "la FAQ répond à « Pourquoi l'Univers est-il verrouillé ? » et à « Où est passé un outil du ruban ? »");
+        }
+
         // ================================================================ lot 8 : le menu de l'application sur Mac
 
-        private static void ProbeMacMenu()
+        private static async Task ProbeMacMenu(MainWindow shell)
         {
             Console.WriteLine("-- interface, lot 8 : le menu de l'application sur Mac");
             // Ce qu'Avalonia ajoute au menu de l'application, tel qu'il le nomme : nos libellés le remplacent.
@@ -349,9 +615,49 @@ namespace Marabook.App
             var realHeads = real == null ? "" : string.Join(" | ", real.Items.OfType<NativeMenuItem>().Where(delegate(NativeMenuItem i) { return !(i is NativeMenuItemSeparator); }).Select(delegate(NativeMenuItem i) { return i.Header; }).ToArray());
             Check(real != null && realHeads.StartsWith(MacAppMenu.About) && !realHeads.Contains("Avalonia"), "sur Mac, le menu de l'application est le nôtre : « " + realHeads + " »");
             // Avec une vraie fenêtre (--visible), Avalonia a ajouté ses éléments : ils doivent être en français.
-            if (real != null && real.Items.Count > 1)
-                Check(realHeads == "À propos de Marabook | Services | Masquer Marabook | Masquer les autres | Tout afficher | Quitter Marabook", "…et rien de plus, en français : « " + realHeads + " »");
-            else Console.WriteLine("  [note] sans écran, Avalonia n'ajoute pas ses éléments au menu : la liste réelle se contrôle avec --visible");
+            if (real == null || real.Items.Count <= 1)
+            {
+                Console.WriteLine("  [note] sans écran, Avalonia n'ajoute pas ses éléments au menu : la liste réelle et « Quitter » se contrôlent avec --visible");
+                return;
+            }
+            Check(realHeads == "À propos de Marabook | Services | Masquer Marabook | Masquer les autres | Tout afficher | Quitter Marabook", "…et rien de plus, en français : « " + realHeads + " »");
+            var realOthers = real.Items.OfType<NativeMenuItem>().FirstOrDefault(delegate(NativeMenuItem i) { return i.Header == "Masquer les autres"; });
+            Check(realOthers != null && realOthers.Gesture != null && realOthers.Gesture.Key == Avalonia.Input.Key.H, "…« Masquer les autres » y porte ⌥⌘H");
+            // « Quitter Marabook », projet modifié : l'action d'origine d'Avalonia passe par la fermeture de la fenêtre,
+            // donc par l'avertissement de travail non enregistré. On répond « Annuler » : rien ne se ferme.
+            var realQuit = real.Items.OfType<NativeMenuItem>().LastOrDefault(delegate(NativeMenuItem i) { return i.Header == "Quitter Marabook"; });
+            var bridge = realQuit as INativeMenuItemExporterEventsImplBridge;
+            if (bridge == null) { Check(false, "l'élément « Quitter Marabook » se déclenche"); return; }
+            shell.MarkDirtyForProbe();
+            var before = ProbeOpenWindows().Count;
+            bridge.RaiseClicked();
+            for (var i = 0; i < 8; i++) await Settle();
+            var asked = ProbeOpenWindows().OfType<MessageDialog>().FirstOrDefault();
+            Check(shell.IsVisible && asked != null, "« Quitter Marabook », projet modifié : la fenêtre reste et l'avertissement de travail non enregistré s'ouvre");
+            if (asked != null)
+            {
+                Shot(asked, "interface-menu-quitter");
+                var cancel = FindButton(asked, "Annuler");
+                Check(cancel != null && ProbeInput.Click(cancel), "…on répond « Annuler »");
+                for (var i = 0; i < 6; i++) await Settle();
+                Check(shell.IsVisible && ProbeOpenWindows().Count == before, "…et Marabook reste ouvert, projet intact");
+            }
+            // « À propos de Marabook » ouvre notre fenêtre
+            var realAbout = real.Items.OfType<NativeMenuItem>().FirstOrDefault() as INativeMenuItemExporterEventsImplBridge;
+            if (realAbout != null)
+            {
+                realAbout.RaiseClicked();
+                for (var i = 0; i < 6; i++) await Settle();
+                var about = ProbeOpenWindows().OfType<AboutDialog>().FirstOrDefault();
+                Check(about != null, "« À propos de Marabook » ouvre notre fenêtre À propos");
+                if (about != null) { about.Close(); for (var i = 0; i < 3; i++) await Settle(); }
+            }
+        }
+
+        /// <summary>Un dossier temporaire de la sonde, retiré quand le programme s'arrête.</summary>
+        private static void ProbeDeleteAtExit(string folder)
+        {
+            AppDomain.CurrentDomain.ProcessExit += delegate { try { Directory.Delete(folder, true); } catch { } };
         }
 
         private static Control ProbeTagged(Visual root, string tag)
@@ -1023,7 +1329,7 @@ namespace Marabook.App
                 Profiles.Notify();
                 shell.ClearToastsForProbe();
                 await Settle();
-                try { Directory.Delete(folder, true); } catch { }
+                ProbeDeleteAtExit(folder); // pas tout de suite : le projet ouvert y vit encore
             }
         }
     }

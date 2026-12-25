@@ -53,6 +53,7 @@ namespace Marabook.App
             T("scenes", "scènes, modèles de projet", ProbeScenes),
             T("scindee", "vue scindée", ProbeSplit),
             T("interface", "interface allégée (26/12) : Univers verrouillé, Pile, ruban, retours, alertes", ProbeInterface),
+            T("interface-skins", "interface allégée sous les neuf skins, clair et sombre ; ruban au zoom maximal", ProbeInterfaceSkins),
             T("lot2910", "ruban (Prépresse, Formatage), écrit de livre grisé, veuves et orphelines, palette (29/10)", async delegate (MainWindow shell)
             {
                 // Dans la sonde complète, un écrit est déjà ouvert quand ce lot arrive : seule, elle en ouvre un.

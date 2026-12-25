@@ -193,19 +193,23 @@ namespace Marabook.App
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
             // Le crayon pour renommer la fiche sans passer par la Pile (b43).
-            var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
-            titleRow.Children.Add(_titleLabel);
+            // Un DockPanel (26/12) : le titre prend la place qui RESTE et s'abrège — dans une fenêtre étroite il
+            // passait par-dessus « Mode wiki » et « Généalogie ». Le crâne et le crayon restent collés à lui.
+            var titleRow = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left };
+            var renameButton = Buttons.Icon("pencil-simple-line", "Renommer", Buttons.Compact, Buttons.Look.Calm);
+            renameButton.Margin = new Thickness(6, 0, 0, 0);
+            renameButton.Click += delegate { var h = RenameRequested; if (h != null) h(); };
+            DockPanel.SetDock(renameButton, Dock.Right);
+            titleRow.Children.Add(renameButton);
             // L'époque active (1.2.0) : le crâne des morts dans le titre, quelle que soit la vue.
             _epochSkull = new Border
             {
                 Child = Icons.Make("death-skull", 15, Chrome.SoftText), Margin = new Thickness(7, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Background = Brushes.Transparent, Tag = "sheet-epoch-skull"
             };
+            DockPanel.SetDock(_epochSkull, Dock.Right);
             titleRow.Children.Add(_epochSkull);
-            var renameButton = Buttons.Icon("pencil-simple-line", "Renommer", Buttons.Compact, Buttons.Look.Calm);
-            renameButton.Margin = new Thickness(6, 0, 0, 0);
-            renameButton.Click += delegate { var h = RenameRequested; if (h != null) h(); };
-            titleRow.Children.Add(renameButton);
+            titleRow.Children.Add(_titleLabel);
             _categoryLabel = new TextBlock { Foreground = Chrome.SoftText, FontSize = 11 };
             titles.Children.Add(titleRow);
             // Encre pleine, en demi-gras (12/11, Rémi : le bleu-vert fin ne se lisait dans aucun mode).
@@ -220,6 +224,9 @@ namespace Marabook.App
             titles.Children.Add(categoryRow);
             bannerRow.Children.Add(titles);
             banner.Child = bannerRow;
+            // Bandeau étroit (26/12) : « Mode wiki » et « Généalogie » passent en icônes, pour que le titre garde sa
+            // place entre le retour et eux. La seule largeur du bandeau en décide.
+            banner.SizeChanged += delegate(object sender, SizeChangedEventArgs e) { CompactBanner(e.NewSize.Width < BannerCompactBelow); };
             Children.Add(banner);
 
             // ================================================== le corps
@@ -545,7 +552,39 @@ namespace Marabook.App
         internal void ShowGeneralTabPublic() { _tabs.SelectedIndex = 0; } // sonde des champs cross-fiche (07/10)
         private ScrollViewer _generalScroll;
         private Button _backButton;
+        public const double BannerCompactBelow = 640;
+        private bool _bannerCompact;
+
+        private void CompactBanner(bool compact)
+        {
+            if (compact == _bannerCompact) return;
+            _bannerCompact = compact;
+            CompactToggle(_previewToggle, compact, "Mode wiki (F4)", "Votre fiche, mais en plus stylé");
+            CompactToggle(_genealogyButton, compact, "Généalogie (F2)", null);
+        }
+
+        private static void CompactToggle(ToggleButton toggle, bool compact, string label, string tip)
+        {
+            var row = toggle.Content as Panel;
+            if (row != null) foreach (var child in row.Children) if (child is TextBlock) child.IsVisible = !compact;
+            toggle.Padding = compact ? new Thickness(8, 4, 8, 4) : new Thickness(12, 4, 12, 4);
+            ToolTip.SetTip(toggle, compact ? (tip == null ? label : label + " — " + tip) : tip);
+            Avalonia.Automation.AutomationProperties.SetName(toggle, label);
+        }
+
+        internal bool BannerCompactForProbe { get { return _bannerCompact; } }
         internal Button BackButtonForProbe { get { return _backButton; } }
+        /// <summary>Sonde : de combien le titre dépasse sur les boutons de droite du bandeau (0 ou moins : il n'y touche pas).</summary>
+        internal double TitleWidthForProbe { get { return _titleLabel.Bounds.Width; } }
+        internal double TitleOverToolsForProbe
+        {
+            get
+            {
+                var end = _titleLabel.TranslatePoint(new Point(_titleLabel.Bounds.Width, 0), this);
+                var tools = _bannerTools.TranslatePoint(new Point(0, 0), this);
+                return end.HasValue && tools.HasValue ? end.Value.X - tools.Value.X : 0;
+            }
+        }
 
         /// <summary>Dans la vue scindée (21/11), « Retour » n'a pas où mener et le bandeau est étroit : le bouton s'efface.</summary>
         public bool BackShown
