@@ -64,8 +64,13 @@ namespace Marabook.Settings
         public static bool Acquired { get { return AppSettings.UniverseUnlocked || AppSettings.EverythingUnlocked; } }
 
         /// <summary>L'état de l'Univers pour ce projet, sous le profil en cours.</summary>
+        /// <summary>La fabrique des images d'aide montre l'écran verrouillé sans toucher aux réglages : un état
+        /// imposé, le temps d'une photo. Nul partout ailleurs.</summary>
+        public static State? Staged;
+
         public static State StateFor(Project project)
         {
+            if (Staged.HasValue) return Staged.Value;
             var profile = AppSettings.Profile;
             if (profile == Profiles.Writer)
                 return Acquired || UsedBy(project) ? State.Open : State.Locked;
@@ -93,6 +98,7 @@ namespace Marabook.Settings
         /// <summary>« 3 sur 5 ».</summary>
         public static string CountText(Project project)
         {
+            if (Staged.HasValue) return "3 sur " + Needed; // la photo de l'aide
             return Math.Min(CharacterCount(project), Needed) + " sur " + Needed;
         }
 

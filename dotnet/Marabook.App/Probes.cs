@@ -4462,8 +4462,11 @@ namespace Marabook.App
             Check(center != null && center.IsVisible && shell.HelpPage() == "centre-aide", "le Centre d'aide s'ouvre depuis la Pile, section Outils");
             Check(center.TileCountForProbe == book.TopicsFor(3).Count && center.TileCountForProbe >= 15, "sans profil, toutes les aides : " + center.TileCountForProbe + " tuiles");
             var questions = 0;
-            foreach (var section in book.Faq) questions += section.Steps.Count;
-            Check(center.QuestionCountForProbe == questions && questions >= 12, "la FAQ : " + center.QuestionCountForProbe + " questions");
+            // sans profil, le Centre montre ce que voit le niveau 3 : une question réservée aux Écrivain·es
+            // (« Pourquoi l'Univers est-il verrouillé ? », 26/12) n'y est pas
+            var writerOnly = 0;
+            foreach (var section in book.Faq) foreach (var question in section.Steps) { if (question.For(3)) questions++; else writerOnly++; }
+            Check(center.QuestionCountForProbe == questions && questions >= 12, "la FAQ : " + center.QuestionCountForProbe + " questions (et " + writerOnly + " réservée(s) à un autre niveau)");
             Shot(center, "aide-centre");
             AppSettings.Profile = Profiles.Publisher;
             center.Load(book);

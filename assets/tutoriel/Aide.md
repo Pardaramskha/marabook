@@ -19,6 +19,13 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
   * (image a-pile.jpg : nav:home ; highlight:pile)
   * La **pile**, à gauche, range tout le projet par sections. Un clic ouvre un élément, `Ctrl+,` en retrouve un par son nom, et `Ctrl+Maj+F` cherche un mot dans tout le projet.
   * Chaque élément peut s'ouvrir dans un **onglet** `Ctrl+T`. `Ctrl+1` et `Ctrl+2` rangent la pile et le rail quand vous voulez toute la place.
+  * Un clic sur le nom d'une **section** de la pile la replie ou la déplie, et Marabook s'en souvient d'un lancement à l'autre. La section Outils est repliée la toute première fois.
+  * Sur une page ouverte depuis une autre — une fiche, une frise, un plan, une carte, un outil de l'Atelier —, le bouton de **retour** est toujours en haut à gauche : une flèche et le nom de l'endroit où il vous ramène.
+
+* (1) L'Univers verrouillé
+  * (image a-univers-verrou.jpg : univers:verrou ; nav:astrolabe ; highlight:pile ; highlight:center)
+  * Au niveau Écrivain·e, la section **Univers** tient en une ligne, avec un cadenas, tant que vous n'avez pas créé **cinq fiches de personnages**. Un clic sur cette ligne montre le compte ; à la cinquième fiche, l'Astrolabe, la Chronologie et les Cartes apparaissent, et le restent.
+  * Un projet qui contient déjà un monde, une frise ou une carte montre son Univers, quel que soit le compte.
 
 # Les écrits
 (clé : ecrits)
@@ -56,6 +63,7 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
 * (23) L'onglet Gabarits & Format
   * (image l-gabarits.jpg : nav:book ; book-tab:Gabarits & Format ; highlight:center)
   * Le **format** fixe la taille des pages, les marges et le fond perdu de tout le Livre. Les **gabarits** décrivent les en-têtes et les pieds de page, recto et verso ; on les applique aux textes d'un clic droit — typiquement pour les sections avec ou sans numéro de page.
+  * Un **triangle d'alerte**, après le titre d'un texte ou du Livre, signale ce qui mérite un coup d'œil : un texte qui ne suit pas la mise en page du Livre, un chapitre ou un Livre qui finit sur une page impaire. Il n'y en a jamais qu'un par élément ; son infobulle donne toutes les raisons.
 
 * (123) L'onglet Styles
   * (image l-styles.jpg : nav:book ; book-tab:Styles ; highlight:center)
@@ -104,9 +112,10 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
   * (image ed-formatage.jpg : nav:chapter ; ribbon-tab:Formatage ; highlight:ribbon)
   * Les **repasses typographiques** : espaces insécables, guillemets, tirets de dialogue, points de suspension… Marabook vous montre l'avant et l'après côte à côte, et vous gardez ce que vous voulez.
 
-* (23) Mettre en page
+* (123) Mettre en page
   * (image ed-miseenpage.jpg : nav:chapter ; ribbon-tab:Mise en page ; highlight:ribbon)
-  * Marges, numéros de ligne, folio, repères de veuves et d'orphelines. Dans un Livre, la plupart de ces réglages sont grisés : c'est le Livre qui décide, depuis son onglet Gabarits & Format.
+  * Marges, taille de la page, colonnes, numéros de ligne et folio. Dans un Livre, la plupart de ces réglages sont grisés : c'est le Livre qui décide, depuis son onglet Gabarits & Format.
+  * À partir du niveau Éditeur·ice s'ajoutent les **repères d'impression** — fonds perdus, grille de lignes — et les marqueurs de **veuves et d'orphelines**, de petits « ¶ » dans la marge.
 
 * (123) Réviser et corriger
   * (image ed-correction.jpg : nav:chapter ; seed:correction ; ribbon-tab:Correction ; rail:correction ; highlight:ribbon ; highlight:rail-panel)
@@ -120,6 +129,12 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
 * (123) Prépresse
   * (image ed-prepresse.jpg : nav:chapter ; ribbon-tab:Prépresse ; highlight:ribbon)
   * L'aperçu des pages `Ctrl+Alt+P`, l'impression `Ctrl+P` et l'export de l'écrit ouvert. Pour un Livre entier, passez plutôt par le gestionnaire d'export `Ctrl+E`.
+  * L'**en-tête** et le **pied de page** de l'écrit se règlent ici aussi, au bout de l'onglet. Pour un écrit de Livre, ces deux boutons sont grisés : ils se règlent au niveau du Livre, dans Gabarits & Format.
+
+* (123) Quand le ruban manque de place
+  * (image ed-ruban-etroit.jpg : nav:chapter ; ribbon-tab:Texte ; ruban:etroit ; highlight:ribbon)
+  * Le ruban tient toujours sur une ligne. Dans une fenêtre étroite, les onglets qui ne tiennent plus se rangent derrière le bouton **« … »**, au bout de la rangée : choisissez-en un dans son menu, il s'ouvre et reprend sa place. Pages, Brouillon et Calme passent d'abord en icônes.
+  * Les outils qui ne tiennent plus passent, section par section, derrière le bouton **« ⋮ »** : son volet les montre tels quels, avec leurs listes et leurs bascules. Rien n'a disparu : c'est seulement rangé.
 
 # La recherche
 (clé : recherche)
