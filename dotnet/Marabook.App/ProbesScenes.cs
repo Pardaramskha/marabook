@@ -52,6 +52,10 @@ namespace Marabook.App
                 var pane = shell.SplitForProbe;
                 var left = shell.Editor.Composed;
                 var right = pane.TextForProbe;
+                // Ici on juge le partage du caret entre les deux volets, pas la fenêtre : en fenêtre visible, une sonde
+                // lancée d'un terminal n'est pas au premier plan et les deux carets s'éteindraient (25/12).
+                left.WindowActiveForProbe = true;
+                right.WindowActiveForProbe = true;
                 pane.ForcedKeyboard = true; // le clavier est dans le volet
                 left.RefreshCaretNow();
                 right.RefreshCaretNow();
@@ -60,6 +64,8 @@ namespace Marabook.App
                 left.RefreshCaretNow();
                 right.RefreshCaretNow();
                 Check(left.CaretShownForProbe && !right.CaretShownForProbe, "…clavier à gauche : c'est l'inverse — jamais deux carets à la fois");
+                left.WindowActiveForProbe = null;
+                right.WindowActiveForProbe = null;
                 pane.ForcedKeyboard = null;
                 shell.CloseSplit();
                 await Settle();

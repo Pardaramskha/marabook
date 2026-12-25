@@ -373,6 +373,13 @@ namespace Marabook.App
                         if (landed != null) Shot(shell, "images-4-capture-collee.png");
                     }
                     // Une image posée par une application sous le format « PNG » (navigateur, logiciel de dessin).
+                    // Sans écran seulement (25/12) : en fenêtre visible le presse-papiers est celui du SYSTÈME, qui ne
+                    // rend pas tel quel un format nommé posé par Avalonia (0 octet sur macOS) — là, la lecture auprès
+                    // du système se joue avec MARABOOK_PROBE_CLIPBOARD, ci-dessus.
+                    if (!ProbeInput.IsHeadless(top))
+                        Console.WriteLine("  fenêtre visible : l'image posée sous le format « PNG » n'est pas jouée (presse-papiers du système).");
+                    else
+                    {
                     var fromApp = ImageImport.Synthetic(320, 200, false, true);
                     var data = new Avalonia.Input.DataObject();
                     data.Set("PNG", fromApp);
@@ -387,14 +394,15 @@ namespace Marabook.App
                     var fromClipboard = composed.SelectedImage;
                     Check(fromClipboard != null && project.Images.Count == imagesNow + 1 && project.FindImage(fromClipboard.ImageId).Bytes.Length == fromApp.Length,
                         "Ctrl+V la colle dans l'écrit, à ses octets près");
+                    }
                     // Du texte dans le presse-papiers : c'est le texte qui est collé, comme avant.
                     await top.Clipboard.SetTextAsync("mot collé");
                     await Settle();
-                    imagesNow = project.Images.Count;
+                    var imagesBeforeText = project.Images.Count;
                     composed.PlaceCaret(1, 0, false);
                     await composed.PasteAsync();
                     await Settle();
-                    Check(project.Images.Count == imagesNow && text.Document.Paragraphs[1].ToPlainText().StartsWith("mot collé"), "avec du texte dans le presse-papiers, Ctrl+V colle le texte, comme avant");
+                    Check(project.Images.Count == imagesBeforeText && text.Document.Paragraphs[1].ToPlainText().StartsWith("mot collé"), "avec du texte dans le presse-papiers, Ctrl+V colle le texte, comme avant");
                 }
                 catch (Exception error) { Check(false, "le vrai presse-papiers : " + error.Message); }
             }

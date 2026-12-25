@@ -110,7 +110,7 @@ namespace Marabook.App
                 view.Focus();
                 await Settle();
                 var before = ProbeFlat(text);
-                Avalonia.Headless.HeadlessWindowExtensions.KeyTextInput(shell, "z");
+                ProbeInput.Type(shell, "z");
                 await Settle();
                 Check(ProbeFlat(text) != before, "le curseur dans l'écrit, une lettre tapée s'y écrit (témoin)");
 
@@ -145,7 +145,7 @@ namespace Marabook.App
                     for (var n = 0; n < lines.Length; n++)
                     {
                         if (n > 0) ProbeKeyPress(shell, Key.Enter, RawInputModifiers.None);
-                        foreach (var letter in lines[n]) Avalonia.Headless.HeadlessWindowExtensions.KeyTextInput(shell, letter.ToString());
+                        foreach (var letter in lines[n]) ProbeInput.Type(shell, letter.ToString());
                         await Settle();
                     }
                     var typed = ProbeFlat(dialogue).Replace('\u00A0', ' ').Replace('\u202F', ' ');
@@ -164,6 +164,12 @@ namespace Marabook.App
                 }
                 view = shell.GetVisualDescendants().OfType<ComposedView>().FirstOrDefault(delegate(ComposedView v) { return v.IsEffectivelyVisible; }) ?? view;
 
+                // Un accueil resté ouvert d'une sonde d'avant se referme AVANT les fenêtres ci-dessous (25/12) : en fenêtre
+                // visible, c'est à lui que le système rendait le focus quand l'aide se fermait, pas à l'éditeur.
+                var kept = ProbeOpenWindows().OfType<WelcomeWindow>().FirstOrDefault(); // (resté d'une sonde d'avant)
+                if (kept != null) ProbeButtonNames(kept, "l'accueil resté ouvert");
+                foreach (var old in ProbeOpenWindows().OfType<WelcomeWindow>()) old.Release();
+                await Settle();
                 var openers = new List<KeyValuePair<string, Action>>
                 {
                     new KeyValuePair<string, Action>("l'aide", delegate { shell.OpenHelpTopic(MainWindow.HelpBookNow().Topics[0], 0); }),
@@ -186,10 +192,10 @@ namespace Marabook.App
                         opener.Key + " : le focus est dans la fenêtre (" + (focused == null ? "rien" : focused.GetType().Name) + ")");
                     before = ProbeFlat(text);
                     ProbeKeyPress(window, Key.Z, RawInputModifiers.None);
-                    Avalonia.Headless.HeadlessWindowExtensions.KeyTextInput(window, "z");
+                    ProbeInput.Type(window, "z");
                     await Settle();
                     Check(ProbeFlat(text) == before, opener.Key + " : une lettre tapée ne change pas l'écrit derrière");
-                    Avalonia.Headless.HeadlessWindowExtensions.KeyPress(window, Key.Escape, RawInputModifiers.None); // (fermée, elle ne reçoit plus le relâchement)
+                    ProbeInput.Down(window, Key.Escape, RawInputModifiers.None); // (fermée, elle ne reçoit plus le relâchement)
                     for (var i = 0; i < 3; i++) await Settle();
                     var closed = !ProbeOpenWindows().Contains(window);
                     Check(closed, opener.Key + " : Échap ferme la fenêtre");
@@ -202,10 +208,6 @@ namespace Marabook.App
                 // L'accueil n'a pas l'habit des dialogues, mais il s'ouvre aussi par-dessus l'éditeur.
                 view.Focus();
                 await Settle();
-                var kept = ProbeOpenWindows().OfType<WelcomeWindow>().FirstOrDefault(); // (resté d'une sonde d'avant)
-                if (kept != null) ProbeButtonNames(kept, "l'accueil resté ouvert");
-                foreach (var old in ProbeOpenWindows().OfType<WelcomeWindow>()) old.Release();
-                await Settle();
                 shell.ShowWelcome();
                 for (var i = 0; i < 4; i++) await Settle();
                 var welcome = ProbeOpenWindows().OfType<WelcomeWindow>().FirstOrDefault();
@@ -217,7 +219,7 @@ namespace Marabook.App
                     Check(held != null && (ReferenceEquals(held, welcome) || welcome.IsVisualAncestorOf(held)), "l'accueil : le focus est dans la fenêtre (" + (held == null ? "rien" : held.GetType().Name) + ")");
                     before = ProbeFlat(text);
                     ProbeKeyPress(welcome, Key.Z, RawInputModifiers.None);
-                    Avalonia.Headless.HeadlessWindowExtensions.KeyTextInput(welcome, "z");
+                    ProbeInput.Type(welcome, "z");
                     await Settle();
                     Check(ProbeFlat(text) == before, "l'accueil : une lettre tapée ne change pas l'écrit derrière");
                     // (Son voile retire le focus à l'éditeur dès l'ouverture : il n'y a rien à lui rendre.)

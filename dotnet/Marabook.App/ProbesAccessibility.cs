@@ -152,6 +152,8 @@ namespace Marabook.App
                 view.MoveCaretForProbe(0, 3);
                 await Settle();
                 Check(Math.Abs(view.CaretWidthForProbe - 1.4) < 0.01, "le curseur de l'éditeur a son épaisseur d'origine");
+                // Le caret se juge fenêtre devant : en fenêtre visible, la sonde lancée d'un terminal ne l'est pas (25/12).
+                view.WindowActiveForProbe = true;
                 prefs.SetAccessForProbe("thick-caret", true);
                 prefs.SetAccessForProbe("steady-caret", true);
                 prefs.SetAccessForProbe("underline-links", true);
@@ -178,6 +180,7 @@ namespace Marabook.App
                 var blinked = false;
                 for (var i = 0; i < 12; i++) { await Task.Delay(150); if (!view.CaretShownForProbe) blinked = true; }
                 Check(Math.Abs(view.CaretWidthForProbe - 1.4) < 0.01 && blinked, "…décochés, le curseur redevient fin et clignote");
+                view.WindowActiveForProbe = null;
 
                 // ------------------------------------------------ le lecteur d'écran
                 Check(ScreenReader.DescribeMove("Voici Keira au port.", 0, 0, 0, 1, 0, 20, false) == "o" && ScreenReader.DescribeMove("Voici Keira au port.", 0, 4, 0, 5, 0, 20, false) == "espace" && ScreenReader.DescribeMove("Voici Keira au port.", 0, 6, 0, 5, 0, 20, false) == "espace"

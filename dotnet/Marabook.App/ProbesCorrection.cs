@@ -26,14 +26,13 @@ namespace Marabook.App
     {
         private static void ProbeMouse(TopLevel top, Point point, MouseButton button, bool down)
         {
-            if (down) Avalonia.Headless.HeadlessWindowExtensions.MouseDown(top, point, button, RawInputModifiers.None);
-            else Avalonia.Headless.HeadlessWindowExtensions.MouseUp(top, point, button, RawInputModifiers.None);
+            ProbeInput.Button(top, point, button, down);
         }
 
         /// <summary>Un clic d'auteur : la pression, le temps d'un doigt (les tâches de fond passent), le relâchement.</summary>
         private static async Task ProbeClick(TopLevel top, Point point, MouseButton button)
         {
-            Avalonia.Headless.HeadlessWindowExtensions.MouseMove(top, point, RawInputModifiers.None);
+            ProbeInput.MoveTo(top, point);
             ProbeMouse(top, point, button, true);
             await Task.Delay(140);
             await Dispatcher.UIThread.InvokeAsync(delegate { }, DispatcherPriority.Background);

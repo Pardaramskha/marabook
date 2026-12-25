@@ -28,8 +28,7 @@ namespace Marabook.App
 
         private static void ProbeKeyPress(TopLevel top, Key key, RawInputModifiers modifiers)
         {
-            Avalonia.Headless.HeadlessWindowExtensions.KeyPress(top, key, modifiers);
-            Avalonia.Headless.HeadlessWindowExtensions.KeyRelease(top, key, modifiers);
+            ProbeInput.Press(top, key, modifiers); // sûr en fenêtre visible comme sans écran (25/12)
         }
 
         private static bool HitsInside(TopLevel top, Control control, out Point center)
@@ -271,7 +270,7 @@ namespace Marabook.App
                 var editorLeft = shell.Editor.TranslatePoint(new Point(0, 0), top);
                 Check(editorLeft != null && center.X - editorLeft.Value.X < 80 && center.Y > editorLeft.Value.Y + shell.Editor.Bounds.Height - 80, "…en bas à GAUCHE de l'écrit (" + Math.Round(center.X - (editorLeft == null ? 0 : editorLeft.Value.X)) + " px du bord)");
                 Shot(shell.Editor, "lot0212-retour-en-haut.png");
-                Avalonia.Headless.HeadlessWindowExtensions.MouseMove(top, center, RawInputModifiers.None);
+                ProbeInput.MoveTo(top, center);
                 await Settle();
                 Check(topButton != null && topButton.IsPointerOver, "survolé, c'est le bouton entier qui s'éclaire");
                 Shot(shell.Editor, "lot0212-retour-en-haut-survol.png");
@@ -280,8 +279,8 @@ namespace Marabook.App
                 Shot(top as Control, "lot0212-retour-en-haut-infobulle.png");
                 ToolTip.SetIsOpen(topFloat, false);
                 await Settle();
-                Avalonia.Headless.HeadlessWindowExtensions.MouseDown(top, center, MouseButton.Left, RawInputModifiers.None);
-                Avalonia.Headless.HeadlessWindowExtensions.MouseUp(top, center, MouseButton.Left, RawInputModifiers.None);
+                ProbeInput.Button(top, center, MouseButton.Left, true);
+                ProbeInput.Button(top, center, MouseButton.Left, false);
                 await Task.Delay(160);
                 await Dispatcher.UIThread.InvokeAsync(delegate { }, DispatcherPriority.Background);
                 var midway = composed.Offset.Y;

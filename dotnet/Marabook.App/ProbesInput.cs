@@ -24,6 +24,9 @@ namespace Marabook.App
         private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         private static object _mouse;
 
+        /// <summary>Vrai sans écran : la fenêtre, son clavier, sa souris et son presse-papiers sont ceux de la sonde.</summary>
+        public static bool IsHeadless(TopLevel top) { return top != null && Headless(top); }
+
         private static bool Headless(TopLevel top)
         {
             var impl = top.PlatformImpl;
@@ -152,6 +155,40 @@ namespace Marabook.App
             var down = RawKey(top, RawKeyEventType.KeyDown, key, modifiers);
             if (top.PlatformImpl != null) RawKey(top, RawKeyEventType.KeyUp, key, modifiers);
             return down;
+        }
+
+        /// <summary>La souris déplacée à ce point de la fenêtre (25/12 : sûr en fenêtre visible comme sans écran).</summary>
+        public static bool MoveTo(TopLevel top, Point point)
+        {
+            if (top == null) return false;
+            if (Headless(top)) { Avalonia.Headless.HeadlessWindowExtensions.MouseMove(top, point, RawInputModifiers.None); return true; }
+            return RawPointer(top, RawPointerEventType.Move, point, RawInputModifiers.None);
+        }
+
+        /// <summary>Un bouton de la souris enfoncé ou relâché à ce point de la fenêtre.</summary>
+        public static bool Button(TopLevel top, Point point, MouseButton button, bool down)
+        {
+            if (top == null) return false;
+            if (Headless(top))
+            {
+                if (down) Avalonia.Headless.HeadlessWindowExtensions.MouseDown(top, point, button, RawInputModifiers.None);
+                else Avalonia.Headless.HeadlessWindowExtensions.MouseUp(top, point, button, RawInputModifiers.None);
+                return true;
+            }
+            var right = button == MouseButton.Right;
+            var middle = button == MouseButton.Middle;
+            var type = down ? (right ? RawPointerEventType.RightButtonDown : middle ? RawPointerEventType.MiddleButtonDown : RawPointerEventType.LeftButtonDown)
+                            : (right ? RawPointerEventType.RightButtonUp : middle ? RawPointerEventType.MiddleButtonUp : RawPointerEventType.LeftButtonUp);
+            var held = !down ? RawInputModifiers.None : right ? RawInputModifiers.RightMouseButton : middle ? RawInputModifiers.MiddleMouseButton : RawInputModifiers.LeftMouseButton;
+            return RawPointer(top, type, point, held);
+        }
+
+        /// <summary>Une touche enfoncée, sans relâchement (une fenêtre fermée par la touche ne le recevrait plus).</summary>
+        public static bool Down(TopLevel top, Key key, RawInputModifiers modifiers)
+        {
+            if (top == null) return false;
+            if (Headless(top)) { Avalonia.Headless.HeadlessWindowExtensions.KeyPress(top, key, modifiers); return true; }
+            return RawKey(top, RawKeyEventType.KeyDown, key, modifiers);
         }
 
         /// <summary>Un texte tapé au clavier, dans cette fenêtre : il va au contrôle qui a le focus.</summary>
