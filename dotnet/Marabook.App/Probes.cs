@@ -3266,8 +3266,10 @@ namespace Marabook.App
             try
             {
                 Check(!Profiles.Chosen && Profiles.Enabled(Profiles.Sheets) && Profiles.Enabled(Profiles.BookFormat), "sans profil choisi, tout est actif");
-                Check(Profiles.HiddenBy(Profiles.Writer).Length == 9 && Profiles.HiddenBy(Profiles.Publisher).Length == 4 && Profiles.HiddenBy(Profiles.Everything).Length == 0,
-                    "les profils prédéfinis cachent 9, 4 et 0 fonctionnalités");
+                // 26/12 : l'Écrivain·e cache une fonction de plus, l'Univers, tant que cinq personnages ne l'ont pas ouvert.
+                var writerHides = UniverseLock.Acquired ? 9 : 10;
+                Check(Profiles.HiddenBy(Profiles.Writer).Length == writerHides && Profiles.HiddenBy(Profiles.Publisher).Length == 4 && Profiles.HiddenBy(Profiles.Everything).Length == 0,
+                    "les profils prédéfinis cachent " + writerHides + ", 4 et 0 fonctionnalités (l'Univers compte tant qu'il est verrouillé)");
 
                 Profiles.Choose(Profiles.Publisher);
                 await Settle();

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
+using Marabook.Settings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -441,19 +442,12 @@ namespace Marabook.App
         public static bool ProfilerUnlocked(Project project)
         {
             if (project == null) return false;
-            bool character = false, text = false;
+            if (UniverseLock.CharacterCount(project) < 1) return false; // le même compte que le verrou de l'Univers (26/12)
             foreach (var item in project.AllItems())
             {
-                if (item.IsCategory) continue;
+                if (item.IsCategory || !item.IsStory) continue;
                 var root = item.RootCategory();
-                if (root != null && root.CategoryKey == Project.KeyTrash) continue;
-                if (item.IsStory && root != null && root.CategoryKey == Project.KeyWritings) text = true;
-                else if (item.Kind == ItemKind.Sheet)
-                {
-                    var category = project.TopSheetCategoryOf(item);
-                    if (category != null && Achievements.IsCharacterCategory(category.Name)) character = true;
-                }
-                if (character && text) return true;
+                if (root != null && root.CategoryKey == Project.KeyWritings) return true;
             }
             return false;
         }
@@ -466,18 +460,11 @@ namespace Marabook.App
             var locked = ProfilerShown && !ProfilerUnlocked(_project);
             if (_lock == null && locked)
             {
-                var column = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 6, Tag = "profiler-lock" };
-                var padlock = Icons.Make("padlock", 54, Chrome.SoftText) as Control;
-                if (padlock != null) { padlock.HorizontalAlignment = HorizontalAlignment.Center; padlock.Margin = new Thickness(0, 0, 0, 10); column.Children.Add(padlock); }
-                column.Children.Add(new TextBlock { Text = "Tableau verrouillé", Foreground = Chrome.Ink, FontSize = 18, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
-                column.Children.Add(new TextBlock { Text = "Créez au moins un personnage et un écrit pour utiliser le profiler", Foreground = Chrome.SoftText, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap });
-                var link = Buttons.Text("Aller aux Fiches", "Ouvrir la bibliothèque des fiches", Buttons.Compact, Buttons.Look.Outline);
-                link.HorizontalAlignment = HorizontalAlignment.Center;
-                link.Margin = new Thickness(0, 10, 0, 0);
-                link.Tag = "profiler-sheets";
-                link.Click += delegate { var handler = SheetsRequested; if (handler != null) handler(); };
-                column.Children.Add(link);
-                _lock = column;
+                // Le composant commun aux écrans verrouillés (26/12) : le même que l'Univers.
+                var screen = new LockScreen("profiler-lock", "profiler-sheets", "Aller aux Fiches", "Ouvrir la bibliothèque des fiches");
+                screen.Set("Tableau verrouillé", "Créez au moins un personnage et un écrit pour utiliser le profiler", null);
+                screen.ButtonClicked += delegate { var handler = SheetsRequested; if (handler != null) handler(); };
+                _lock = screen;
                 var host = _matrixHost.Parent as Panel;
                 if (host != null) host.Children.Add(_lock);
             }

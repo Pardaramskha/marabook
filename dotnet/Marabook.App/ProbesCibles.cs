@@ -52,6 +52,7 @@ namespace Marabook.App
             T("genealogie", "arbres généalogiques, liens de parenté", delegate (MainWindow shell) { return ProbeGenealogyBonds(); }),
             T("scenes", "scènes, modèles de projet", ProbeScenes),
             T("scindee", "vue scindée", ProbeSplit),
+            T("interface", "interface allégée (26/12) : Univers verrouillé, Pile, ruban, retours, alertes", ProbeInterface),
             T("profils", "profils d'utilisation, sections de la Pile", ProbeProfiles),
             T("bulles", "infobulles", ProbeTips),
             T("museum", "Muséum des skins", ProbeMuseum),

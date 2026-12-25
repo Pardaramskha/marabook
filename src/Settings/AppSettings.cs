@@ -228,6 +228,8 @@ namespace Marabook.Settings
         public static string Profile;
         /// <summary>Les fonctionnalités décochées du profil « Moi-même » (clés de Profiles.Features).</summary>
         public static HashSet<string> HiddenFeatures = new HashSet<string>();
+        /// <summary>L'Univers est ouvert pour de bon (26/12) : cinq fiches de personnages ont été créées en profil Écrivain·e (UniverseLock).</summary>
+        public static bool UniverseUnlocked;
         public static string DefaultAuthor = "";
         public static string DefaultPublisher = "";
         public static string DefaultCollection = "";
@@ -789,6 +791,7 @@ namespace Marabook.Settings
                 var profile = Json.AsString(Json.Field(root, "profile"));
                 Profile = profile != null && Profiles.Find(profile) != null ? profile : null;
                 Profiles.LoadHidden(Json.AsStringList(Json.Field(root, "hiddenFeatures")));
+                UniverseUnlocked = Json.AsBool(Json.Field(root, "universeUnlocked"), false);
                 DefaultAuthor = Json.AsString(Json.Field(root, "defaultAuthor")) ?? "";
                 DefaultPublisher = Json.AsString(Json.Field(root, "defaultPublisher")) ?? "";
                 DefaultCollection = Json.AsString(Json.Field(root, "defaultCollection")) ?? "";
@@ -1032,6 +1035,7 @@ namespace Marabook.Settings
                 if (GlobalStyles != null) root["globalStyles"] = Persistence.PlotFile.BuildStyles(GlobalStyles);
                 if (GlobalStylesStamp.Length > 0) root["globalStylesStamp"] = GlobalStylesStamp;
                 if (Profile != null) root["profile"] = Profile;
+                if (UniverseUnlocked) root["universeUnlocked"] = true;
                 if (HiddenFeatures.Count > 0) root["hiddenFeatures"] = new List<object>(new List<string>(HiddenFeatures).ToArray());
                 if (DefaultAuthor.Length > 0) root["defaultAuthor"] = DefaultAuthor;
                 if (DefaultPublisher.Length > 0) root["defaultPublisher"] = DefaultPublisher;
