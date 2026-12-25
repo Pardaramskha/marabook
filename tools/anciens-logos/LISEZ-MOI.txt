@@ -7,3 +7,10 @@ Pour le remettre : copier marabook-2026-09.png vers assets\marabook.png et
 app-2026-09.ico vers tools\app.ico (ou relancer tools\make-icon.ps1), puis
 rebâtir. Les icônes macOS (.icns) sont tirées de assets\marabook.png à la
 publication.
+
+plot-file-2026-11.png  l'icône des fichiers .plot jusqu'au 25/12/2026, 512 px
+plot-2026-11.ico       son icône Windows
+
+Pour la remettre : les copier vers assets\plot-file.png et assets\plot.ico.
+Depuis le 25/12, chaque type de fichier a la sienne : assets\<type>-file.png
+et assets\<type>.ico (plot, beta, loupe, marag, mdlc, tea).

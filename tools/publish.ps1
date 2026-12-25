@@ -116,8 +116,10 @@ Get-ChildItem $payload -Filter '*.pdb' | Remove-Item -Force
 
 # 2. ce qui accompagne l'exécutable
 $fichiers = @('VERSION', 'marabook.stargazer.json', 'LICENSE', 'APPROVISIONNEMENT.md',
-              (Join-Path 'assets' 'background.jpg'), (Join-Path 'assets' 'plot.ico'),
-              (Join-Path 'assets' 'plot-file.png'), (Join-Path 'assets' 'marabook.png'))
+              (Join-Path 'assets' 'background.jpg'), (Join-Path 'assets' 'marabook.png'))
+# Les icônes des types de fichiers (25/12) : <type>.ico (Windows) et <type>-file.png (Linux, source des .icns).
+$types = @('plot', 'beta', 'loupe', 'marag', 'mdlc', 'tea')
+foreach ($t in $types) { $fichiers += (Join-Path 'assets' "$t.ico"); $fichiers += (Join-Path 'assets' "$t-file.png") }
 foreach ($f in $fichiers) { Copier $f $payload }
 $dossiers = @((Join-Path 'assets' 'achievements'), (Join-Path 'assets' 'tutoriel'), 'dict', 'grammalecte')
 if ($ridWindows) { $dossiers += 'python' }
@@ -207,8 +209,9 @@ if ($ridMac) {
     $contents = Join-Path $bundle 'Contents'
     $resources = Join-Path $contents 'Resources'
     New-Item -ItemType Directory -Force $resources | Out-Null
-    Icns (Join-Path 'assets' 'marabook.png') (Join-Path $resources 'Marabook.icns')
-    Icns (Join-Path 'assets' 'plot-file.png') (Join-Path $resources 'plot.icns')
+    # 24/12 : source à la grille d'Apple (1024 px, forme de 824 px) — sans elle, le Dock pose l'icône sur une plaque blanche.
+    Icns (Join-Path 'assets' 'marabook-mac.png') (Join-Path $resources 'Marabook.icns')
+    foreach ($t in $types) { Icns (Join-Path 'assets' "$t-file.png") (Join-Path $resources "$t.icns") }
     # CFBundleShortVersionString veut des nombres (1.0.3) ; la version
     # complète, suffixe compris (1.0.3-patch-b), va dans CFBundleVersion.
     $courte = ($version -split '-')[0]
@@ -276,7 +279,7 @@ if ($ridMac) {
         <string>beta</string>
       </array>
       <key>CFBundleTypeIconFile</key>
-      <string>plot.icns</string>
+      <string>beta.icns</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
@@ -295,7 +298,7 @@ if ($ridMac) {
       <key>UTTypeDescription</key>
       <string>Relecture Marabook</string>
       <key>UTTypeIconFile</key>
-      <string>plot.icns</string>
+      <string>beta.icns</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>
@@ -324,6 +327,84 @@ if ($ridMac) {
         <key>public.filename-extension</key>
         <array>
           <string>plot</string>
+        </array>
+      </dict>
+    </dict>
+    <!-- Les types qui ne s'ouvrent pas d'un double-clic (25/12) : un nom et une icône ; ils s'importent depuis Marabook. -->
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.pardaramskha.marabook.loupe</string>
+      <key>UTTypeDescription</key>
+      <string>Fiche de relecture Marabook</string>
+      <key>UTTypeIconFile</key>
+      <string>loupe.icns</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>loupe</string>
+        </array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.pardaramskha.marabook.marag</string>
+      <key>UTTypeDescription</key>
+      <string>Gabarit de page Marabook</string>
+      <key>UTTypeIconFile</key>
+      <string>marag.icns</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>marag</string>
+          <string>usgab</string>
+        </array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.pardaramskha.marabook.mdlc</string>
+      <key>UTTypeDescription</key>
+      <string>Module Marabook</string>
+      <key>UTTypeIconFile</key>
+      <string>mdlc.icns</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>mdlc</string>
+        </array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.pardaramskha.marabook.tea</string>
+      <key>UTTypeDescription</key>
+      <string>Carte Mental-o</string>
+      <key>UTTypeIconFile</key>
+      <string>tea.icns</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.data</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>tea</string>
         </array>
       </dict>
     </dict>

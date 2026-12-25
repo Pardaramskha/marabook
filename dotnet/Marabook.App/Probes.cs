@@ -3266,8 +3266,10 @@ namespace Marabook.App
             try
             {
                 Check(!Profiles.Chosen && Profiles.Enabled(Profiles.Sheets) && Profiles.Enabled(Profiles.BookFormat), "sans profil choisi, tout est actif");
-                Check(Profiles.HiddenBy(Profiles.Writer).Length == 9 && Profiles.HiddenBy(Profiles.Publisher).Length == 4 && Profiles.HiddenBy(Profiles.Everything).Length == 0,
-                    "les profils prédéfinis cachent 9, 4 et 0 fonctionnalités");
+                // 26/12 : l'Écrivain·e cache une fonction de plus, l'Univers, tant que cinq personnages ne l'ont pas ouvert.
+                var writerHides = UniverseLock.Acquired ? 10 : 11; // 26/12 : + les repères d'impression
+                Check(Profiles.HiddenBy(Profiles.Writer).Length == writerHides && Profiles.HiddenBy(Profiles.Publisher).Length == 4 && Profiles.HiddenBy(Profiles.Everything).Length == 0,
+                    "les profils prédéfinis cachent " + writerHides + ", 4 et 0 fonctionnalités (l'Univers compte tant qu'il est verrouillé)");
 
                 Profiles.Choose(Profiles.Publisher);
                 await Settle();
@@ -4173,17 +4175,27 @@ namespace Marabook.App
             {
                 shell.Binder.SelectItem(inBook.Id, true);
                 await Settle();
-                Check(!editor.DecorTabEnabledForProbe && !editor.PageGridEnabledForProbe, "un écrit de livre (« " + inBook.Title + " ») : l'onglet Gabarit, les marges et la taille sont grisés");
-                // Le libellé de l'onglet grisé se distingue (29/10, Rémi) : encre pâle, opacité réduite ; Texte reste tel quel.
-                var tabs = shell.GetVisualDescendants().OfType<TabItem>().ToList();
-                var decor = tabs.FirstOrDefault(t => (t.Header as string) == "Gabarit");
-                var texte = tabs.FirstOrDefault(t => (t.Header as string) == "Texte");
-                var decorBg = decor == null ? null : decor.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "Bg");
+                // 26/12 : l'onglet Gabarit a rejoint Prépresse — sa section seule est grisée, avec l'infobulle des marges.
+                // (La vérification du libellé d'onglet « Gabarit » en gris clair est partie avec l'onglet.)
+                Check(!editor.RibbonTabHeadersForProbe.Contains("Gabarit"), "l'onglet Gabarit n'existe plus (" + editor.RibbonTabHeadersForProbe + ")");
+                editor.SelectRibbonTabForProbe("Prépresse");
+                await Settle();
+                var decorSection = editor.DecorSectionForProbe;
+                Check(!editor.DecorSectionEnabledForProbe && !editor.PageGridEnabledForProbe && decorSection.Opacity < 1
+                    && (ToolTip.GetTip(decorSection) as string) == "Réglés au niveau du livre (Gabarits & Format)",
+                    "un écrit de livre (« " + inBook.Title + " ») : l'en-tête et le pied de page, les marges et la taille sont grisés, avec l'infobulle du livre");
+                var headerBtn = FindButton(shell, "Éditer l'en-tête…");
+                var previewBtn = FindButton(shell, "Aperçu des pages");
+                var exportBtn = FindButton(shell, "Exporter l'écrit…");
+                var printBtn = FindButton(shell, "Imprimer");
+                Check(headerBtn != null && !headerBtn.IsEffectivelyEnabled && previewBtn != null && previewBtn.IsEffectivelyEnabled && exportBtn != null && exportBtn.IsEffectivelyEnabled && printBtn != null && printBtn.IsEffectivelyEnabled,
+                    "…dans Prépresse, seule cette section est grisée : l'aperçu, l'impression et l'export restent actifs");
+                var texte = shell.GetVisualDescendants().OfType<TabItem>().FirstOrDefault(t => (t.Header as string) == "Texte");
                 var texteBg = texte == null ? null : texte.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "Bg");
-                Check(decorBg != null && ReferenceEquals(Avalonia.Controls.Documents.TextElement.GetForeground(decorBg), Chrome.FaintText) && decorBg.Opacity < 1,
-                    "…le libellé « Gabarit » passe en gris clair (encre pâle, opacité " + (decorBg == null ? "?" : decorBg.Opacity.ToString("0.00")) + ")");
                 Check(texteBg != null && texte.IsEffectivelyEnabled && texteBg.Opacity >= 1 && !ReferenceEquals(Avalonia.Controls.Documents.TextElement.GetForeground(texteBg), Chrome.FaintText),
                     "…« Texte » garde son encre (actif : " + (texte == null ? "?" : texte.IsEffectivelyEnabled.ToString()) + ", opacité " + (texteBg == null ? "?" : texteBg.Opacity.ToString("0.00")) + ")");
+                editor.SelectRibbonTabForProbe("Formatage"); // l'onglet où la sonde était, et où vit « Typographie »
+                await Settle();
                 var typographyBtn = FindButton(shell, "Typographie");
                 Check(typographyBtn != null && typographyBtn.IsEffectivelyEnabled, "…les boutons du ruban restent actifs (Typographie : " + (typographyBtn == null ? "absent" : typographyBtn.IsEffectivelyEnabled.ToString()) + ")");
             }
@@ -4192,7 +4204,8 @@ namespace Marabook.App
             {
                 shell.Binder.SelectItem(outside.Id, true);
                 await Settle();
-                Check(editor.DecorTabEnabledForProbe && editor.PageGridEnabledForProbe, "un écrit hors livre (« " + outside.Title + " ») : Gabarit, marges et taille restent actifs");
+                Check(editor.DecorSectionEnabledForProbe && editor.PageGridEnabledForProbe && editor.DecorSectionForProbe.Opacity >= 1 && ToolTip.GetTip(editor.DecorSectionForProbe) == null,
+                    "un écrit hors livre (« " + outside.Title + " ») : l'en-tête et le pied de page, les marges et la taille restent actifs");
             }
             else Console.WriteLine("  (aucun écrit hors livre dans la démo : l'inverse n'est pas vérifié)");
             // — Veuves/Orphelines.
@@ -4449,8 +4462,11 @@ namespace Marabook.App
             Check(center != null && center.IsVisible && shell.HelpPage() == "centre-aide", "le Centre d'aide s'ouvre depuis la Pile, section Outils");
             Check(center.TileCountForProbe == book.TopicsFor(3).Count && center.TileCountForProbe >= 15, "sans profil, toutes les aides : " + center.TileCountForProbe + " tuiles");
             var questions = 0;
-            foreach (var section in book.Faq) questions += section.Steps.Count;
-            Check(center.QuestionCountForProbe == questions && questions >= 12, "la FAQ : " + center.QuestionCountForProbe + " questions");
+            // sans profil, le Centre montre ce que voit le niveau 3 : une question réservée aux Écrivain·es
+            // (« Pourquoi l'Univers est-il verrouillé ? », 26/12) n'y est pas
+            var writerOnly = 0;
+            foreach (var section in book.Faq) foreach (var question in section.Steps) { if (question.For(3)) questions++; else writerOnly++; }
+            Check(center.QuestionCountForProbe == questions && questions >= 12, "la FAQ : " + center.QuestionCountForProbe + " questions (et " + writerOnly + " réservée(s) à un autre niveau)");
             Shot(center, "aide-centre");
             AppSettings.Profile = Profiles.Publisher;
             center.Load(book);

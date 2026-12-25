@@ -310,8 +310,8 @@ namespace Marabook.App
                 });
             var red = critical && !ok;
             var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3), Tag = tag };
-            var icon = Icons.Make(ok ? "check-square-bold" : "warning-fill", 14,
-                ok ? (IBrush)Chrome.Ok : red ? Chrome.Danger : new SolidColorBrush(Color.FromRgb(230, 126, 34))) as Control;
+            var icon = ok ? Icons.Make("check-square-bold", 14, Chrome.Ok) as Control
+                : Alerts.Make(14, red ? AlertLevel.Blocking : AlertLevel.Check); // l'icône d'alerte commune (26/12)
             if (icon != null)
             {
                 icon.VerticalAlignment = VerticalAlignment.Top;

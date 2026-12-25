@@ -4,6 +4,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Marabook.Model;
+using Marabook.Settings;
 
 namespace Marabook.App
 {
@@ -121,6 +122,15 @@ namespace Marabook.App
             _astrolabeHub.OtherPageRequested += delegate { SelectRoot(Project.KeyTimelines); };
             center.Children.Add(_astrolabeHub);
 
+            // L'Univers fermé (26/12) : l'écran verrouillé de l'Écrivain·e, et celui de « Moi-même » qui l'a décoché.
+            _universeLock = new LockScreen("universe-lock", "universe-sheets", "Aller aux Fiches", "Ouvrir la bibliothèque des fiches") { IsVisible = false };
+            _universeLock.ButtonClicked += delegate { SelectRoot(Project.KeySheets); };
+            center.Children.Add(_universeLock);
+            _universeHidden = new LockScreen("universe-hidden", "universe-preferences", "Ouvrir les Préférences", "Préférences › Profil : la case « Univers »") { IsVisible = false };
+            _universeHidden.Set("Univers masqué", "Cochez « Univers » dans Préférences › Profil pour retrouver l'Astrolabe, la Chronologie et les Cartes.", null);
+            _universeHidden.ButtonClicked += delegate { OpenPreferences(); };
+            center.Children.Add(_universeHidden);
+
             _mapView = new MapView { IsVisible = false };
             _mapView.Edited += delegate
             {
@@ -153,6 +163,68 @@ namespace Marabook.App
         internal MapView MapForProbe { get { return _mapView; } }
         internal MapsHubView MapsHubForProbe { get { return _mapsHub; } }
         internal TimelineHubView AstrolabeHubForProbe { get { return _astrolabeHub; } }
+
+        private LockScreen _universeLock, _universeHidden;
+        internal LockScreen UniverseLockForProbe { get { return _universeLock; } }
+        internal LockScreen UniverseHiddenForProbe { get { return _universeHidden; } }
+
+        /// <summary>L'écran de l'Univers fermé, à la place de la page demandée (26/12) : le cadenas et le compte
+        /// des personnages en Écrivain·e, le renvoi aux Préférences pour « Moi-même ». Faux si l'Univers est ouvert.</summary>
+        private bool ShowUniverseLockIfClosed()
+        {
+            var state = UniverseLock.StateFor(_project);
+            if (state == UniverseLock.State.Open) return false;
+            _editor.Clear();
+            _sheetView.Clear();
+            if (state == UniverseLock.State.Locked)
+            {
+                _universeLock.Set("Univers verrouillé", "Créez cinq fiches de personnages pour ouvrir l'Astrolabe, la Chronologie et les Cartes.", UniverseLock.CountText(_project));
+                _universeLock.IsVisible = true;
+                _universeLock.Focus();
+            }
+            else
+            {
+                _universeHidden.IsVisible = true;
+                _universeHidden.Focus();
+            }
+            return true;
+        }
+
+        /// <summary>Une porte dérobée vers l'Univers fermé (26/12) : une page demandée sans ligne dans la Pile.</summary>
+        private void OnUniverseBlocked()
+        {
+            if (_project == null) return;
+            CommitActive();
+            HideCenterViews();
+            ShowUniverseLockIfClosed();
+        }
+
+        /// <summary>Le cinquième personnage (26/12) : l'ouverture s'enregistre dans les réglages, un seul avis le dit,
+        /// la Pile montre la section — et la page demandée remplace l'écran verrouillé s'il était devant.</summary>
+        internal int UniverseAvisForProbe;
+
+        private void OnUniverseUnlocked()
+        {
+            UniverseAvisForProbe++;
+            AppSettings.Save();
+            ShowToast(null, "Univers déverrouillé", "Cinq personnages créés", "L'Astrolabe, la Chronologie et les Cartes sont ouverts dans la Pile.", 7, false);
+            Profiles.Notify();
+        }
+
+        /// <summary>L'Univers a changé d'état (profil, cinquième personnage) : l'écran verrouillé suit.</summary>
+        private void RefreshUniverseLock()
+        {
+            if (_universeLock == null || _project == null) return;
+            var shown = _universeLock.IsVisible || _universeHidden.IsVisible;
+            var covered = UniverseLock.Covers(_current);
+            if (shown && UniverseLock.IsOpen(_project))
+            {
+                // l'Univers vient de s'ouvrir : la page demandée, ou l'Astrolabe pour une porte dérobée
+                if (covered) ShowItem(_current); else { HideCenterViews(); SelectRoot(Project.KeyAstrolabe); }
+            }
+            else if (shown) { HideCenterViews(); ShowUniverseLockIfClosed(); }
+            else if (covered && !UniverseLock.IsOpen(_project)) ShowItem(_current); // une page de l'Univers ouverte, que le profil ferme
+        }
 
         private void SelectRoot(string key)
         {

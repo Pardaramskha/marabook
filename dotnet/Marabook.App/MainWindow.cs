@@ -767,6 +767,8 @@ namespace Marabook.App
             _binder.JournalRequested += ShowJournal;
             _binder.PreferencesRequested += OpenPreferences; // l'engrenage du pied de Pile (26/11)
             _binder.GraphRequested += ShowGraph; // le graphe relationnel (1.1.0)
+            _binder.UniverseUnlocked += OnUniverseUnlocked; // le cinquième personnage (26/12)
+            _binder.UniverseBlocked += OnUniverseBlocked;
             _binder.ExportSheetRequested += delegate(BinderItem item) { ExportEncyclopedia(Exchange.EncyclopediaSelection.Sheet(item.Id)); }; // l'Encyclopédie (31/10)
             _binder.ExportEncyclopediaRequested += ExportEncyclopediaAll;
             _binder.NewTabRequested += OpenInNewTab; // « Ouvrir dans un nouvel onglet » (1.1.0)
@@ -3374,7 +3376,7 @@ namespace Marabook.App
                 {
                     if (_autosaveWarned) return;
                     _autosaveWarned = true;
-                    ShowNotice(NoticeToast.Build("warning-bold", "Sauvegarde automatique impossible",
+                    ShowNotice(NoticeToast.Build(AlertLevel.Blocking, "Sauvegarde automatique impossible",
                         detail + "\n\nLe secours continue d'écrire vos textes ; réessayez Fichier › Enregistrer quand le fichier sera libre.",
                         "Enregistrer maintenant", delegate { SaveProject(false); }, "Plus tard", null));
                     return;
@@ -3697,6 +3699,8 @@ namespace Marabook.App
         {
             if (IsGraphItem(item)) // le Gros Graph et le Profiler partagent la vue : il faut aussi que ce soit la bonne page
                 return _graphView != null && _graphView.IsVisible && _graphView.ProfilerShown == IsProfilerItem(item);
+            if (UniverseLock.Covers(item) && !UniverseLock.IsOpen(_project)) // l'Univers fermé : sa vue est l'écran verrouillé (26/12)
+                return _universeLock != null && (_universeLock.IsVisible || _universeHidden.IsVisible);
             if (IsAtelierItem(item))
                 return _atelierView != null && _atelierView.IsVisible;
             if (IsReviewsItem(item))
@@ -3767,6 +3771,10 @@ namespace Marabook.App
             DropStyleReportIfStale(item); // le bilan de style ne suit pas un autre écrit (09/10)
             ScheduleBinderRebuild(); // la Pile se rafraîchit à la navigation (29/10, Rémi)
             if (item == null || item.Kind != ItemKind.Text) { _statusPages.Text = ""; _statusBook.Text = ""; _docPages = 0; }
+
+            // L'UNIVERS FERMÉ (26/12) : quelle que soit la porte (Pile, recherche rapide, onglet, historique, menu),
+            // une page de l'Univers que le profil ne montre pas rend l'écran verrouillé.
+            if (UniverseLock.Covers(item) && ShowUniverseLockIfClosed()) return;
 
             if (item != null && item.Kind == ItemKind.Text)
             {
@@ -3987,6 +3995,7 @@ namespace Marabook.App
             _timelineView.Clear();
             _timelineHub.IsVisible = false;
             _astrolabeHub.IsVisible = false;
+            if (_universeLock != null) { _universeLock.IsVisible = false; _universeHidden.IsVisible = false; }
             _mapsHub.IsVisible = false;
             _mapView.IsVisible = false;
             _mapView.Clear();
@@ -5748,6 +5757,7 @@ namespace Marabook.App
             if (_homeStartPlan != null) _homeStartPlan.IsVisible = plans;
             if (!sprints && (_sprintActive || _sprintFinished)) CloseSprint();
             if (_binder != null) _binder.Rebuild();
+            RefreshUniverseLock(); // l'écran verrouillé suit le profil et le cinquième personnage (26/12)
             if (_bookView != null) _bookView.ApplyProfile();
             if (_corkboard != null) _corkboard.Refresh();
             if (_editor != null) _editor.ApplyProfile();
@@ -8048,6 +8058,10 @@ namespace Marabook.App
                   + "\nPages : " + BookPageTotal(book).ToString("N0", culture);
             return label;
         }
+
+        /// <summary>« À propos de Marabook », depuis le menu de l'application sur Mac (26/12).</summary>
+        internal void ShowAboutFromSystemMenu() { ShowAbout(); }
+        internal void MarkDirtyForProbe() { MarkDirty(); }
 
         private void ShowAbout()
         {

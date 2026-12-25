@@ -20,6 +20,12 @@ Une question peut porter une balise de niveau, comme une étape : « * (23) Ma q
 * Je ne trouve pas une fonctionnalité dont parle l'aide.
   * Votre **niveau de difficulté** la cache sans doute. Changez de niveau, ou passez en « Moi-même » pour cocher ce que vous voulez voir, depuis les Préférences `F12`. Rien n'est jamais supprimé d'un projet : c'est seulement l'interface qui se fait plus légère.
 
+* (1) Pourquoi l'Univers est-il verrouillé ?
+  * Au niveau Écrivain·e, l'Astrolabe, la Chronologie et les Cartes attendent que vous ayez créé **cinq fiches de personnages** : de quoi commencer par l'histoire avant le calendrier lunaire. Un clic sur la ligne Univers de la pile montre où vous en êtes. Une fois ouvert, il le reste. Pour l'avoir tout de suite, passez au niveau Éditeur·ice ou Cinglé·e dans les Préférences `F12`.
+
+* Où est passé un outil du ruban ?
+  * Trois endroits où regarder. Dans une fenêtre étroite, il est derrière le bouton **« ⋮ »** au bout des outils, ou son onglet derrière le bouton **« … »** au bout des onglets. L'**en-tête** et le **pied de page** ont rejoint l'onglet Prépresse. Et les repères d'impression — fonds perdus, grille de lignes, veuves et orphelines — ne se montrent qu'à partir du niveau Éditeur·ice.
+
 * Comment retrouver vite un écrit ou une fiche ?
   * `Ctrl+,` ouvre un élément par son nom. `Ctrl+Maj+F` cherche un mot dans tout le projet. `Ctrl+F` cherche dans l'écrit ouvert.
 

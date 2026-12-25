@@ -375,8 +375,7 @@ namespace Marabook.App
             };
 
             var left = _actionsRow = new StackPanel { Orientation = Orientation.Horizontal };
-            _back = Buttons.Icon("arrow-left-bold", "Retour", Buttons.Bar, Buttons.Look.Calm);
-            _back.Margin = new Thickness(0, 0, 10, 0);
+            _back = Buttons.Back("Fiches"); // le bouton de retour commun (26/12) : il porte le nom de la catégorie d'au-dessus
             _back.IsVisible = false;
             _back.Click += delegate
             {
@@ -499,6 +498,11 @@ namespace Marabook.App
             _history = history;
             _scope = scope != null && scope.Kind == ItemKind.Folder ? scope : null;
             _back.IsVisible = _scope != null ? true : false;
+            if (_scope != null)
+            {
+                var above = _scope.Parent ?? (project == null ? null : project.Category(Project.KeySheets));
+                Buttons.SetBack(_back, above == null ? "Fiches" : above.Title);
+            }
             _banner.SetItem(_scope ?? (project == null ? null : project.Category(Project.KeySheets)));
             _entranceOn = true; // les tuiles entrent en fondu à l'ouverture du panneau (1.0.6)
             RebuildRows();

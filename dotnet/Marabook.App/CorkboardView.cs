@@ -1776,30 +1776,13 @@ namespace Marabook.App
             var enclosing = _folder == null ? null : _folder.EnclosingBook();
             var divergent = enclosing != null && enclosing.Book != null && item.Kind == ItemKind.Text
                 && _project != null && !item.IsInsideOutOfBook() && Profiles.Enabled(Profiles.BookFormat) && IsDivergent(item); // le Hors-livre ne suit pas le gabarit (29/09) ; profil sans gabarits (1.1.0)
-            if (divergent)
-            {
-                var warning = Icons.Make("warning-fill", 12, new SolidColorBrush(Color.FromRgb(230, 126, 34))) as Control;
-                if (warning != null)
-                {
-                    warning.VerticalAlignment = VerticalAlignment.Center;
-                    warning.Margin = new Thickness(0, 0, 5, 0);
-                    ToolTip.SetTip(warning, "Ce document ne suit pas la mise en page du livre (clic droit > appliquer le gabarit du livre).");
-                    titleLeft.Children.Add(warning);
-                }
-            }
-            // Un chapitre qui finit sur une page impaire (18/10) : la pastille
-            // d'enchaînement, la même que dans la Pile et sur « Unifier ».
+            // Un chapitre qui finit sur une page impaire (18/10) : même signe que dans la Pile et sur « Unifier ».
             var oddEnd = enclosing != null && item.Kind == ItemKind.Text && ChapterOddEnd != null ? ChapterOddEnd(item) : 0;
-            if (oddEnd > 0)
-            {
-                var flow = BinderView.FlowIcon(12);
-                if (flow != null)
-                {
-                    flow.Margin = new Thickness(0, 0, 5, 0);
-                    ToolTip.SetTip(flow, "Ce chapitre finit sur une page impaire (p. " + oddEnd + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
-                    titleLeft.Children.Add(flow);
-                }
-            }
+            // UN SEUL TRIANGLE PAR TUILE, APRÈS LE TITRE (26/12, Rémi) : il pouvait y en avoir deux, devant le titre,
+            // qui le coupaient. Les raisons s'additionnent dans l'infobulle.
+            var reasons = new List<string>();
+            if (divergent) reasons.Add("Ce document ne suit pas la mise en page du livre (clic droit › Appliquer le gabarit du livre).");
+            if (oddEnd > 0) reasons.Add("Ce chapitre finit sur une page impaire (p. " + oddEnd + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
             titleLeft.Children.Add(new TextBlock
             {
                 Text = item.Title,
@@ -1807,8 +1790,15 @@ namespace Marabook.App
                 FontWeight = FontWeight.SemiBold,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center, // centré si la barre grandit (29/09)
-                MaxWidth = 150 - (divergent ? 17 : 0) - (oddEnd > 0 ? 17 : 0)
+                MaxWidth = 150 - (reasons.Count > 0 ? 17 : 0)
             });
+            if (reasons.Count > 0)
+            {
+                var alert = Alerts.Make(12, AlertLevel.Check, reasons.ToArray());
+                alert.Margin = new Thickness(5, 0, 0, 0);
+                if (oddEnd > 0) alert.Tag = "flow-odd"; // sonde
+                titleLeft.Children.Add(alert);
+            }
             titleRow.Children.Add(titleLeft);
             titleBar.Child = titleRow;
             layout.Children.Add(titleBar);

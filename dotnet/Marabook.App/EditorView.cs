@@ -439,8 +439,8 @@ namespace Marabook.App
                 _lineNumbersBtn.IsChecked = page.LineNumbers;
                 _folioBtn.IsChecked = page.FooterPageNumbers;
                 // Un écrit DE LIVRE (29/10, Rémi) : marges, taille et folio
-                // se règlent au niveau du livre (Gabarits & Format), l'onglet
-                // Gabarit aussi — grisés ici. Le Hors-livre garde la main.
+                // se règlent au niveau du livre (Gabarits & Format), l'en-tête
+                // et le pied de page aussi — grisés ici. Le Hors-livre garde la main.
                 var inBook = _item != null && _item.Kind == ItemKind.Text && !_item.IsInsideOutOfBook() && _item.EnclosingBook() != null;
                 if (_pageGrid != null)
                 {
@@ -449,10 +449,13 @@ namespace Marabook.App
                     ToolTip.SetTip(_pageGrid, inBook ? "Réglés au niveau du livre (Gabarits & Format)" : null);
                 }
                 _folioBtn.IsEnabled = !inBook;
-                if (_decorTab != null)
+                // L'en-tête et le pied de page (26/12) : leur section de Prépresse seule est grisée — l'aperçu,
+                // l'impression et l'export restent actifs.
+                if (_decorSection != null)
                 {
-                    _decorTab.IsEnabled = !inBook;
-                    if (inBook && _ribbonTabs != null && ReferenceEquals(_ribbonTabs.SelectedItem, _decorTab)) _ribbonTabs.SelectedIndex = 0;
+                    _decorSection.IsEnabled = !inBook;
+                    _decorSection.Opacity = inBook ? 0.55 : 1;
+                    ToolTip.SetTip(_decorSection, inBook ? "Réglés au niveau du livre (Gabarits & Format)" : null);
                 }
             }
             finally

@@ -146,7 +146,7 @@ namespace Marabook.App
         {
             var tone = danger ? Chrome.Danger : Chrome.Warn;
             var row = new DockPanel();
-            var icon = Icons.Make("warning-fill", 15, tone);
+            var icon = Alerts.Make(15, danger ? AlertLevel.Blocking : AlertLevel.Check); // l'icône d'alerte commune (26/12)
             icon.Margin = new Thickness(0, 1, 9, 0);
             icon.VerticalAlignment = VerticalAlignment.Top;
             DockPanel.SetDock(icon, Dock.Left);

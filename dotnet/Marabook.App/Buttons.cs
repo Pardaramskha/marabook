@@ -57,6 +57,52 @@ namespace Marabook.App
             return button;
         }
 
+        // ---- le bouton de retour
+
+        public const string BackTag = "back";
+        /// <summary>La largeur au-delà de laquelle le nom de l'endroit s'abrège avec « … ».</summary>
+        public const double BackNameMax = 170;
+
+        /// <summary>LE BOUTON « RETOUR » (26/12/2026, Rémi : un seul bouton de retour). Six vues en avaient
+        /// six différents — « ← Retour », une flèche nue, une flèche discrète, « ← Atelier ». Le modèle est
+        /// celui de l'Atelier : LA FLÈCHE ET LE NOM DE L'ENDROIT OÙ L'ON REVIENT (« ← Chronologie »,
+        /// « ← Personnages »). Même hauteur, mêmes marges, à gauche du bandeau ; un nom trop long s'abrège,
+        /// l'infobulle le donne en entier.</summary>
+        public static Button Back(string place, string tooltip = null)
+        {
+            var button = new Button { Padding = new Thickness(8, 0, 10, 0), Margin = new Thickness(0, 0, 12, 0), Tag = BackTag };
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var glyph = IconContent(button, "arrow-left-bold");
+            glyph.Margin = new Thickness(0, 0, 6, 0);
+            row.Children.Add(glyph);
+            row.Children.Add(new TextBlock { VerticalAlignment = VerticalAlignment.Center, MaxWidth = BackNameMax, TextTrimming = TextTrimming.CharacterEllipsis });
+            button.Content = row;
+            Dress(button, null, Bar, Look.Outline);
+            button.VerticalAlignment = VerticalAlignment.Center;
+            SetBack(button, place, tooltip);
+            return button;
+        }
+
+        /// <summary>L'endroit où le bouton de retour ramène a changé : son libellé, son infobulle et son nom suivent.</summary>
+        public static void SetBack(Button button, string place, string tooltip = null)
+        {
+            if (button == null) return;
+            if (string.IsNullOrWhiteSpace(place)) place = "Retour";
+            var row = button.Content as StackPanel;
+            var label = row == null || row.Children.Count < 2 ? null : row.Children[1] as TextBlock;
+            if (label != null) label.Text = place;
+            ToolTip.SetTip(button, tooltip ?? "Revenir à « " + place + " »");
+            Avalonia.Automation.AutomationProperties.SetName(button, "Retour : " + place);
+        }
+
+        /// <summary>Le nom porté par un bouton de retour (sondes).</summary>
+        public static string BackPlace(Button button)
+        {
+            var row = button == null ? null : button.Content as StackPanel;
+            var label = row == null || row.Children.Count < 2 ? null : row.Children[1] as TextBlock;
+            return label == null ? null : label.Text;
+        }
+
         /// <summary>Une entrée du bouton « Nouveau ▾ ».</summary>
         public sealed class MenuEntry
         {

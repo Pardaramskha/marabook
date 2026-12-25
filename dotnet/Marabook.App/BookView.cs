@@ -438,6 +438,7 @@ namespace Marabook.App
         /// <summary>L'enchaînement des pages (18/10) : relais vers les tuiles.</summary>
         public Func<BinderItem, int> ChapterOddEnd
         {
+            get { return _texts.ChapterOddEnd; }
             set { _texts.ChapterOddEnd = value; _templates.ChapterOddEnd = value; }
         }
 

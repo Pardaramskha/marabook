@@ -16,7 +16,7 @@ Balise de chaque étape : T = passe dans le tutoriel général ; 1 = Écrivain, 
   * (image t-ruban.jpg : nav:chapter ; highlight:ribbon)
   * (image t-onglets.jpg : nav:writings ; highlight:tabs)
   * Marabook est un logiciel d'écriture, de création d'univers, de correction, de gestion des comités de lecture, d'édition et de PAO. Oui, ça fait beaucoup ! Selon le mode de difficulté choisi, vous aurez accès à plus ou moins de fonctionnalités, et vous pouvez en changer à tout moment depuis les Préférences `F12`.
-  * Le cœur de Marabook, c'est la navigation. À gauche, vous avez la **pile** `Ctrl+1`, qui comprend toutes les sections et tous les outils de l'app. À droite, vous avez le **rail** `Ctrl+2`, qui comprend les options et les données propres à l'outil que vous utilisez. Vous pouvez masquer ou déplier ces zones à tout moment avec leurs raccourcis. En haut, selon les cas, vous aurez aussi un **ruban**, à la manière des éditeurs de texte classiques, avec ses options en accès rapide.
+  * Le cœur de Marabook, c'est la navigation. À gauche, vous avez la **pile** `Ctrl+1`, qui comprend toutes les sections et tous les outils de l'app. À droite, vous avez le **rail** `Ctrl+2`, qui comprend les options et les données propres à l'outil que vous utilisez. Vous pouvez masquer ou déplier ces zones à tout moment avec leurs raccourcis. En haut, selon les cas, vous aurez aussi un **ruban**, à la manière des éditeurs de texte classiques, avec ses options en accès rapide. Il tient toujours sur une ligne : si la fenêtre est étroite, les onglets en trop se rangent derrière le bouton « … » et les outils en trop derrière le bouton « ⋮ ».
   * Marabook a aussi des **onglets** ! Ouvrez-en avec `Ctrl+T` pour mieux gérer vos espaces !
   * Réglez plein de petites choses de l'app depuis les Préférences `F12`. N'ayez pas peur de regarder les options pour rendre votre expérience plus cool !
 
@@ -39,7 +39,7 @@ Balise de chaque étape : T = passe dans le tutoriel général ; 1 = Écrivain, 
 * (T123) Exporter
   * (image t-export.jpg : nav:chapter ; ribbon-tab:Prépresse ; highlight:ribbon)
   * Le **gestionnaire d'export** `Ctrl+E` sort vos écrits, vos fiches et vos plans en PDF, Word, EPUB, ODT ou Markdown, avec des préréglages pour les cas courants. Pressé ? `Ctrl+Maj+E` exporte l'écrit ouvert en Word, sans rien demander.
-  * L'onglet **Prépresse** du ruban montre à quoi ressembleront vos pages avant de les envoyer où que ce soit.
+  * L'onglet **Prépresse** du ruban montre à quoi ressembleront vos pages avant de les envoyer où que ce soit. C'est aussi là que se règlent l'**en-tête** et le **pied de page** d'un écrit qui n'est pas dans un Livre.
 
 * (T13) Les fiches
   * (image t-fiches.jpg : nav:sheets ; highlight:center)
@@ -64,6 +64,11 @@ Balise de chaque étape : T = passe dans le tutoriel général ; 1 = Écrivain, 
   * L'**Astrolabe** fabrique vos calendriers et vos mondes : des mois à vous, des ères, des lunes, des saisons. Par-dessus, les **Frises** posent vos événements dans le temps, et les **Cartes** transforment une image en carte vivante, avec ses zones, ses repères et ses distances.
   * Rien de tout ça n'est obligatoire. Mais si vous aimez savoir quel jour de la semaine tombe la bataille finale, vous êtes chez vous.
 
+* (T1) Un univers à déverrouiller
+  * (image t-univers-verrou.jpg : univers:verrou ; nav:astrolabe ; highlight:center)
+  * Au niveau Écrivain·e, l'**Univers** commence fermé : sa ligne porte un cadenas dans la pile, et un clic dessus vous dit où vous en êtes. Créez **cinq fiches de personnages** et il s'ouvre aussitôt, pour de bon — supprimer une fiche ou changer de projet ne le referme pas.
+  * Trop pressé·e ? Les niveaux Éditeur·ice et Cinglé·e l'ouvrent d'office, depuis les Préférences `F12`.
+
 * (T13) Le Gros Graph et le Profiler
   * (image t-graphe.jpg : nav:graph)
   * (image t-profiler.jpg : nav:profiler)
@@ -76,7 +81,7 @@ Balise de chaque étape : T = passe dans le tutoriel général ; 1 = Écrivain, 
 
 * (T23) L'Atelier
   * (image t-atelier.jpg : nav:atelier)
-  * L'**Atelier**, dans la section Outils, range des boîtes à outils : le conjugueur et vos liens utiles, et celles qu'apportent les DLC. Le DLC **Toolbox** y ajoute des outils pour vos PDF, vos textes et vos images : scinder ou compresser un PDF, convertir un texte, alléger des photos… Ils travaillent sur des fichiers de votre disque, pas sur votre projet.
+  * L'**Atelier**, dans la section Outils — repliée au premier lancement : un clic sur son nom la déplie, et Marabook s'en souvient —, range des boîtes à outils : le conjugueur et vos liens utiles, et celles qu'apportent les DLC. Le DLC **Toolbox** y ajoute des outils pour vos PDF, vos textes et vos images : scinder ou compresser un PDF, convertir un texte, alléger des photos… Ils travaillent sur des fichiers de votre disque, pas sur votre projet.
 
 * (T123) Le journal perso
   * (image t-journal.jpg : nav:journal)

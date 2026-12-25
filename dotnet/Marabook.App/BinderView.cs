@@ -17,6 +17,7 @@ using Marabook.History;
 using Marabook.Model;
 using AppSettings = Marabook.Settings.AppSettings;
 using Profiles = Marabook.Settings.Profiles;
+using UniverseLock = Marabook.Settings.UniverseLock;
 
 namespace Marabook.App
 {
@@ -59,6 +60,10 @@ namespace Marabook.App
         public event Action CollapseRequested; // le caret de repli sur la ligne Accueil (29/09)
         public event Action JournalRequested; // clic sur « Journal perso » (pied de Pile)
         public event Action PreferencesRequested; // clic sur l'engrenage, à droite de « Journal perso » (26/11)
+        /// <summary>Le cinquième personnage vient d'ouvrir l'Univers (26/12) : la fenêtre l'enregistre et le dit.</summary>
+        public event Action UniverseUnlocked;
+        /// <summary>On demande une page de l'Univers que le profil ne montre pas (26/12) : la fenêtre pose l'écran verrouillé.</summary>
+        public event Action UniverseBlocked;
         public event Action GraphRequested;   // clic sur « Graphe relationnel » (section Encyclopédie, 1.1.0)
         public event Action<BinderItem> ExportSheetRequested; // « Exporter la fiche… » (Encyclopédie, 31/10)
         public event Action ExportEncyclopediaRequested;      // « Exporter l'Encyclopédie… » sur la racine Fiches (31/10)
@@ -117,6 +122,7 @@ namespace Marabook.App
 
         public BinderView()
         {
+            RestoreSections(); // la Pile se souvient de ses sections (26/12)
             Skin.Side(this); // la Pile est du chrome (batch 40) — un voile sur le fond d'un skin (21/11), verre dépoli sous trois « Museum » (25/11)
             BorderBrush = Chrome.Border;
             BorderThickness = new Thickness(0, 0, 1, 0);
@@ -543,8 +549,17 @@ namespace Marabook.App
         };
 
         /// <summary>22/11 (Rémi) : au lancement, avant tout geste, la section Outils est REPLIÉE —
-        /// elle s'ouvre d'un clic sur son nom, ou dès qu'on ouvre un de ses éléments.</summary>
+        /// elle s'ouvre d'un clic sur son nom, ou dès qu'on ouvre un de ses éléments.
+        /// 26/12 (Rémi) : la Pile se souvient — ensuite, l'application retrouve l'état laissé par l'utilisateur
+        /// (AppSettings.PileCollapsed). Seul un clic sur le nom d'une section s'y range.</summary>
         internal static readonly HashSet<string> CollapsedSections = new HashSet<string> { "Outils" };
+
+        /// <summary>L'état des sections au lancement, relu des réglages (une fois, à la naissance de la Pile).</summary>
+        internal static void RestoreSections()
+        {
+            CollapsedSections.Clear();
+            foreach (var name in AppSettings.PileCollapsedAtStart(SectionNames())) CollapsedSections.Add(name);
+        }
 
         /// <summary>La section d'une racine, ou null (l'Accueil, une racine inconnue).</summary>
         private static PileSection SectionOf(BinderItem root)
@@ -592,6 +607,7 @@ namespace Marabook.App
             {
                 var row = entry as TreeViewItem;
                 if (row == null) continue;
+                if (SectionLockLabelOf(row) != null) { rows.Add("verrou:" + SectionLockLabelOf(row)); continue; } // l'Univers verrouillé (26/12)
                 var item = row.Tag as BinderItem;
                 if (item != null) { rows.Add(item.Title); continue; }
                 var label = row.Header as string;
@@ -646,6 +662,13 @@ namespace Marabook.App
             {
                 _tree.Items.Clear();
                 _nodesById.Clear();
+                // L'Univers (26/12) : le cinquième personnage l'ouvre pour de bon — vu ici, à chaque rebâti de la Pile.
+                if (UniverseLock.TryUnlock(_project))
+                {
+                    var unlocked = UniverseUnlocked;
+                    if (unlocked != null) Avalonia.Threading.Dispatcher.UIThread.Post(unlocked);
+                }
+                var universe = UniverseLock.StateFor(_project);
                 var placed = new HashSet<BinderItem>();
                 foreach (var root in _project.Roots)
                 {
@@ -659,6 +682,14 @@ namespace Marabook.App
                 foreach (var section in Sections)
                 {
                     var roots = new List<BinderItem>();
+                    // L'UNIVERS FERMÉ (26/12) : verrouillé (Écrivain·e), une seule ligne — son nom et le cadenas, sans
+                    // ses trois pages ; masqué (« Moi-même »), rien. Les racines restent dans le projet.
+                    if (section.Name == "Univers" && universe != UniverseLock.State.Open)
+                    {
+                        foreach (var key in section.Keys) { var hiddenRoot = RootByKey(key); if (hiddenRoot != null) placed.Add(hiddenRoot); }
+                        if (universe == UniverseLock.State.Locked) _tree.Items.Add(LockedUniverseRow(section));
+                        continue;
+                    }
                     foreach (var key in section.Keys)
                     {
                         var root = RootByKey(key);
@@ -724,6 +755,62 @@ namespace Marabook.App
             }
         }
 
+        /// <summary>La ligne de l'Univers verrouillé (26/12) : le cadenas, le nom de la section, son filet.
+        /// C'est une vraie ligne de l'arbre, qui porte la première racine de l'Univers et répond pour les trois :
+        /// un clic, le clavier, la recherche rapide ou l'historique y mènent, et la fenêtre montre l'écran verrouillé.</summary>
+        private TreeViewItem LockedUniverseRow(PileSection section)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 7, 8, 2), MinWidth = 120, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
+            var padlock = Icons.Make("padlock", 11, Chrome.SoftText) as Control;
+            if (padlock != null)
+            {
+                padlock.VerticalAlignment = VerticalAlignment.Center;
+                padlock.Margin = new Thickness(0, 0, 5, 0);
+                DockPanel.SetDock(padlock, Dock.Left);
+                row.Children.Add(padlock);
+            }
+            var ascent = AscensionArt.On;
+            var label = new TextBlock
+            {
+                Text = ascent ? section.Name.ToUpper(System.Globalization.CultureInfo.CurrentCulture) : section.Name,
+                Foreground = ascent ? (IBrush)Chrome.Accent : Chrome.SoftText,
+                LetterSpacing = ascent ? 1.6 : 0,
+                FontSize = 11,
+                FontWeight = FontWeight.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0),
+                Tag = "section-lock:" + section.Name // sonde
+            };
+            DockPanel.SetDock(label, Dock.Left);
+            row.Children.Add(label);
+            row.Children.Add(new RubricLine());
+            ToolTip.SetTip(row, "Univers verrouillé : créez cinq fiches de personnages pour l'ouvrir (" + UniverseLock.CountText(_project) + ")");
+            BinderItem first = null;
+            foreach (var key in section.Keys) { var root = RootByKey(key); if (root != null && first == null) first = root; }
+            var node = new TreeViewItem { Header = row, Tag = first };
+            Avalonia.Automation.AutomationProperties.SetName(node, "Univers verrouillé");
+            foreach (var key in section.Keys) { var root = RootByKey(key); if (root != null) _nodesById[root.Id] = node; }
+            return node;
+        }
+
+        internal bool UniverseLockRowForProbe
+        {
+            get { foreach (var entry in _tree.Items) { var row = entry as TreeViewItem; if (row != null && SectionLockLabelOf(row) != null) return true; } return false; }
+        }
+
+        private static string SectionLockLabelOf(TreeViewItem row)
+        {
+            var panel = row.Header as DockPanel;
+            if (panel == null) return null;
+            foreach (var child in panel.Children)
+            {
+                var block = child as TextBlock;
+                var tag = block == null ? null : block.Tag as string;
+                if (tag != null && tag.StartsWith("section-lock:", StringComparison.Ordinal)) return block.Text;
+            }
+            return null;
+        }
+
         /// <summary>Un filet seul, inerte (sous l'Accueil, avant la Corbeille).</summary>
         private static TreeViewItem DividerRow()
         {
@@ -780,6 +867,9 @@ namespace Marabook.App
                 if (e.InitialPressMouseButton != MouseButton.Left) return;
                 e.Handled = true;
                 if (!CollapsedSections.Remove(name)) CollapsedSections.Add(name);
+                // Le clic sur le nom se range dans les réglages (26/12) : cette section-là, dans l'état qu'on lui donne.
+                AppSettings.RememberPileSection(name, CollapsedSections.Contains(name), SectionNames());
+                AppSettings.Save();
                 Rebuild();
             };
             return new TreeViewItem { Header = row, Focusable = false };
@@ -1171,56 +1261,43 @@ namespace Marabook.App
                 return row;
             }
 
-            // Un chapitre qui finit sur une page impaire (18/10) : la pastille
-            // d'enchaînement, même signe que l'entrée « Unifier » du menu.
+            // UN SEUL TRIANGLE PAR LIGNE, APRÈS LE TITRE (26/12, Rémi) : un livre pouvait en porter deux (un
+            // rond orange et une pastille). Les raisons s'additionnent dans l'infobulle du triangle unique.
+            var reasons = new List<string>();
+            var flowReason = false;
+            // — un chapitre qui finit sur une page impaire (18/10), même signe que l'entrée « Unifier » du menu
             var oddEnd = item.Kind == ItemKind.Text && ChapterOddEnd != null ? ChapterOddEnd(item) : 0;
             if (oddEnd > 0)
             {
-                var flow = FlowIcon(12);
-                if (flow != null)
-                {
-                    flow.Margin = new Thickness(5, 0, 0, 0);
-                    ToolTip.SetTip(flow, "Ce chapitre finit sur une page impaire (p. " + oddEnd
-                        + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
-                    panel.Children.Add(flow);
-                }
+                reasons.Add("Ce chapitre finit sur une page impaire (p. " + oddEnd
+                    + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
+                flowReason = true;
             }
-
-            // Books: alert chip when a document strays from the gabarit.
+            // — un livre dont des documents s'écartent du gabarit
             if (item.Kind == ItemKind.Book && Profiles.Enabled(Profiles.BookFormat) && BookHasDivergentDocs(item))
-                panel.Children.Add(new Ellipse
-                {
-                    Width = 7,
-                    Height = 7,
-                    Margin = new Thickness(5, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Fill = new SolidColorBrush(Color.FromRgb(230, 126, 34)),
-                    [ToolTip.TipProperty] = "Des documents de ce livre ne suivent pas son gabarit "
-                        + "(clic droit → Appliquer le gabarit à tous les documents)"
-                });
-
-            // Livres : garde-fou d'imposition — le livre entier finit sur une
-            // page IMPAIRE (18/10 : la règle était inversée ; un nombre de
-            // pages impair est ce que l'imprimeur refuse). Débrayable par
-            // livre (Gabarits & Format › Contenu & Fichiers).
+                reasons.Add("Des documents de ce livre ne suivent pas son gabarit (clic droit › Appliquer le gabarit à tous les documents).");
+            // — garde-fou d'imposition : le livre entier finit sur une page IMPAIRE (18/10 : un nombre de pages
+            // impair est ce que l'imprimeur refuse). Débrayable par livre (Gabarits & Format › Contenu & Fichiers).
             if (item.Kind == ItemKind.Book && BookPageTotal != null && BookFlow.Enabled(item))
             {
                 var total = BookPageTotal(item);
                 if (total > 0 && total % 2 == 1)
                 {
-                    var danger = FlowIcon(12);
-                    if (danger != null)
-                    {
-                        danger.Margin = new Thickness(5, 0, 0, 0);
-                        ToolTip.SetTip(danger, "La page finale de ce livre (" + total
-                            + ") est impaire : il manque une page blanche pour une imposition correcte "
-                            + "(clic droit sur le dernier chapitre › Unifier).");
-                        panel.Children.Add(danger);
-                    }
+                    reasons.Add("La page finale de ce livre (" + total
+                        + ") est impaire : il manque une page blanche pour une imposition correcte "
+                        + "(clic droit sur le dernier chapitre › Unifier).");
+                    flowReason = true;
                 }
             }
+            if (reasons.Count > 0)
+            {
+                var alert = Alerts.Make(12, AlertLevel.Check, reasons.ToArray());
+                alert.Margin = new Thickness(5, 0, 0, 0);
+                if (flowReason) alert.Tag = "flow-odd"; // sonde
+                panel.Children.Add(alert);
+            }
 
-            // Plus de renommage au double-clic (04/12, Rémi) : il ne tombait jamais juste. « Renommer… »
+                        // Plus de renommage au double-clic (04/12, Rémi) : il ne tombait jamais juste. « Renommer… »
             // (clic droit, F2) ouvre une petite fenêtre — voir Rename.
             return panel;
         }
@@ -1479,11 +1556,24 @@ namespace Marabook.App
         /// sous la souris entre les deux clics d'un double-clic (renommage).</summary>
         public void SelectItem(string id, bool bringIntoView)
         {
+            // L'Univers verrouillé (26/12) : ses trois racines partagent UNE ligne, qui porte la première — la
+            // Chronologie ou les Cartes demandées par leur nom deviennent cette ligne-là, sinon la sélection
+            // attendue et la ligne choisie ne s'accordent pas et la demande passe pour une sélection fantôme.
+            TreeViewItem lockRow;
+            if (id != null && _nodesById.TryGetValue(id, out lockRow) && SectionLockLabelOf(lockRow) != null && lockRow.Tag is BinderItem)
+                id = ((BinderItem)lockRow.Tag).Id;
             _selectedId = id;
             _expectedSelectId = id; // sélection programmée = légitime
             TreeViewItem node;
             if (id != null && !_nodesById.TryGetValue(id, out node) && UnfoldFor(id))
                 _nodesById.TryGetValue(id, out node); // la ligne existe maintenant (1.0.5-b)
+            // Une page de l'Univers que le profil ne montre pas (26/12) : jamais une porte sans effet — l'écran verrouillé.
+            if (id != null && !_nodesById.ContainsKey(id) && _project != null && !UniverseLock.IsOpen(_project) && UniverseLock.Covers(_project.FindById(id)))
+            {
+                var blocked = UniverseBlocked;
+                if (blocked != null) blocked();
+                return;
+            }
             if (id != null && _nodesById.TryGetValue(id, out node))
             {
                 // Open the path down to the item so the selection is visible.
@@ -2324,19 +2414,37 @@ namespace Marabook.App
             RunAndSelect(new DelegateAction(delegate { project.ActiveScopeId = next; }, delegate { project.ActiveScopeId = previous; }), null, null);
         }
 
-        /// <summary>La pastille d'enchaînement des pages (18/10) : le signe
-        /// « danger » dans la couleur d'avertissement du thème — la même sur
-        /// la ligne, la tuile et l'entrée « Unifier ».</summary>
+        /// <summary>La pastille d'enchaînement des pages (18/10) : l'icône d'alerte commune (26/12) — la même
+        /// sur la ligne, la tuile et l'entrée « Unifier ».</summary>
         internal static Control FlowIcon(double size)
         {
-            var icon = Icons.Make("warning-fill", size, Chrome.Warn) as Control;
-            if (icon != null)
-            {
-                icon.VerticalAlignment = VerticalAlignment.Center;
-                icon.Tag = "flow-odd"; // sonde
-            }
+            var icon = Alerts.Make(size, AlertLevel.Check);
+            icon.Tag = "flow-odd"; // sonde
             return icon;
         }
+
+        /// <summary>Sonde : les triangles d'alerte de cette ligne, et l'infobulle du premier.</summary>
+        internal int AlertCountForProbe(string id, out string tip)
+        {
+            tip = null;
+            TreeViewItem node;
+            if (!_nodesById.TryGetValue(id, out node)) return 0;
+            var header = node.Header as Control;
+            if (header == null) return 0;
+            var count = 0;
+            foreach (var visual in Avalonia.VisualTree.VisualExtensions.GetSelfAndVisualDescendants(header))
+            {
+                var control = visual as Control;
+                var tag = control == null ? null : control.Tag as string;
+                if (tag != Alerts.Tag && tag != "flow-odd") continue;
+                if (count == 0) tip = ToolTip.GetTip(control) as string;
+                count++;
+            }
+            return count;
+        }
+
+        /// <summary>Sonde : l'en-tête de la ligne de cet élément.</summary>
+        internal Control HeaderForProbe(string id) { TreeViewItem node; return _nodesById.TryGetValue(id, out node) ? node.Header as Control : null; }
 
         /// <summary>Sonde : la pastille d'enchaînement est-elle posée sur cette ligne ?</summary>
         internal bool HasFlowDotForProbe(string id)

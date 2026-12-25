@@ -56,7 +56,7 @@ namespace Marabook.Settings
                 Perks = new[]
                 {
                     "Éditeur de texte", "Rangement des textes par livre", "Tableau de recherche", "Fiches personnalisables", "Plans et notes",
-                    "Gestionnaire de bêta-lecture et relecture", "Un module de worldbuilding (optionnel)"
+                    "Gestionnaire de bêta-lecture et relecture", "Un univers à déverrouiller"
                 }
             },
             new Profile
@@ -92,10 +92,12 @@ namespace Marabook.Settings
         public const string BookExtraPages = "livre-pages-editeur";
         public const string LooseLines = "lignes-laches"; // « Options d'espacement » : lignes lâches et approche (27/10)
         public const string Widows = "veuves-orphelines";
+        public const string PrintMarks = "reperes-impression"; // fonds perdus, grille de lignes et son pas, « Voir la grille » (26/12) — outils d'imprimeur
         public const string Sheets = "fiches";
         public const string Plans = "plans";
         public const string Sprints = "sprints";
         public const string Graph = "graphe"; // le graphe relationnel (28/10) — caché pour l'éditeur·ice
+        public const string Universe = "univers"; // Astrolabe, Chronologie, Cartes (26/12) — verrouillé pour l'écrivain·e jusqu'à cinq personnages (UniverseLock)
 
         public static readonly Feature[] Features =
         {
@@ -103,6 +105,7 @@ namespace Marabook.Settings
             new Feature { Key = Plans, Group = "Projet", Label = "Plans", Help = "Les plans en colonnes et briques, et leurs liens avec les livres et les écrits." },
             new Feature { Key = Sprints, Group = "Projet", Label = "Sprints d'écriture", Help = "Le chronomètre de sprint (menu Édition, Journal, Accueil)." },
             new Feature { Key = Graph, Group = "Projet", Label = "Graphe relationnel", Help = "La carte de tout ce qui se relie dans le projet (relations entre fiches, liens, présences dans les écrits, livres, plans), dans la section Encyclopédie de la Pile." },
+            new Feature { Key = Universe, Group = "Projet", Label = "Univers", Help = "La section Univers de la Pile : l'Astrolabe (mondes et systèmes temporels), la Chronologie et les Cartes." },
             new Feature { Key = BookPublicationDetails, Group = "Livres", Label = "Détails de publication", Help = "Collection, ISBN, éditeur, année, série ou cycle dans l'onglet Édition." },
             new Feature { Key = BookAudienceDetails, Group = "Livres", Label = "Détails de destination", Help = "Genre, public cible et thématiques dans l'onglet Édition." },
             new Feature { Key = BookCommercialDetails, Group = "Livres", Label = "Détails commerciaux", Help = "Quatrième de couverture et accroche dans l'onglet Édition." },
@@ -111,7 +114,8 @@ namespace Marabook.Settings
             new Feature { Key = BookExtraPages, Group = "Livres", Label = "Pages éditeur", Help = "Liminaires, pages de fin et annexes d'un livre ; le chapitrage et la pagination de chaque texte." },
             new Feature { Key = StylePao, Group = "Éditeur de texte", Label = "Options PAO des styles", Help = "Césure, justification et enchaînements des styles de paragraphe (ils gardent leurs valeurs par défaut, césure activée)." },
             new Feature { Key = LooseLines, Group = "Éditeur de texte", Label = "Options d'espacement", Help = "Les lignes lâches (ruban Mise en page) et l'approche des caractères (ruban Texte)." },
-            new Feature { Key = Widows, Group = "Éditeur de texte", Label = "Détecteur de veuves et orphelines", Help = "Les marqueurs des lignes isolées en haut ou en bas de page, cliquables pour les tolérer." }
+            new Feature { Key = Widows, Group = "Éditeur de texte", Label = "Détecteur de veuves et orphelines", Help = "Les marqueurs des lignes isolées en haut ou en bas de page, cliquables pour les tolérer." },
+            new Feature { Key = PrintMarks, Group = "Éditeur de texte", Label = "Repères d'impression", Help = "Fonds perdus, grille de lignes et son pas, « Voir la grille » (ruban Mise en page). Masqués, un écrit calé sur la grille garde sa composition : seuls les repères dessinés à l'écran s'effacent." }
         };
 
         /// <summary>Les fonctionnalités que chaque profil prédéfini cache.</summary>
@@ -120,7 +124,10 @@ namespace Marabook.Settings
             switch (profile)
             {
                 case Writer:
-                    return new[] { BookPublicationDetails, BookAudienceDetails, BookCommercialDetails, BookFormat, StylePao, BookChecklistEdition, BookExtraPages, LooseLines, Widows };
+                    // L'Univers (26/12) : fermé tant que les cinq personnages ne l'ont pas ouvert — « Moi-même » hérite de l'état du moment.
+                    var hidden = new List<string> { BookPublicationDetails, BookAudienceDetails, BookCommercialDetails, BookFormat, StylePao, BookChecklistEdition, BookExtraPages, LooseLines, Widows, PrintMarks };
+                    if (!UniverseLock.Acquired) hidden.Add(Universe);
+                    return hidden.ToArray();
                 case Publisher:
                     return new[] { Sheets, Plans, Sprints, Graph };
                 default:
@@ -151,6 +158,7 @@ namespace Marabook.Settings
             var profile = AppSettings.Profile;
             if (profile == null || profile == Everything) return true;
             if (profile == Custom) return !AppSettings.HiddenFeatures.Contains(key);
+            if (profile == Writer && key == Universe) return UniverseLock.Acquired; // sans regarder le projet : UniverseLock.StateFor le fait
             return Array.IndexOf(HiddenBy(profile), key) < 0;
         }
 

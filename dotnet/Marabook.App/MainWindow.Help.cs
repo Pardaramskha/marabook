@@ -276,7 +276,7 @@ namespace Marabook.App
         /// fiche, journal…) — « highlight tableau / page / contenu / fenêtre ».</summary>
         private Control TutorialCenterView()
         {
-            var views = new Control[] { _editor, _sheetView, _bookView, _corkboard, _sheetLibrary, _dictionaryView, _planView, _timelineView, _timelineHub, _astrolabeHub, _mapView, _mapsHub, _mediaView, _homeView, _graphView };
+            var views = new Control[] { _editor, _sheetView, _bookView, _corkboard, _sheetLibrary, _dictionaryView, _planView, _timelineView, _timelineHub, _astrolabeHub, _mapView, _mapsHub, _mediaView, _homeView, _graphView, _universeLock, _universeHidden };
             foreach (var view in views) if (view != null && view.IsVisible) return view;
             return null;
         }
@@ -325,7 +325,17 @@ namespace Marabook.App
             }
             if (_planView != null) _planView.SetChartForTutorial(false);
             if (_journalView != null) _journalView.SelectTabForTutorial(0);
+            // Les mises en scène du 26/12 : l'Univers verrouillé le temps d'une photo, la fenêtre étroite du ruban.
+            if (Marabook.Settings.UniverseLock.Staged.HasValue)
+            {
+                Marabook.Settings.UniverseLock.Staged = null;
+                _binder.Rebuild();
+                RefreshUniverseLock();
+            }
+            if (_stageWidth > 0) { Width = _stageWidth; _stageWidth = 0; }
         }
+
+        private double _stageWidth; // la largeur de la fenêtre avant « ruban:etroit »
 
         private BinderItem TutorialItem(ItemKind kind, string titlePrefix)
         {
@@ -408,6 +418,12 @@ namespace Marabook.App
                     break;
                 case "pile":
                     if (arg == "open" && !AppSettings.BinderVisible) ToggleBinder();
+                    break;
+                case "univers": // « univers:verrou » : la ligne au cadenas dans la Pile et l'écran verrouillé (26/12)
+                    if (arg == "verrou") { Marabook.Settings.UniverseLock.Staged = Marabook.Settings.UniverseLock.State.Locked; _binder.Rebuild(); }
+                    break;
+                case "ruban": // « ruban:etroit » : la fenêtre resserrée, pour montrer « … » et « ⋮ » (26/12)
+                    if (arg == "etroit" && _stageWidth <= 0) { _stageWidth = Width; Width = 1000; }
                     break;
                 case "graph": // la facette et l'amplitude du Gros Graph (1/11)
                     if (arg == "presences") { _binder.SelectItem(ProfilerItemId, true); break; } // le tableau des présences est une page à part : le Profiler (26/11)
@@ -702,6 +718,9 @@ namespace Marabook.App
             catch (Exception error) { Console.WriteLine("projet des images : garniture incomplète — " + error.Message); }
             LoadProject(project, path);
         }
+
+        /// <summary>Sonde : la frise, le monde et la carte du décor de l'aide, dans ce projet.</summary>
+        internal static void SeedHelpStageForProbe(Project project) { HelpStageSeed(project); }
 
         private static void HelpStageSeed(Project project)
         {

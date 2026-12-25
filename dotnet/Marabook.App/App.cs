@@ -22,6 +22,7 @@ namespace Marabook.App
             // (titre de la barre du haut, « Masquer », « Quitter »), malgré le
             // CFBundleName du bundle.
             Name = Marabook.Model.AppInfo.Name;
+            MacAppMenu.Install(this); // le menu de l'application, en français, sans « About Avalonia » (26/12)
             Launch = Launch.Parse(Program.Args);
             AppPlatform.Install();
             if (Launch.SettingsPath != null) AppSettings.PathOverride = Launch.SettingsPath;

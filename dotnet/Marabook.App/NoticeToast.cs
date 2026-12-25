@@ -19,11 +19,19 @@ namespace Marabook.App
     /// panneau hôte (bas droite d'une fenêtre) ; répondre le retire.</summary>
     public static class NoticeToast
     {
-        public static Border Build(string icon, string title, string body,
+        /// <summary>Un avis qui alerte (26/12) : l'icône et la couleur de sa gravité, celles de <see cref="Alerts"/>.</summary>
+        public static Border Build(AlertLevel level, string title, string body,
             string primaryLabel, Action primary, string secondaryLabel, Action secondary)
         {
+            return Build(Alerts.IconOf(level), title, body, primaryLabel, primary, secondaryLabel, secondary, Alerts.BrushOf(level));
+        }
+
+        public static Border Build(string icon, string title, string body,
+            string primaryLabel, Action primary, string secondaryLabel, Action secondary, IBrush tone = null)
+        {
             var row = new DockPanel();
-            var glyph = Icons.Make(icon, 28, Chrome.Accent) as Control;
+            var glyph = Icons.Make(icon, 28, tone ?? Chrome.Accent) as Control;
+            if (glyph != null && tone != null) glyph.Tag = Alerts.Tag;
             if (glyph != null)
             {
                 glyph.VerticalAlignment = VerticalAlignment.Top;

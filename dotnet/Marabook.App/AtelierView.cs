@@ -103,8 +103,9 @@ namespace Marabook.App
             _intro = new TextBlock { Text = "Les outils d'à côté du texte : ils travaillent sur les fichiers de votre disque, pas sur le projet ouvert, et n'écrivent jamais par-dessus celui qu'on leur donne.", Foreground = Chrome.SoftText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
             head.Children.Add(_intro);
             var crumbRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
-            _back = Buttons.IconText("arrow-left-bold", "Atelier", "Revenir d'un cran", Buttons.Bar, Buttons.Look.Outline);
+            _back = Buttons.Back("Atelier", "Revenir à l'accueil de l'Atelier"); // le bouton de retour commun (26/12)
             _back.Tag = "atelier-back";
+            _back.Margin = new Thickness(0, 0, 12, 0);
             _back.Focusable = true; // ici, pas de texte à protéger : le bouton s'atteint au clavier (24/12)
             _back.IsVisible = false;
             _back.Click += delegate { Choose(ParentOf(_tool)); };
@@ -239,8 +240,7 @@ namespace Marabook.App
             var screen = ScreenOf(tool);
             _back.IsVisible = tool != ToolHome;
             var parent = ScreenOf(ParentOf(tool));
-            _back.Content = Icons.Label("arrow-left-bold", parent == null ? "Atelier" : parent.Title, 12, Chrome.Ink);
-            ToolTip.SetTip(_back, parent == null ? "Revenir à l'accueil de l'Atelier" : "Revenir aux outils de " + parent.Title);
+            if (parent == null) Buttons.SetBack(_back, "Atelier", "Revenir à l'accueil de l'Atelier"); else Buttons.SetBack(_back, parent.Title);
             // Dans un outil, la présentation de l'Atelier se retire : toute la place est à l'outil.
             _intro.IsVisible = tool == ToolHome;
             _crumbRow.IsVisible = tool != ToolHome;

@@ -101,14 +101,7 @@ namespace Marabook.App
             row.Children.Add(right);
 
             var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var back = new Button
-            {
-                Content = Icons.Make("arrow-left-bold", 12, Chrome.Ink),
-                Padding = new Thickness(8, 3, 8, 3),
-                Margin = new Thickness(0, 0, 12, 0),
-                [ToolTip.TipProperty] = "Revenir à la carte des plans",
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            var back = Buttons.Back("Plans", "Revenir à la carte des plans"); // le bouton de retour commun (26/12)
             back.Click += delegate { var h = BackRequested; if (h != null) h(); };
             left.Children.Add(back);
             _title = new TextBlock

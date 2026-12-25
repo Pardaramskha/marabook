@@ -873,7 +873,7 @@ namespace Marabook.App
             ys.Add(text.Y); ys.Add(text.Y + text.Height / 2); ys.Add(text.Bottom);
             // La grille de lignes de base, quand elle se voit (lot D) : le haut et le
             // bas du cadre s'aimantent au cran le plus proche (haut des lignes).
-            if (composition.GridStepPx > 0 && composition.Setup.ShowBaselineGrid)
+            if (composition.GridStepPx > 0 && composition.Setup.ShowBaselineGrid && ComposedRenderer.ShowPrintMarks)
                 foreach (var edge in new[] { bounds.Y, bounds.Bottom })
                 {
                     var step = composition.GridStepPx;

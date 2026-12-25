@@ -305,13 +305,7 @@ namespace Marabook.App
                 TextWrapping = TextWrapping.Wrap
             });
             foreach (var warning in result.Summary.Warnings)
-                head.Children.Add(new TextBlock
-                {
-                    Text = "⚠ " + warning,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0xE6, 0x7E, 0x22)),
-                    FontSize = 12,
-                    TextWrapping = TextWrapping.Wrap
-                });
+                head.Children.Add(Alerts.Line(AlertLevel.Check, warning)); // l'icône d'alerte commune, plus de « ⚠ » tapé (26/12)
             DockPanel.SetDock(head, Dock.Top);
             root.Children.Add(head);
 

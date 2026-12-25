@@ -479,6 +479,15 @@ namespace Marabook.App
             return rest;
         }
 
+        private RibbonStrip _ribbonStrip; // la bande des onglets : menu « … », axe d'affichage en icônes (26/12)
+        internal RibbonStrip RibbonStripForProbe { get { return _ribbonStrip; } }
+
+        /// <summary>Le panneau d'outils de l'onglet actif (sonde, et pour montrer un contrôle parti dans le volet).</summary>
+        internal RibbonPanel ActiveRibbonPanelForProbe
+        {
+            get { var tab = _ribbonTabs == null ? null : _ribbonTabs.SelectedItem as TabItem; return tab == null ? null : tab.Content as RibbonPanel; }
+        }
+
         /// <summary>La rangée d'onglets du ruban et l'axe d'affichage, posés
         /// dans la barre.</summary>
         private void FinishRibbon(Border bar, Control panel)
@@ -494,16 +503,15 @@ namespace Marabook.App
                 Padding = new Thickness(0)
             };
             tabs.Classes.Add("ribbon");
+            tabs.ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel>(delegate { return new RibbonTabRow(); }); // une seule rangée d'onglets (26/12)
             _ribbonTabs = tabs; // l'onglet Image suit la sélection d'une image (0.50.0)
             tabs.Items.Add(new TabItem { Header = "Texte", Content = panel });
             tabs.Items.Add(new TabItem { Header = "Image", Content = BuildImageTab() }); // 0.50.0
             tabs.Items.Add(new TabItem { Header = "Insertion", Content = BuildInsertTab() });
             tabs.Items.Add(new TabItem { Header = "Formatage", Content = BuildFormatTab() });
             tabs.Items.Add(new TabItem { Header = "Mise en page", Content = BuildPageSetupTab() });
-            // Gabarit : grisé pour un écrit de livre (le gabarit du livre
-            // gouverne, 29/10). Prépresse (ex-Composition) ferme la rangée.
-            _decorTab = new TabItem { Header = "Gabarit", Content = BuildDecorTab() };
-            tabs.Items.Add(_decorTab);
+            // L'onglet Gabarit a rejoint Prépresse (26/12, Rémi) : ses deux boutons y ont leur section.
+            // Prépresse (ex-Composition) ferme la rangée.
             tabs.Items.Add(new TabItem { Header = "Révision", Content = BuildRevisionTab() });
             tabs.Items.Add(new TabItem { Header = "Correction", Content = BuildCorrectionTab() });
             tabs.Items.Add(new TabItem { Header = "Prépresse", Content = BuildCompositionTab() });
@@ -555,17 +563,19 @@ namespace Marabook.App
             UpdateViewButtons();
 
             tabs.Tag = views; // rendu par le gabarit, à droite des chips
-            // Ruban étroit (17/09) : sous 520 px, l'axe d'affichage passe en
-            // icônes seules pour laisser la rangée des chips respirer.
-            var compactViews = false;
-            bar.SizeChanged += delegate
+            // Ruban étroit (26/12, ex-17/09) : l'axe d'affichage passe en icônes seules quand les onglets ne tiennent
+            // plus à côté de lui — c'est la bande du ruban (RibbonStrip) qui le décide, AVANT d'envoyer un onglet
+            // dans son menu « … ».
+            tabs.TemplateApplied += delegate(object sender, Avalonia.Controls.Primitives.TemplateAppliedEventArgs e)
             {
-                var compact = bar.Bounds.Width > 0 && bar.Bounds.Width < 520;
-                if (compact == compactViews) return;
-                compactViews = compact;
-                CompactViewToggle(_pagesViewBtn, "files-bold", "Pages", compact);
-                CompactViewToggle(_draftViewBtn, "article-bold", "Brouillon", compact);
-                CompactViewToggle(_calmViewBtn, "book-open-text-bold", "Calme", compact);
+                _ribbonStrip = e.NameScope.Find<RibbonStrip>("Strip");
+                if (_ribbonStrip == null) return;
+                _ribbonStrip.CompactChanged += delegate(bool compact)
+                {
+                    CompactViewToggle(_pagesViewBtn, "files-bold", "Pages", compact);
+                    CompactViewToggle(_draftViewBtn, "article-bold", "Brouillon", compact);
+                    CompactViewToggle(_calmViewBtn, "book-open-text-bold", "Calme", compact);
+                };
             };
             bar.Child = tabs;
             _ribbonBar = bar;
@@ -692,17 +702,17 @@ namespace Marabook.App
         /// <summary>Onglet « Gabarit » (13/09) : en-tête et pied de page en
         /// deux boutons d'une ligne superposés, même largeur ; la note sur
         /// les gabarits de livre dans sa propre section, repliée.</summary>
-        private Control BuildDecorTab()
+        /// <summary>L'en-tête et le pied de page (l'ancien onglet Gabarit, 26/12) : une section de Prépresse,
+        /// après l'aperçu, l'impression et l'export. Pour un écrit de livre, elle seule est grisée — le
+        /// gabarit du livre gouverne.</summary>
+        private Control BuildDecorSection()
         {
-            var panel = TabPanel();
             var header = OneLine("sort-descending-bold", "Éditer l'en-tête…", null);
             header.Click += delegate { EditHeaderFooter(true); };
             var footer = OneLine("sort-ascending-bold", "Éditer le pied de page…", null);
             footer.Click += delegate { EditHeaderFooter(false); };
-            panel.Children.Add(Stacked(header, footer));
-            // Plus de texte d'aide (29/10, Rémi) : pour un écrit de livre,
-            // l'onglet entier est grisé — le gabarit du livre gouverne.
-            return panel;
+            _decorSection = Stacked(header, footer);
+            return _decorSection;
         }
 
         /// <summary>Approche sur la sélection (le réglage s'applique au pivot
@@ -856,6 +866,8 @@ namespace Marabook.App
             var export = OneLine("file-arrow-down-bold", "Exporter l'écrit…", null);
             export.Click += delegate { var handler = ExportRequested; if (handler != null) handler(); };
             panel.Children.Add(export);
+            panel.Children.Add(VerticalRuleTall());
+            panel.Children.Add(BuildDecorSection());
             return panel;
         }
 
@@ -974,7 +986,8 @@ namespace Marabook.App
         }
         private ToggleButton _widowsBtn;              // Mise en page › Veuves/Orphelines : l'affichage des marqueurs (29/10)
         private Grid _pageGrid;                        // Marges et Taille — grisés pour un écrit de livre (29/10)
-        private TabItem _decorTab;                     // Gabarit — grisé pour un écrit de livre (29/10)
+        private Control _decorSection;                 // Prépresse › en-tête et pied de page — grisés pour un écrit de livre (26/12 : l'ancien onglet Gabarit)
+        private Control _baselineStack;                // Grille de lignes + Voir la grille — cachés sans « Repères d'impression » (26/12)
         private Control _trackingRule, _trackingPanel; // l'approche (Formatage depuis le 29/10), masquable par le profil (27/10)
         private Control _formatTab;                    // le panneau de l'onglet Formatage (sonde)
         private ToggleButton _marksBtn;
@@ -1138,7 +1151,8 @@ namespace Marabook.App
                 _pageSetup.ShowBaselineGrid = _baselineShowBtn.IsChecked == true;
                 AfterPageSetupEdit();
             };
-            panel.Children.Add(Stacked(_baselineBtn, _baselineShowBtn));
+            _baselineStack = Stacked(_baselineBtn, _baselineShowBtn);
+            panel.Children.Add(_baselineStack);
             _baselineStepCombo = new ComboBox
             {
                 Width = 156,
@@ -1174,7 +1188,7 @@ namespace Marabook.App
             // MARQUEURS du détecteur — l'affichage seul, la composition ne
             // bouge pas. Actif par défaut ; caché pour un profil sans
             // détecteur (Écrivain·e).
-            _widowsBtn = OneLineToggle("warning-fill", "Veuves/Orphelines",
+            _widowsBtn = OneLineToggle(_widowsIcon, "Veuves/Orphelines",
                 "Afficher ou masquer les marqueurs de veuves et d'orphelines");
             _widowsBtn.IsChecked = Marabook.Settings.AppSettings.ShowWidowMarks;
             _widowsBtn.IsVisible = Profiles.Enabled(Profiles.Widows);
@@ -1225,7 +1239,9 @@ namespace Marabook.App
         public bool WidowMarksShownForProbe { get { return _widowsBtn != null && _widowsBtn.IsChecked == true && ComposedRenderer.ShowWidowMarks; } }
         public bool WidowMarksButtonVisibleForProbe { get { return _widowsBtn != null && _widowsBtn.IsVisible; } }
         public void ToggleWidowMarksForProbe() { ApplyWidowMarks(!Marabook.Settings.AppSettings.ShowWidowMarks); }
-        public bool DecorTabEnabledForProbe { get { return _decorTab != null && _decorTab.IsEnabled; } }
+        public bool DecorSectionEnabledForProbe { get { return _decorSection != null && _decorSection.IsEffectivelyEnabled; } }
+        internal Control DecorSectionForProbe { get { return _decorSection; } }
+        internal bool PrintMarksShownForProbe { get { return _bleedBtn != null && _bleedBtn.IsVisible && _baselineStack.IsVisible && _baselineStepCombo.IsVisible; } }
         public bool PageGridEnabledForProbe { get { return _pageGrid != null && _pageGrid.IsEnabled; } }
         public bool TrackingInFormatTabForProbe { get { return _trackingPanel != null && _looseBtn != null && _formatTab != null && IsInside(_trackingPanel, _formatTab) && IsInside(_looseBtn, _formatTab); } }
         public string RibbonTabHeadersForProbe
@@ -1258,6 +1274,17 @@ namespace Marabook.App
             if (_trackingPanel != null) _trackingPanel.IsVisible = loose;
             if (_widowsBtn != null) _widowsBtn.IsVisible = Profiles.Enabled(Profiles.Widows); // le bouton Veuves/Orphelines (29/10)
             ComposedRenderer.ShowWidowMarks = WidowMarksWanted(); // le détecteur de veuves / orphelines
+            // Les repères d'impression (26/12) : fonds perdus, grille de lignes et son pas, « Voir la grille » — cachés
+            // sans la fonction. Un écrit calé sur la grille GARDE sa composition ; seuls les repères dessinés s'effacent.
+            var marks = Profiles.Enabled(Profiles.PrintMarks);
+            if (_bleedBtn != null) _bleedBtn.IsVisible = marks;
+            if (_baselineStack != null) _baselineStack.IsVisible = marks;
+            if (_baselineStepCombo != null) _baselineStepCombo.IsVisible = marks;
+            if (ComposedRenderer.ShowPrintMarks != marks)
+            {
+                ComposedRenderer.ShowPrintMarks = marks;
+                if (_composed != null && ComposedActive && _item != null) _composed.RefreshComposition(); // le fond perdu élargit l'espace entre les pages
+            }
             if (_composed != null) _composed.SetLooseLines(loose && Marabook.Settings.AppSettings.ShowLooseLines); // redessine les pages (marqueurs compris)
             if (_linkBtn != null) _linkBtn.IsVisible = Profiles.Enabled(Profiles.Sheets);
             RefreshPlanButton();
@@ -1288,6 +1315,18 @@ namespace Marabook.App
                 var tab = _ribbonTabs == null ? null : _ribbonTabs.SelectedItem as TabItem;
                 return tab == null ? null : tab.Header as string;
             }
+        }
+
+        internal string WidowsIconForProbe { get { return _widowsIcon; } }
+        private const string _widowsIcon = "paragraph-bold"; // le « ¶ » de ses marqueurs : ce bouton n'alerte de rien (26/12)
+        internal ToggleButton BoldToggleForProbe { get { return _boldBtn; } }
+        internal ToggleButton LineNumbersToggleForProbe { get { return _lineNumbersBtn; } }
+        /// <summary>Sonde : l'onglet choisi par son rang, comme le fait la sélection d'une image.</summary>
+        internal int RibbonIndexForProbe { get { return _ribbonTabs.SelectedIndex; } set { _ribbonTabs.SelectedIndex = value; } }
+
+        internal string SelectedRibbonTabForProbe
+        {
+            get { var tab = _ribbonTabs == null ? null : _ribbonTabs.SelectedItem as TabItem; return tab == null ? null : tab.Header as string; }
         }
 
         public bool SelectRibbonTabForProbe(string header)

@@ -52,6 +52,17 @@ namespace Marabook.App
             T("genealogie", "arbres généalogiques, liens de parenté", delegate (MainWindow shell) { return ProbeGenealogyBonds(); }),
             T("scenes", "scènes, modèles de projet", ProbeScenes),
             T("scindee", "vue scindée", ProbeSplit),
+            T("interface", "interface allégée (26/12) : Univers verrouillé, Pile, ruban, retours, alertes", ProbeInterface),
+            T("interface-skins", "interface allégée sous les neuf skins, clair et sombre ; ruban au zoom maximal", ProbeInterfaceSkins),
+            T("lot2910", "ruban (Prépresse, Formatage), écrit de livre grisé, veuves et orphelines, palette (29/10)", async delegate (MainWindow shell)
+            {
+                // Dans la sonde complète, un écrit est déjà ouvert quand ce lot arrive : seule, elle en ouvre un.
+                shell.HideVeilForProbe();
+                foreach (var item in shell.Project.AllItems())
+                    if (item.Kind == Marabook.Model.ItemKind.Text && item.Document != null && item.RootCategory().CategoryKey == Marabook.Model.Project.KeyWritings) { shell.Binder.SelectItem(item.Id, true); break; }
+                for (var i = 0; i < 4; i++) await Settle();
+                await ProbeFixes2910(shell);
+            }),
             T("profils", "profils d'utilisation, sections de la Pile", ProbeProfiles),
             T("bulles", "infobulles", ProbeTips),
             T("museum", "Muséum des skins", ProbeMuseum),
