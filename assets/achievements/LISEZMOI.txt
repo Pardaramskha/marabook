@@ -92,3 +92,10 @@ petit-nerd                 Petit nerd
 poisson-panerd             Poisson panerd
 nerdinator                 Nerdinator
 empereur-des-nerds         Empereur des nerds
+
+Les frises et les temporalités (2.0.0)
+reste-bien-propre          Reste bien propre
+archeos                    Les archéo n'ont qu'à bien se tenir
+multiverse-of-madness      Multiverse of madness
+mister-frises              Mister frises
+weekend-man                Weekend-man
