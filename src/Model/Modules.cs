@@ -209,6 +209,8 @@ namespace Marabook.Model
                 Features =
                 {
                     "PDFaah, les outils PDF : Chop-Chop, scinder, fusionner, pages blanches, pivoter, filigrane, signer, compresser, convertir, verrouiller, Unlocker, contrôle d'impression, contrôle PDF/X",
+                    "Lettres et le néant, pour les textes : convertir entre Word, OpenDocument, RTF, Markdown et texte brut, fusionner, découper un manuscrit en chapitres, nettoyer la typographie",
+                    "Imagie-noire, pour les images : convertir, redimensionner, effacer les données cachées d'une photo, réunir des images dans un PDF",
                     "Les outils s'ouvrent depuis l'Atelier (section Outils de la Pile) et depuis la recherche rapide",
                     "PDFium, le moteur PDF, se télécharge à la demande, après votre accord, empreinte vérifiée ; il se retire dans Préférences › Dépendances"
                 }

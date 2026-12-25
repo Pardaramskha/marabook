@@ -255,8 +255,8 @@ namespace Marabook.App
             if (chosen != null) chosen(level);
         }
 
-        /// <summary>Montre ces étapes, à partir de la première.</summary>
-        public void ShowSteps(string heading, IList<HelpStep> steps)
+        /// <summary>Montre ces étapes, à partir de la première — ou de « start » (l'étape d'un outil de l'Atelier, 25/12).</summary>
+        public void ShowSteps(string heading, IList<HelpStep> steps, int start = 0)
         {
             _asking = false;
             _levels.IsVisible = false;
@@ -264,7 +264,7 @@ namespace Marabook.App
             _next.IsVisible = true;
             _heading = heading ?? "";
             _steps = new List<HelpStep>(steps ?? new HelpStep[0]);
-            _index = 0;
+            _index = start > 0 && start < _steps.Count ? start : 0;
             Present();
         }
 
@@ -351,7 +351,7 @@ namespace Marabook.App
             var paths = new List<string>();
             foreach (var image in step.Images)
             {
-                var path = MainWindow.TutorialAsset(Path.Combine("images", image.File));
+                var path = MainWindow.HelpImagePath(image.File); // celle de Marabook, ou celle d'un DLC
                 if (path != null) paths.Add(path);
             }
             _media = HelpMedia.Load(paths);

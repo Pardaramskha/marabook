@@ -23,8 +23,12 @@ namespace Marabook.App
     {
         /// <summary>Le module d'essai : le contrat n° 1 (IMarabookModule), plus les
         /// interfaces à part du contrat n° 2.</summary>
-        private sealed class TrialModule : IMarabookModule, IToolProvider, IToolBoxExtras, IDependencyProvider
+        private sealed class TrialModule : IMarabookModule, IToolProvider, IToolBoxExtras, IDependencyProvider, IModuleHelp
         {
+            // L'aide du module (25/12) : un sujet pour sa boîte et son outil ; l'outil cassé n'en a pas.
+            public string HelpTopics { get { return "# Boîte d'essai\n(clé : essai-aide)\n(pages : atelier:essai-boite, atelier:essai-outil)\n(résumé : L'aide qu'un module apporte.)\n\n* La boîte\n  * (image essai-aide.png)\n  * Une boîte venue d'un module.\n\n* Outil d'essai\n  * Il compte les fichiers.\n"; } }
+            public byte[] HelpImage(string file) { return file == "essai-aide.png" ? new byte[] { 0x89, 0x50, 0x4E, 0x47 } : null; }
+
             public string Id { get { return "essai"; } }
             public IModuleHost Host;
             public void Initialize(IModuleHost host) { Host = host; }
@@ -187,6 +191,29 @@ namespace Marabook.App
             }
 
             public string LastDrop { get { return _shell.AtelierForProbe.LastDrop; } }
+
+            public string HelpShown
+            {
+                get { var help = _shell.HelpWindowForProbe; return help == null ? null : help.HeadingForProbe + " | " + help.StepTitleForProbe; }
+            }
+
+            public IReadOnlyList<string> Skins { get { return Marabook.Model.Skins.Ids; } }
+
+            public async Task SetLook(string skin, bool dark)
+            {
+                var id = Marabook.Model.Skins.Normalize(skin);
+                Marabook.Settings.AppSettings.Skin = id == Marabook.Model.Skins.Modern ? null : id;
+                Marabook.Settings.AppSettings.DarkTheme = dark;
+                _shell.ApplyAppearanceFromOutside();
+                await Probes.Settle();
+            }
+
+            public async Task CloseHelp()
+            {
+                var help = _shell.HelpWindowForProbe;
+                if (help != null) help.Close();
+                await Probes.Settle();
+            }
 
             public string LastShell { get { return AtelierView.ToolHost.LastShell; } }
 
@@ -362,6 +389,17 @@ namespace Marabook.App
 
                 // ---------------------------------------------- l'outil
                 Check(await atelier.ChooseAsync("essai-outil") && atelier.Tool == "essai-outil" && trial.Created == 1, "on ouvre l'outil : le module le fabrique, une fois");
+                // L'aide du module (IModuleHelp, 25/12) : son sujet rejoint le Centre d'aide, F1 l'ouvre à l'étape de l'outil.
+                var helpTopic = MainWindow.HelpBookNow().ForPage("atelier:essai-outil");
+                var helpImage = MainWindow.HelpImagePath("essai-aide.png");
+                Check(helpTopic != null && helpTopic.Title == "Boîte d'essai" && shell.HelpPage() == "atelier:essai-outil" && helpImage != null && File.Exists(helpImage) && MainWindow.HelpImagePath("pas-la.png") == null,
+                    "l'aide d'un module : son sujet s'ajoute à l'aide, la page de F1 est celle de l'outil ouvert, son image se trouve");
+                shell.OpenPageHelp();
+                await Probes.Settle();
+                var helpWindow = shell.HelpWindowForProbe;
+                Check(helpWindow != null && helpWindow.HeadingForProbe == "Boîte d'essai" && helpWindow.StepTitleForProbe == "Outil d'essai", "F1 sur l'outil ouvre le sujet de sa boîte, à l'étape qui porte son nom");
+                if (helpWindow != null) helpWindow.Close();
+                await Probes.Settle();
                 await Settle();
                 var tool = trial.Last;
                 Check(HasTag(atelier, "essai-vue") && ReferenceEquals(atelier.ModuleToolForProbe, tool), "son écran est posé dans l'Atelier, sous le fil d'Ariane");

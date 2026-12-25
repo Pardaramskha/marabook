@@ -76,7 +76,7 @@ Balise de chaque étape : T = passe dans le tutoriel général ; 1 = Écrivain, 
 
 * (T23) L'Atelier
   * (image t-atelier.jpg : nav:atelier)
-  * L'**Atelier**, dans la section Outils, range des boîtes à outils : le conjugueur et vos liens utiles, et celles qu'apportent les DLC. Le DLC **Toolbox** y ajoute les outils PDF : contrôler un PDF avant l'impression, le scinder, le fusionner, le compresser, le signer… Ils travaillent sur des fichiers de votre disque, pas sur votre projet.
+  * L'**Atelier**, dans la section Outils, range des boîtes à outils : le conjugueur et vos liens utiles, et celles qu'apportent les DLC. Le DLC **Toolbox** y ajoute des outils pour vos PDF, vos textes et vos images : scinder ou compresser un PDF, convertir un texte, alléger des photos… Ils travaillent sur des fichiers de votre disque, pas sur votre projet.
 
 * (T123) Le journal perso
   * (image t-journal.jpg : nav:journal)

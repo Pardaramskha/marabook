@@ -2,6 +2,7 @@ LES FENÊTRES D'AIDE DE MARABOOK — une par page, celle que F1 ouvre. Même éc
 « (pages : …) » dit depuis quelles pages F1 ouvre le sujet : accueil, ecrits, livre, editeur, recherche, fiches, fiche, dictionnaire, plans, plan, frises, frise, astrolabe, cartes, carte, graphe, profiler, atelier, relectures, corbeille, centre-aide, carte-mentale.
 Une FENÊTRE DE PARAMÉTRAGE a aussi sa clé, « fenetre-… » (la liste est dans DialogHelp.cs) : le « ? » de sa barre de titre et F1 ouvrent le sujet qui la cite, par-dessus elle.
 Mise en scène d'une telle fenêtre : « fenetre:systeme », « fenetre:monde », « fenetre:evenement », « fenetre:chapitrage », « fenetre:dissonances », « fenetre:agregat », « templates:open » ; puis « fenetre-onglet:Nom » ou « templates-tab:Nom ».
+L'AIDE D'UN DLC : un module peut apporter ses sujets (IModuleHelp) ; ils citent « atelier:clé », la clé d'une boîte ou d'un outil de l'Atelier, et F1 les ouvre quand cet écran est montré.
 Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise, pour tout le monde.
 
 # L'accueil du projet
@@ -544,7 +545,8 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
 * (23) Une boîte à outils
   * (image at-atelier.jpg : nav:atelier ; highlight:center)
   * L'Atelier range des outils par **boîtes**. Marabook apporte la sienne, avec le conjugueur et vos liens utiles ; les autres viennent de **DLC**.
-  * Les outils PDF sont dans le DLC **Toolbox** : contrôler un PDF avant impression, le scinder, le fusionner, le pivoter, le compresser, le signer, lui poser un filigrane ou le convertir. Tant qu'il n'est pas installé, l'Atelier propose de l'installer ; il se retire depuis Préférences › DLC.
+  * Le DLC **Toolbox** apporte trois boîtes : **PDFaah** pour les PDF, **Lettres et le néant** pour les textes, **Imagie-noire** pour les images. Tant qu'il n'est pas installé, l'Atelier propose de l'installer ; il se retire depuis Préférences › DLC.
+  * Une boîte ou un outil venu d'un DLC a sa propre aide : `F1` l'ouvre quand il est à l'écran.
   * Ces outils travaillent sur des **fichiers de votre disque**, jamais sur le projet, et ne modifient jamais l'original.
   * Certains outils demandent un composant à télécharger une fois : il est proposé au moment voulu, et il se retire depuis Préférences › Dépendances.
 

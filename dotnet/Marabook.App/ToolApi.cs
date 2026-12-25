@@ -40,6 +40,18 @@ namespace Marabook.App
         public bool Many;
     }
 
+    /// <summary>FACULTATIF, porté par le module (25/12/2026) : L'AIDE DE SES OUTILS. Des sujets écrits comme ceux
+    /// de Aide.md, qui s'ajoutent au Centre d'aide tant que le module est chargé. Un sujet cite, dans
+    /// « (pages : …) », « atelier:clé » — la clé d'une boîte ou d'un outil : F1 l'ouvre quand cet écran de
+    /// l'Atelier est montré (sans sujet pour lui, F1 ouvre l'aide de l'Atelier). Une image s'écrit
+    /// « (image nom.jpg) », sans mise en scène : c'est le module qui la fournit.</summary>
+    public interface IModuleHelp
+    {
+        string HelpTopics { get; }
+        /// <summary>Les octets d'une image que ses sujets citent ; null = il ne l'a pas.</summary>
+        byte[] HelpImage(string file);
+    }
+
     /// <summary>FACULTATIF, porté par l'outil (25/12/2026) : il sait annuler et rétablir ses propres gestes.
     /// Les raccourcis « Annuler » et « Rétablir » sont des raccourcis de FENÊTRE : ils partent avant que
     /// l'outil ne voie la touche. Tant que l'Atelier est à l'écran et que l'outil ouvert a un geste à annuler
@@ -200,6 +212,15 @@ namespace Marabook.App
         Task<Window> OpenPreferences(string tab);
         /// <summary>Vrai si l'essai se joue dans une vraie fenêtre (--visible), faux sans écran.</summary>
         bool Visible { get; }
+        /// <summary>La fenêtre d'aide ouverte : « sujet | étape montrée », ou null s'il n'y en a pas (25/12).</summary>
+        string HelpShown { get; }
+        /// <summary>Ferme la fenêtre d'aide ouverte.</summary>
+        Task CloseHelp();
+        /// <summary>Les skins de Marabook, par leur identifiant : de quoi regarder un écran sous chacun (25/12).</summary>
+        IReadOnlyList<string> Skins { get; }
+        /// <summary>Habille Marabook de ce skin, en clair ou en sombre. L'essai se joue sur des réglages
+        /// temporaires ; il remet l'habillage de départ en repartant (null = le skin d'origine).</summary>
+        Task SetLook(string skin, bool dark);
         /// <summary>UN VRAI CLIC gauche au centre de ce contrôle : il passe par l'entrée de sa fenêtre
         /// (test d'atteinte, focus, capture), pas par le gestionnaire du bouton. Faux si le contrôle
         /// n'est pas atteignable — caché, désactivé, recouvert, hors de la fenêtre.</summary>

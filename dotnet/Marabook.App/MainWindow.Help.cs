@@ -77,7 +77,46 @@ namespace Marabook.App
                 try { return path == null ? "" : File.ReadAllText(path, Encoding.UTF8); }
                 catch (Exception) { return ""; }
             };
-            return HelpParser.Book(read("Tutoriel.md"), read("Aide.md"), read("FAQ.md"));
+            return HelpParser.Book(read("Tutoriel.md"), read("Aide.md") + ModuleHelpTopics(), read("FAQ.md"));
+        }
+
+        /// <summary>L'aide qu'apportent les DLC chargés (IModuleHelp, 25/12) : leurs sujets, à la suite de ceux de Aide.md.</summary>
+        private static string ModuleHelpTopics()
+        {
+            var text = new StringBuilder();
+            foreach (var module in CodeModuleHost.Instance.Loaded)
+            {
+                var help = module as IModuleHelp;
+                if (help == null) continue;
+                try { var topics = help.HelpTopics; if (!string.IsNullOrWhiteSpace(topics)) text.Append("\n\n").Append(topics); }
+                catch (Exception error) { AtelierView.ToolHost.Report("l'aide d'un module n'a pas pu être lue", error); }
+            }
+            return text.ToString();
+        }
+
+        /// <summary>Le fichier d'une image d'aide : celle de Marabook, sinon celle qu'un DLC fournit — ses octets
+        /// sont posés une fois dans le dossier temporaire, la fenêtre d'aide lisant des fichiers.</summary>
+        internal static string HelpImagePath(string file)
+        {
+            var own = TutorialAsset(Path.Combine("images", file));
+            if (own != null) return own;
+            foreach (var module in CodeModuleHost.Instance.Loaded)
+            {
+                var help = module as IModuleHelp;
+                if (help == null) continue;
+                try
+                {
+                    var bytes = help.HelpImage(file);
+                    if (bytes == null || bytes.Length == 0) continue;
+                    var folder = Path.Combine(Path.GetTempPath(), "marabook-aide-modules");
+                    Directory.CreateDirectory(folder);
+                    var path = Path.Combine(folder, bytes.Length + "-" + Path.GetFileName(file));
+                    if (!File.Exists(path)) File.WriteAllBytes(path, bytes);
+                    return path;
+                }
+                catch (Exception error) { AtelierView.ToolHost.Report("l'image d'aide d'un module n'a pas pu être lue", error); }
+            }
+            return null;
         }
 
         /// <summary>La page où l'on se trouve, pour F1 : la clé que les sujets de Aide.md citent dans « (pages : …) ».</summary>
@@ -86,7 +125,7 @@ namespace Marabook.App
             var item = _current;
             if (_project == null || item == null) return "accueil";
             if (IsHelpItem(item)) return "centre-aide";
-            if (IsAtelierItem(item)) return "atelier";
+            if (IsAtelierItem(item)) return AtelierHelpPage();
             if (IsReviewsItem(item)) return "relectures";
             if (IsProfilerItem(item)) return "profiler";
             if (IsGraphItem(item)) return "graphe";
@@ -126,25 +165,46 @@ namespace Marabook.App
             return "accueil";
         }
 
+        /// <summary>L'Atelier : « atelier:clé » quand une boîte ou un outil est montré ET qu'un sujet le cite (l'aide
+        /// qu'un DLC apporte pour ses outils) ; sinon « atelier ».</summary>
+        private string AtelierHelpPage()
+        {
+            var key = _atelierView == null || !_atelierView.IsVisible ? null : _atelierView.Tool;
+            if (string.IsNullOrEmpty(key)) return "atelier";
+            var page = "atelier:" + key;
+            return HelpBookNow().ForPage(page) != null ? page : "atelier";
+        }
+
         /// <summary>F1 : l'aide de la page courante ; sans aide pour cette page, le Centre d'aide.</summary>
         internal void OpenPageHelp()
         {
             if (_helpWindow != null && !_helpIsTutorial) { _helpWindow.Close(); return; } // F1 referme l'aide qu'il a ouverte
-            var topic = HelpBookNow().ForPage(HelpPage());
+            var page = HelpPage();
+            var topic = HelpBookNow().ForPage(page);
             if (topic == null) { ShowHelpCenter(); return; }
-            OpenHelpTopic(topic, HelpLevels.Of(AppSettings.Profile));
+            // Un outil de l'Atelier (25/12) : le sujet de sa boîte s'ouvre à l'étape qui porte son nom.
+            string step = null;
+            if (page.StartsWith("atelier:", StringComparison.Ordinal))
+            {
+                var screen = AtelierView.ScreenOf(page.Substring("atelier:".Length));
+                if (screen != null) step = screen.Title;
+            }
+            OpenHelpTopic(topic, HelpLevels.Of(AppSettings.Profile), step);
         }
 
         /// <summary>Ouvre la fenêtre d'aide d'un sujet, à ce niveau (0 = toutes ses étapes). On est
         /// sur la page : si le niveau n'y montre rien, tout se montre plutôt qu'une fenêtre vide.</summary>
-        internal void OpenHelpTopic(HelpTopic topic, int level)
+        internal void OpenHelpTopic(HelpTopic topic, int level, string startAtStep = null)
         {
             if (topic == null) return;
             var steps = level == 0 ? topic.Steps : topic.StepsFor(level);
             if (steps.Count == 0) steps = topic.Steps;
             if (steps.Count == 0) return;
             var window = NewHelpWindow(false);
-            window.ShowSteps(topic.Title, steps);
+            var start = 0;
+            if (startAtStep != null)
+                for (var i = 0; i < steps.Count; i++) if (string.Equals(steps[i].Title, startAtStep, StringComparison.OrdinalIgnoreCase)) { start = i; break; }
+            window.ShowSteps(topic.Title, steps, start);
             window.Show(HelpOwner());
         }
 
