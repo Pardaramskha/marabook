@@ -265,39 +265,8 @@ namespace Marabook.App
             try
             {
                 await Settle();
-                // MARABOOK_PROBE_ONLY=export : la sonde de l'export seule (mise au point, 18/11).
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "genealogie") { await ProbeGenealogyBonds(); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "revue2412") { await ProbeRevue2412(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "sections") { await ProbeSections(); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "aide") { await ProbeTutorial(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "export") { await ProbeExport(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "rattrapages") { await ProbeCatchUp(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot23") { await ProbeLot23(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "dette") { await ProbeDebt(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "scindee") { await ProbeSplit(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "scenes") { await ProbeScenes(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot28") { await ProbeLot28(shell); await ProbeNewProject(shell); throw new OperationCanceledException(); }
-                var only = Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") ?? "";
-                if (only.StartsWith("module:", StringComparison.Ordinal)) { await ProbeModuleTrial(shell, only.Substring("module:".Length)); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "modules") { await ProbeModuleTools(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "atelier") { await ProbeAtelier(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot30") { await ProbeLot30(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "profils") { await ProbeProfiles(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot31") { await ProbeLot31(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "bulles") { await ProbeTips(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "museum") { await ProbeMuseum(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "correction") { await ProbeCorrection(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "relecture") { await ProbeProofing(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot0212") { await ProbeBatch0212(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "chapitrage") { await ProbeChaptering(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "relectures") { await ProbeReviews(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lanceur") { await ProbeLauncher(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "polices") { await ProbeFonts(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "import-plot") { await ProbePlotImport(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "lot0412") { await ProbeBatch0412(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "images") { await ProbeImages(shell); await ProbeImagesFrame(shell); await ProbeImagesPage(shell); await ProbeImagesRevue(shell); await ProbeImagesGestion(shell); await ProbeImagesExports(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "retouches") { await ProbeRetouches(shell); throw new OperationCanceledException(); }
-                if (Environment.GetEnvironmentVariable("MARABOOK_PROBE_ONLY") == "acces") { await ProbeAccessibility(shell); throw new OperationCanceledException(); }
+                // Sonde ciblée (MARABOOK_PROBE_ONLY) : voir ProbesCibles.cs.
+                if (await RunTargeted(shell)) throw new OperationCanceledException();
                 // — La coquille sur le projet d'exemple.
                 Check(shell.Project != null, "le projet d'exemple est ouvert");
                 var roots = shell.Project.Roots;
