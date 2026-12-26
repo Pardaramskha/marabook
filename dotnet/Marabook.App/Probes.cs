@@ -2299,7 +2299,7 @@ namespace Marabook.App
                     await Settle();
                     var ghostFace = new AvaloniaFontEngine().Resolve("Police Imaginaire XYZ", 400, false);
                     Check(replacement != null && string.Equals(ghostFace.Family, replacement, StringComparison.OrdinalIgnoreCase) && ghostFace.HasGlyphs, "le moteur de polices sert la remplaçante partout (" + ghostFace.Family + ")");
-                    var calm = baselineUnresolved > 0 ? shell.FontAlertTextForProbe.Contains("manquante") : shell.FontAlertTextForProbe == "Tout va bien"; // d'autres manquent encore (Linux) : la pastille reste rouge
+                    var calm = baselineUnresolved > 0 ? shell.FontAlertTextForProbe.Contains("remplacée") : shell.FontAlertTextForProbe == "Tout va bien"; // d'autres manquent encore (Linux) : la pastille reste orange et dit « remplacée », depuis le 26/11
                     Check(alert != null && alert.IsVisible && calm, "la pastille s'apaise, toujours cliquable (" + baselineUnresolved + " autre(s) manquante(s) ; elle dit « " + shell.FontAlertTextForProbe + " », visible : " + (alert != null && alert.IsVisible) + ")");
                     Check(baselineUnresolved > 0 || shell.FontAlertTextForProbe == "Tout va bien", "…et dit « Tout va bien » quand tout est remplacé (« " + shell.FontAlertTextForProbe + " »)");
                     AppSettings.FontSubstitutions.Remove("Police Imaginaire XYZ");

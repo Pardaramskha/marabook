@@ -418,8 +418,15 @@ namespace Marabook.App
                 string ligatureFamily = null;
                 foreach (var family in new[] { "EB Garamond", "Cambria", "Calibri", "Palatino Linotype" })
                 {
-                    var candidate = shaper.Layout(shaper.Resolve(family, 400, false));
-                    if (candidate != null && candidate.HasLigatures) { ligatureFamily = family; break; }
+                    // Une police peut déclarer « liga » sans lier « f » et « i » par une ligature simple : Cambria et
+                    // Calibri passent par des substitutions contextuelles, que le compositeur ignore (26/12, vu sous
+                    // Windows). On ne retient que celle dont la table lie vraiment « fi ».
+                    var candidateFace = shaper.Resolve(family, 400, false);
+                    var candidate = shaper.Layout(candidateFace);
+                    ushort glyphF, glyphI, tied;
+                    int tiedCount;
+                    if (candidate != null && candidate.HasLigatures && shaper.TryGlyph(candidateFace, 'f', out glyphF) && shaper.TryGlyph(candidateFace, 'i', out glyphI)
+                        && candidate.TryLigature(new[] { glyphF, glyphI }, 0, out tied, out tiedCount)) { ligatureFamily = family; break; }
                 }
                 if (ligatureFamily != null) fineStyles.Body.FontFamily = ligatureFamily;
                 var fineEngine = new Print.CompositionEngine(fineDocument, fineStyles, new PageSetup(), project, true, shaper);
