@@ -31,7 +31,10 @@ namespace Marabook.App
         private WrapPanel _bookActions;    // livre : Nouvel écrit / Nouvelle partie / Nouvelle liminaire / page de fin / annexe (14/09, b49) — replié si étroit
         private readonly List<Control> _extraPageActions = new List<Control>(); // les trois boutons de pages extra, masquables par le profil (1.1.0)
         private readonly List<Control> _extraFilter = new List<Control>();      // le filtre « Extras : » du tableau, idem
-        internal bool ExtraPageButtonsShownForProbe { get { return _extraPageActions.Count > 0 && _extraPageActions[0].IsVisible; } }
+        private bool _extraPagesShown = true;
+        private Buttons.MenuEntry[] _bookNewEntries;
+        internal bool ExtraPageButtonsShownForProbe { get { return _extraPagesShown; } }
+        internal List<string> BookNewLabelsForProbe { get { return Buttons.NewMenuLabelsForProbe(_bookNewEntries); } }
         /// <summary>Tutoriel (29/10) : la rangée des boutons d'un livre (liminaires, pages de fin, annexes…).</summary>
         internal Control BookActionsForTutorial { get { return _bookActions; } }
         private StackPanel _folderActions; // dossier d'Écrits : Nouvel écrit / Nouveau sous-dossier (14/09)
@@ -99,6 +102,7 @@ namespace Marabook.App
         public event Action<BinderItem> RenameRequested;      // menu ⋮ (b43)
         public event Action<BinderItem, bool> CardImageRequested; // image de tuile (12/09) : (élément, retirer)
         public event Action<List<BinderItem>> ApplyTemplateRequested; // gabarit sur la sélection
+        public event Action<List<BinderItem>> ChapteringRequested;    // « Chapitrage & Pagination… » (02/12)
         public event Action<BinderItem> NewTemplateRequested;    // livre
         public event Action<BinderItem> ImportTemplateRequested; // livre
         public event Action<BinderItem> ExportTemplateRequested; // gabarit
@@ -121,12 +125,45 @@ namespace Marabook.App
         /// (CardSelected) et la liste entière (SelectionChanged).</summary>
         private void AnnounceSelection(BinderItem single)
         {
+            _selectedPartId = null; // une carte choisie, ou plus rien : la partie montrée au rail est lâchée (25/11)
+            PaintPartBoxes();
             RefreshSelectionVisuals();
             var chosen = CardSelected;
             if (chosen != null) chosen(single);
             var changed = SelectionChanged;
             if (changed != null) changed(SelectedItems());
         }
+
+        // ------------------------------------------------ la partie montrée au rail (25/11)
+
+        /// <summary>UNE PARTIE DE LIVRE CLIQUÉE (25/11, Rémi) : un clic sur son nom ou sur le fond de sa
+        /// boîte la montre dans le Général du rail (nom, couleur, options), comme une carte — sans
+        /// l'ouvrir. Elle est remplacée dès que l'on clique ailleurs ou sur un écrit.</summary>
+        private string _selectedPartId;
+        private readonly Dictionary<string, Border> _partBoxes = new Dictionary<string, Border>();
+
+        private void SelectPart(BinderItem folder)
+        {
+            if (folder == null) return;
+            _selected.Clear();
+            RefreshSelectionVisuals();
+            _selectedPartId = folder.Id;
+            PaintPartBoxes();
+            var chosen = CardSelected;
+            if (chosen != null) chosen(folder);
+            var changed = SelectionChanged;
+            if (changed != null) changed(SelectedItems());
+        }
+
+        private void PaintPartBoxes()
+        {
+            foreach (var pair in _partBoxes) pair.Value.BorderThickness = new Thickness(pair.Key == _selectedPartId ? 2.6 : 1.4);
+        }
+
+        /// <summary>La partie que le rail montre, ou null.</summary>
+        internal string SelectedPartIdForProbe { get { return _selectedPartId; } }
+        internal Border PartBoxForProbe(string id) { Border box; return _partBoxes.TryGetValue(id, out box) ? box : null; }
+        internal void SelectPartForProbe(BinderItem folder) { SelectPart(folder); }
 
         /// <summary>Plus aucune carte choisie (la coquille, après un lot).</summary>
         public void ClearSelection()
@@ -154,10 +191,26 @@ namespace Marabook.App
             }
         }
 
+        private ViewBanner _banner;
+        internal ViewBanner BannerForProbe { get { return _banner; } }
+
+        /// <summary>Le bandeau quitte le tableau (01/12/2026, Rémi) : la page Livre le pose AU-DESSUS de ses
+        /// onglets, où il reste quel que soit l’onglet. Le tableau continue de le tenir à jour (titre, actions).</summary>
+        internal ViewBanner TakeBanner()
+        {
+            var frame = _banner.Parent as Panel;
+            if (frame != null) frame.Children.Remove(_banner);
+            return _banner;
+        }
+
+        /// <summary>« Nouveau gabarit… » et « Importer… » vivent ailleurs (le bandeau de la page Livre) : la
+        /// rangée de boutons ne se pose plus à la suite des cartes de gabarit.</summary>
+        public bool TemplateActionsElsewhere;
+
         public CorkboardView()
         {
             Focusable = true; // le focus logique quitte la Pile à l'affichage
-            Background = Chrome.WindowBg;
+            Skin.GlowGround(this); // Chrome.WindowBg, ou transparent sur le fond d'un skin (21/11), sa lueur sous « Ascension » (25/11)
             _templateCards = new WrapPanel { Margin = new Thickness(16, 12, 16, 4), IsVisible = false };
             _templateSeparator = new Border
             {
@@ -181,36 +234,21 @@ namespace Marabook.App
                 Margin = new Thickness(24, SheetLibraryView.TopGap, 24, 0),
                 IsVisible = false
             };
-            var bookText = Buttons.IconText("plus-bold", "Nouvel écrit",
-                "Un écrit à la fin du livre, au gabarit du livre", Buttons.Bar, Buttons.Look.Primary);
-            bookText.Margin = new Thickness(0, 0, 0, 6);
-            bookText.Click += delegate { RequestNewDocument(null); };
-            _bookActions.Children.Add(bookText);
-            var bookPart = Buttons.IconText("folder-bold", "Nouvelle partie",
-                "Une partie : un dossier indicatif, traversé par la compilation et les folios", Buttons.Bar, Buttons.Look.Outline);
-            bookPart.Margin = new Thickness(8, 0, 0, 6);
-            bookPart.Click += delegate { RequestNewDocument("folder"); };
-            _bookActions.Children.Add(bookPart);
-            // Les trois sections de pages extra (b49) : liminaires avant le
-            // corps, pages de fin après, annexes tout à la fin.
-            var bookExtra = Buttons.IconText("file-dashed-bold", "Nouvelle liminaire",
-                null, Buttons.Bar, Buttons.Look.Outline);
-            bookExtra.Margin = new Thickness(8, 0, 0, 6);
-            bookExtra.Click += delegate { OpenExtraMenu(bookExtra, ExtraPages.SectionFront); };
-            _bookActions.Children.Add(bookExtra);
-            _extraPageActions.Add(bookExtra);
-            var bookBack = Buttons.IconText("file-dashed-bold", "Nouvelle page de fin",
-                null, Buttons.Bar, Buttons.Look.Outline);
-            bookBack.Margin = new Thickness(8, 0, 0, 6);
-            bookBack.Click += delegate { OpenExtraMenu(bookBack, ExtraPages.SectionBack); };
-            _bookActions.Children.Add(bookBack);
-            _extraPageActions.Add(bookBack);
-            var bookAnnex = Buttons.IconText("file-dashed-bold", "Nouvelle annexe",
-                null, Buttons.Bar, Buttons.Look.Outline);
-            bookAnnex.Margin = new Thickness(8, 0, 0, 6);
-            bookAnnex.Click += delegate { OpenExtraMenu(bookAnnex, ExtraPages.SectionAnnex); };
-            _bookActions.Children.Add(bookAnnex);
-            _extraPageActions.Add(bookAnnex);
+            // UN bouton « Nouveau ▾ » (26/11, Rémi) : cinq boutons « Nouveau… » passaient sur deux lignes. Les trois
+            // sections de pages extra (b49 : liminaires, pages de fin, annexes) y ouvrent leur menu, sur ce même bouton.
+            Button bookNew = null;
+            Func<bool> extras = delegate { return _extraPagesShown; };
+            _bookNewEntries = new[]
+            {
+                new Buttons.MenuEntry("plus-bold", "Écrit", delegate { RequestNewDocument(null); }, "Un écrit à la fin du livre, au gabarit du livre"),
+                new Buttons.MenuEntry("folder-bold", "Partie", delegate { RequestNewDocument("folder"); }, "Une partie : un dossier indicatif, traversé par la compilation et les folios"),
+                new Buttons.MenuEntry("file-dashed-bold", "Liminaire…", delegate { OpenExtraMenu(bookNew, ExtraPages.SectionFront); }, "Avant le corps du livre", extras),
+                new Buttons.MenuEntry("file-dashed-bold", "Page de fin…", delegate { OpenExtraMenu(bookNew, ExtraPages.SectionBack); }, "Après le corps du livre", extras),
+                new Buttons.MenuEntry("file-dashed-bold", "Annexe…", delegate { OpenExtraMenu(bookNew, ExtraPages.SectionAnnex); }, "Tout à la fin", extras)
+            };
+            bookNew = Buttons.NewMenu("Un écrit, une partie, une page liminaire, de fin ou une annexe", Buttons.Bar, _bookNewEntries);
+            bookNew.Margin = new Thickness(0, 0, 0, 6);
+            _bookActions.Children.Add(bookNew);
             // Dossier d'Écrits (14/09) : « Nouvel écrit » (principal), « Nouveau sous-dossier ».
             _folderActions = new StackPanel
             {
@@ -297,16 +335,27 @@ namespace Marabook.App
             _trashActions.Children.Add(empty);
             _cards = new WrapPanel { Margin = new Thickness(16, 8, 16, 16) };
             var layout = new StackPanel();
-            layout.Children.Add(_bookActions);
-            layout.Children.Add(_folderActions);
-            layout.Children.Add(_planActions);
-            layout.Children.Add(_mindMapActions);
-            layout.Children.Add(_writingsActions);
-            layout.Children.Add(_researchActions);
-            layout.Children.Add(_trashActions);
-            layout.Children.Add(BuildFilterHeader());
+            BuildFilterHeader(); // bâtit « Filtres » et « Curation », que le bandeau reçoit
+            // LA LIGNE DU HAUT (25/11, Rémi) : les boutons de création à gauche (une seule de ces
+            // rangées se montre à la fois) et, collé à droite de la même ligne, « Curation » —
+            // l'ancien « Tableau », qui vivait une ligne plus bas, à côté des filtres.
+            // LE BANDEAU (26/11, Rémi) : l'icône et le titre de ce qu'on regarde, et TOUTES les actions à droite —
+            // « Filtres », « Curation », puis les boutons de création (une seule de ces rangées se montre à la
+            // fois), le principal contre le bord. Il reste en place quand les cartes défilent.
+            _banner = new ViewBanner();
+            _filterToggle.Margin = new Thickness(0);
+            _outlineToggle.Margin = new Thickness(0);
+            _outlineToggle.VerticalAlignment = VerticalAlignment.Center;
+            _banner.Actions.Children.Add(_filterToggle);
+            _banner.Actions.Children.Add(_outlineToggle);
+            foreach (var actions in new Panel[] { _bookActions, _folderActions, _planActions, _mindMapActions, _writingsActions, _researchActions, _trashActions })
+            {
+                ViewBanner.Adopt(actions);
+                _banner.Actions.Children.Add(actions);
+            }
             layout.Children.Add(BuildFilterBar());
             layout.Children.Add(_cards);
+            layout.Children.Add(BuildOutliner());
 
             // Barre d'insertion pendant le glisser : un trait vertical accent
             // là où la carte sera déposée (avant la carte survolée).
@@ -328,7 +377,11 @@ namespace Marabook.App
                 [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Auto,
                 Content = host
             };
-            Child = scroll;
+            var frame = new DockPanel();
+            DockPanel.SetDock(_banner, Dock.Top);
+            frame.Children.Add(_banner);
+            frame.Children.Add(scroll);
+            Child = frame;
             DragDrop.SetAllowDrop(this, true);
             AddHandler(DragDrop.DragOverEvent, OnBoardDragOver);
             AddHandler(DragDrop.DropEvent, OnBoardDrop);
@@ -338,15 +391,16 @@ namespace Marabook.App
             PointerPressed += delegate(object sender, PointerPressedEventArgs e)
             {
                 Focus();
-                if (_selected.Count == 0) return;
+                if (_selected.Count == 0 && _selectedPartId == null) return;
                 if (IsWithinCard(e.Source as Visual)) return;
                 _selected.Clear();
-                AnnounceSelection(null);
+                AnnounceSelection(null); // lâche aussi la partie que le rail montrait (25/11)
             };
             KeyDown += delegate(object sender, KeyEventArgs e)
             {
+                if (e.Key == Key.Escape && _selected.Count == 0 && _selectedPartId != null) { AnnounceSelection(null); e.Handled = true; return; }
                 if (_selected.Count == 0) return;
-                if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None)
+                if (Ui.IsAction(e, "delete")) // le raccourci des Préférences (02/12)
                 {
                     // Suppr sur le tableau (30/09) : la carte choisie part à la
                     // corbeille (avec la confirmation du menu) — tout le lot
@@ -404,16 +458,71 @@ namespace Marabook.App
             // Icône + libellé (batch 40) : le tri seul ne dit pas « filtrer ».
             _filterToggle = Buttons.IconTextToggle("sort-descending-bold", "Filtres",
                 null, Buttons.Bar);
-            _filterToggle.HorizontalAlignment = HorizontalAlignment.Right;
-            _filterToggle.Margin = new Thickness(24, 8, 24, 0);
+            _filterToggle.Margin = new Thickness(8, 0, 0, 0);
             _filterToggle.IsVisible = false;
             _filterToggle.Click += delegate
             {
                 _filterBar.IsVisible = _filterToggle.IsChecked == true
                     ? true : false;
             };
-            return _filterToggle;
+            // LA CURATION (l'outliner du 21/11, « Tableau » jusqu'au 24/11) : les mêmes écrits, en lignes
+            // et en colonnes. Sur la ligne du haut, à droite des boutons de création (25/11, Rémi).
+            _outlineToggle = Buttons.IconTextToggle("list-dashes-bold", "Curation",
+                "Les écrits en tableau : état, mots, point de vue, lieu, moment, personnages et synopsis, ligne à ligne. Recliquez pour revenir aux cartes.", Buttons.Bar);
+            _outlineToggle.Tag = "outline-toggle";
+            _outlineToggle.VerticalAlignment = VerticalAlignment.Top;
+            _outlineToggle.Margin = new Thickness(8, SheetLibraryView.TopGap, 24, 0);
+            _outlineToggle.IsVisible = false;
+            _outlineToggle.IsChecked = Marabook.Settings.AppSettings.OutlinerShown;
+            _outlineToggle.Click += delegate
+            {
+                var shown = _outlineToggle.IsChecked == true;
+                SetOutliner(shown);
+                // Un écran à part entière : « Précédent » ramène aux cartes (21/11, Rémi).
+                ScreenSteps.Record(this, delegate { SetOutliner(!shown); }, delegate { SetOutliner(shown); });
+            };
+            return null;
         }
+
+        private ToggleButton _outlineToggle;
+        private OutlinerView _outliner;
+
+        /// <summary>Le Tableau à la place des cartes, ou l'inverse.</summary>
+        internal void SetOutliner(bool shown)
+        {
+            _outlineToggle.IsChecked = shown;
+            Marabook.Settings.AppSettings.OutlinerShown = shown;
+            Marabook.Settings.AppSettings.Save();
+            Rebuild();
+        }
+        /// <summary>Tableau : renseigner une scène (écrit, numéro) ; ouvrir un écrit au début d'une scène (écrit, paragraphe).</summary>
+        public event Action<BinderItem, int> SceneEditRequested;
+        public event Action<BinderItem, int> SceneOpenRequested;
+
+        private Control BuildOutliner()
+        {
+            _outliner = new OutlinerView { IsVisible = false };
+            _outliner.Navigate += delegate(BinderItem item) { var handler = Navigate; if (handler != null) handler(item); };
+            _outliner.NavigateScene += delegate(BinderItem item, int paragraph) { var handler = SceneOpenRequested; if (handler != null) handler(item, paragraph); };
+            _outliner.SceneEditRequested += delegate(BinderItem item, int scene) { var handler = SceneEditRequested; if (handler != null) handler(item, scene); };
+            _outliner.ItemChanged += delegate { var handler = Changed; if (handler != null) handler(); };
+            return _outliner;
+        }
+
+        /// <summary>Le Tableau vaut pour un manuscrit : un livre, la racine Écrits, un de ses dossiers.</summary>
+        private bool OutlinerAllowed()
+        {
+            if (_folder == null || !BookTexts) return false;
+            if (_folder.Kind == ItemKind.Book) return true;
+            var root = _folder.RootCategory();
+            return root != null && root.CategoryKey == Project.KeyWritings;
+        }
+
+        internal bool OutlinerShownForProbe { get { return _outliner != null && _outliner.IsVisible; } }
+        internal OutlinerView OutlinerForProbe { get { return _outliner; } }
+        internal ToggleButton OutlineToggleForProbe { get { return _outlineToggle; } }
+        /// <summary>Les fiches de scène ont changé ailleurs (rail, annulation) : le Tableau se relit.</summary>
+        public void RefreshOutliner() { if (_outliner != null && _outliner.IsVisible) _outliner.Refresh(); }
 
         /// <summary>Le bandeau déroulé : tri, statut, annotations, extras, et
         /// le bouton qui efface tout.</summary>
@@ -456,10 +565,10 @@ namespace Marabook.App
             { "Peu importe", "Avec", "Sans" }, 96);
             row.Children.Add(_filterAnnotations);
 
-            var extrasLabel = FilterLabel("Extras :");
+            var extrasLabel = FilterLabel("Récit :");
             row.Children.Add(extrasLabel);
             _filterExtras = FilterCombo(new[]
-            { "Peu importe", "Extras", "Hors extras" }, 96);
+            { "Peu importe", "Hors récit", "Récit" }, 96);
             row.Children.Add(_filterExtras);
             _extraFilter.Add(extrasLabel);
             _extraFilter.Add(_filterExtras);
@@ -537,7 +646,7 @@ namespace Marabook.App
             }
             if (_filterExtras.SelectedIndex > 0)
             {
-                var extra = text.IsExtraPage || text.IsToc;
+                var extra = !text.IsStory; // hors récit (chapitrage du 02/12) : l'ancienne « page extra »
                 if (extra != (_filterExtras.SelectedIndex == 1)) return false;
             }
             return true;
@@ -790,7 +899,7 @@ namespace Marabook.App
                         menu.Items.Add(clear);
                     }
                 }
-                if (itemRef.Kind == ItemKind.Text || itemRef.Kind == ItemKind.Sheet)
+                if (provided == null && (itemRef.Kind == ItemKind.Text || itemRef.Kind == ItemKind.Sheet)) // le menu commun a son « Exporter… » (22/11)
                 {
                     var export = new MenuItem { Header = "Exporter…" };
                     export.Click += delegate
@@ -800,7 +909,7 @@ namespace Marabook.App
                     };
                     menu.Items.Add(export);
                 }
-                if (IsDivergent(itemRef) && Profiles.Enabled(Profiles.BookFormat))
+                if (provided == null && IsDivergent(itemRef) && Profiles.Enabled(Profiles.BookFormat)) // idem : « Appliquer le gabarit du livre »
                 {
                     var bookRef = _folder.EnclosingBook();
                     var applyBook = new MenuItem { Header = "Appliquer le gabarit du livre au document" };
@@ -832,25 +941,22 @@ namespace Marabook.App
                 if (itemRef.Kind == ItemKind.Text && _folder != null
                     && _folder.EnclosingBook() != null && Profiles.Enabled(Profiles.BookExtraPages))
                 {
-                    // Page extra : hors du récit — sans folio, exclue de la
-                    // table des matières. La coche marque l'état actif.
-                    var extra = new MenuItem
+                    // « Chapitrage & Pagination… » (02/12, Rémi) remplace « Marquer comme page extra » :
+                    // la fenêtre dit, réglage par réglage, ce que l'écrit fait dans le livre. Sur une
+                    // carte de la sélection : toute la sélection. Depuis la Pile, l'entrée vient d'elle.
+                    if (provided == null)
                     {
-                        Header = "Marquer comme page extra",
-                        Icon = itemRef.IsExtraPage
-                            ? Icons.Make("check-bold", 12, Chrome.Ink) : null
-                    };
-                    extra.Click += delegate
-                    {
-                        itemRef.IsExtraPage = !itemRef.IsExtraPage;
-                        // Marquée à la main : une liminaire libre ; démarquée :
-                        // une page du récit, sans section ni sorte.
-                        itemRef.ExtraSection = itemRef.IsExtraPage ? ExtraPages.SectionFront : null;
-                        if (!itemRef.IsExtraPage) itemRef.ExtraKind = null;
-                        var changed = Changed;
-                        if (changed != null) changed();
-                    };
-                    menu.Items.Add(extra);
+                        var chaptering = new MenuItem { Header = "Chapitrage & Pagination…", Tag = "chaptering" };
+                        chaptering.Click += delegate
+                        {
+                            var handler = ChapteringRequested;
+                            if (handler == null) return;
+                            var targets = _selected.Contains(itemRef.Id) && _selected.Count > 1
+                                ? SelectedItems().FindAll(delegate(BinderItem each) { return each.Kind == ItemKind.Text; }) : new List<BinderItem> { itemRef };
+                            handler(targets);
+                        };
+                        menu.Items.Add(chaptering);
+                    }
                 }
                 if (provided != null)
                 {
@@ -910,12 +1016,18 @@ namespace Marabook.App
 
         private void Rebuild()
         {
+            _partBoxes.Clear();
             _cards.Children.Clear();
             _templateCards.Children.Clear();
-            if (_folder == null) return;
+            _cards.IsVisible = true;
+            _outliner.IsVisible = false;
+            _outlineToggle.IsVisible = false;
+            _banner.SetItem(_folder);
+            if (_folder == null) { _outliner.Clear(); return; }
             _bookActions.IsVisible = _folder.Kind == ItemKind.Book && BookTexts ? true : false;
             // Le profil (1.1.0) peut cacher les pages éditeur : leurs boutons et leur filtre.
             var extraPages = Profiles.Enabled(Profiles.BookExtraPages);
+            _extraPagesShown = extraPages; // les entrées « Liminaire… », « Page de fin… », « Annexe… » du bouton « Nouveau ▾ »
             foreach (var control in _extraPageActions) control.IsVisible = extraPages;
             foreach (var control in _extraFilter) control.IsVisible = extraPages;
             _folderActions.IsVisible = _folder.Kind == ItemKind.Folder && _folder.RootCategory().CategoryKey == Project.KeyWritings
@@ -939,7 +1051,7 @@ namespace Marabook.App
                 foreach (var child in _folder.Children)
                     if (child.Kind == ItemKind.PageTemplate)
                         _cards.Children.Add(BuildTemplateCard(child));
-                _cards.Children.Add(BuildTemplateActions());
+                if (!TemplateActionsElsewhere) _cards.Children.Add(BuildTemplateActions());
             }
             if (_folder.Kind == ItemKind.Book && !BookTexts)
             {
@@ -964,6 +1076,18 @@ namespace Marabook.App
             if (!hasTexts) _filterBar.IsVisible = false;
             else if (_filterToggle.IsChecked == true)
                 _filterBar.IsVisible = true;
+            // Le Tableau prend la place des cartes (et de leurs filtres : il a les siens).
+            _outlineToggle.IsVisible = hasTexts && OutlinerAllowed() && Outline.HasTexts(_folder);
+            _outlineToggle.IsChecked = Marabook.Settings.AppSettings.OutlinerShown;
+            if (_outlineToggle.IsVisible && Marabook.Settings.AppSettings.OutlinerShown)
+            {
+                _filterToggle.IsVisible = false;
+                _filterBar.IsVisible = false;
+                _cards.IsVisible = false;
+                _outliner.IsVisible = true;
+                _outliner.Load(_folder, _project);
+                return;
+            }
 
             var documents = 0;
             var arranged = ArrangeChildren(_folder.Children);
@@ -1186,6 +1310,16 @@ namespace Marabook.App
                 Child = inner
             };
             var folderRef = folder;
+            // Le fond de la boîte, cliqué : la partie se montre au rail (25/11). Une carte se choisit elle-même.
+            _partBoxes[folder.Id] = box;
+            if (folder.Id == _selectedPartId) box.BorderThickness = new Thickness(2.6);
+            box.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
+            {
+                if (!e.GetCurrentPoint(box).Properties.IsLeftButtonPressed || IsWithinCard(e.Source as Visual)) return;
+                Focus();
+                SelectPart(folderRef);
+                e.Handled = true; // le clic « dans le vide » du tableau ne la lâche pas aussitôt
+            };
             // Les LISIÈRES de la boîte (bande haute, bande basse) déposent
             // AVANT ou APRÈS la partie dans le livre — une carte peut donc
             // passer devant une partie (batch 35) ; le fond de la boîte,
@@ -1242,8 +1376,10 @@ namespace Marabook.App
             };
             legend.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
             {
-                if (e.ClickCount != 2) return;
+                if (!e.GetCurrentPoint(legend).Properties.IsLeftButtonPressed) return;
                 e.Handled = true;
+                // Un clic sur le nom : la partie se montre au rail (25/11) ; deux : elle s'ouvre.
+                if (e.ClickCount != 2) { Focus(); SelectPart(folderRef); return; }
                 var handler = Navigate;
                 if (handler != null) handler(folderRef);
             };
@@ -1307,7 +1443,7 @@ namespace Marabook.App
             {
                 Width = 170,
                 Cursor = new Cursor(StandardCursorType.Hand),
-                Background = Chrome.CardBg,
+                Background = Skin.TileGround(),
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
@@ -1348,6 +1484,7 @@ namespace Marabook.App
                 var handler = Navigate;
                 if (handler != null) handler(gabaritRef);
             };
+            TileFrame.Dress(card); // « Ascension », lot 2 : la double bordure des tuiles
             CardLift.Attach(card); // soulèvement au survol (b35)
             return card;
         }
@@ -1435,7 +1572,7 @@ namespace Marabook.App
                 Width = 22,
                 Padding = new Thickness(0, 3, 0, 3),
                 Margin = new Thickness(2, 0, 0, 0),
-                [ToolTip.TipProperty] = "Pages extra : liminaires, table des matières…"
+                [ToolTip.TipProperty] = "Liminaires, pages de fin, annexes…"
             };
             arrow.Click += delegate { OpenExtraMenu(arrow, null); };
             _documentActions.Children.Add(arrow);
@@ -1516,6 +1653,8 @@ namespace Marabook.App
                     null);
                 AddExtraEntry(menu, "Cartes et illustrations", ExtraPages.KindIllustrations,
                     null);
+                AddExtraEntry(menu, "Table des illustrations", ExtraPages.KindFigures,
+                    "La liste des images du livre qui ont une légende, avec leur numéro de figure et leur page — rebâtie d'après le livre");
             }
             Ui.ShowMenu(menu, anchor); // une cible, sinon Avalonia lève (28/09)
         }
@@ -1549,7 +1688,7 @@ namespace Marabook.App
                 {
                     Cursor = new Cursor(StandardCursorType.Hand),
                     Width = 210,
-                    Background = Chrome.CardBg,
+                    Background = Skin.TileGround(),
                     BorderBrush = selected ? (IBrush)Chrome.Accent : Chrome.Border,
                     BorderThickness = new Thickness(selected ? 2 : 1),
                     CornerRadius = new CornerRadius(8),
@@ -1569,7 +1708,7 @@ namespace Marabook.App
                 Width = 210,
                 MinHeight = 130,
                 Cursor = new Cursor(StandardCursorType.Hand), // la main sur toute carte (27/10, Rémi)
-                Background = Chrome.CardBg,
+                Background = Skin.TileGround(),
                 // La sélection et le liseré de divergence colorent la bordure ;
                 // la couleur personnelle vit en dégradé dans la barre de titre.
                 BorderBrush = over ? Chrome.Danger : selected ? (IBrush)Chrome.Accent : Chrome.Border,
@@ -1603,7 +1742,7 @@ namespace Marabook.App
                 fade.GradientStops.Add(new GradientStop(
                     Color.FromArgb(0, accent.R, accent.G, accent.B), 0.5));
                 fade.GradientStops.Add(new GradientStop(accent, 1.0));
-                titleBar.Background = fade;
+                titleBar.Background = Skin.TileFade(accent) ?? fade; // série « Museum » : une tranche en S (24/11)
             }
             DockPanel.SetDock(titleBar, Dock.Top);
             var titleRow = new DockPanel();
@@ -1637,30 +1776,13 @@ namespace Marabook.App
             var enclosing = _folder == null ? null : _folder.EnclosingBook();
             var divergent = enclosing != null && enclosing.Book != null && item.Kind == ItemKind.Text
                 && _project != null && !item.IsInsideOutOfBook() && Profiles.Enabled(Profiles.BookFormat) && IsDivergent(item); // le Hors-livre ne suit pas le gabarit (29/09) ; profil sans gabarits (1.1.0)
-            if (divergent)
-            {
-                var warning = Icons.Make("warning-fill", 12, new SolidColorBrush(Color.FromRgb(230, 126, 34))) as Control;
-                if (warning != null)
-                {
-                    warning.VerticalAlignment = VerticalAlignment.Center;
-                    warning.Margin = new Thickness(0, 0, 5, 0);
-                    ToolTip.SetTip(warning, "Ce document ne suit pas la mise en page du livre (clic droit > appliquer le gabarit du livre).");
-                    titleLeft.Children.Add(warning);
-                }
-            }
-            // Un chapitre qui finit sur une page impaire (18/10) : la pastille
-            // d'enchaînement, la même que dans la Pile et sur « Unifier ».
+            // Un chapitre qui finit sur une page impaire (18/10) : même signe que dans la Pile et sur « Unifier ».
             var oddEnd = enclosing != null && item.Kind == ItemKind.Text && ChapterOddEnd != null ? ChapterOddEnd(item) : 0;
-            if (oddEnd > 0)
-            {
-                var flow = BinderView.FlowIcon(12);
-                if (flow != null)
-                {
-                    flow.Margin = new Thickness(0, 0, 5, 0);
-                    ToolTip.SetTip(flow, "Ce chapitre finit sur une page impaire (p. " + oddEnd + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
-                    titleLeft.Children.Add(flow);
-                }
-            }
+            // UN SEUL TRIANGLE PAR TUILE, APRÈS LE TITRE (26/12, Rémi) : il pouvait y en avoir deux, devant le titre,
+            // qui le coupaient. Les raisons s'additionnent dans l'infobulle.
+            var reasons = new List<string>();
+            if (divergent) reasons.Add("Ce document ne suit pas la mise en page du livre (clic droit › Appliquer le gabarit du livre).");
+            if (oddEnd > 0) reasons.Add("Ce chapitre finit sur une page impaire (p. " + oddEnd + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
             titleLeft.Children.Add(new TextBlock
             {
                 Text = item.Title,
@@ -1668,8 +1790,15 @@ namespace Marabook.App
                 FontWeight = FontWeight.SemiBold,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center, // centré si la barre grandit (29/09)
-                MaxWidth = 150 - (divergent ? 17 : 0) - (oddEnd > 0 ? 17 : 0)
+                MaxWidth = 150 - (reasons.Count > 0 ? 17 : 0)
             });
+            if (reasons.Count > 0)
+            {
+                var alert = Alerts.Make(12, AlertLevel.Check, reasons.ToArray());
+                alert.Margin = new Thickness(5, 0, 0, 0);
+                if (oddEnd > 0) alert.Tag = "flow-odd"; // sonde
+                titleLeft.Children.Add(alert);
+            }
             titleRow.Children.Add(titleLeft);
             titleBar.Child = titleRow;
             layout.Children.Add(titleBar);
@@ -1751,6 +1880,20 @@ namespace Marabook.App
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
 
+            // LE DOS DE LA CARTE (skins « Museum », 26/11, Rémi) : une carte sans image, sans notes et sans extrait
+            // — un document de Recherche, un dossier — restait vide ; elle montre son icône et ce qu'elle est.
+            if (Skin.Museum && body.Children.Count == 0)
+            {
+                var back = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(8, 16, 8, 10), Tag = "card-back" };
+                var mark = ItemIcons.Render(item, 30, Chrome.FaintText) as Control;
+                if (mark != null) { mark.HorizontalAlignment = HorizontalAlignment.Center; mark.Opacity = 0.8; back.Children.Add(mark); }
+                var kind = item.IsCategory ? "Catégorie" : item.Kind == ItemKind.Folder ? "Dossier" : item.Kind == ItemKind.Sheet ? "Fiche" : item.Kind == ItemKind.Book ? "Livre"
+                    : item.Kind == ItemKind.Media ? "Document" + (string.IsNullOrEmpty(item.MediaExtension) ? "" : " " + item.MediaExtension.TrimStart('.').ToUpperInvariant())
+                    : item.Kind == ItemKind.Text ? "Écrit vierge" : item.Kind == ItemKind.Plan ? "Plan" : item.Kind == ItemKind.MindMap ? "Carte mentale" : "";
+                if (kind.Length > 0) back.Children.Add(new TextBlock { Text = kind.ToUpper(System.Globalization.CultureInfo.CurrentCulture), Foreground = Chrome.FaintText, FontSize = 11, LetterSpacing = 1.4, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 7, 0, 0) });
+                body.Children.Add(back);
+            }
+
             // Pied de carte : pastille d'état + compteur d'annotations.
             var footer = new StackPanel
             {
@@ -1789,11 +1932,14 @@ namespace Marabook.App
                     Margin = new Thickness(0, 0, 10, 0),
                     Tag = "over-limit" // sonde
                 });
-            // Une page extra dit sa section (b49) : Liminaire, Page de fin, Annexe.
-            if (item.Kind == ItemKind.Text && (item.IsExtraPage || item.IsToc))
+            // Un écrit dit sa place (b49) — Liminaire, Page de fin, Annexe — ou, dans le corps
+            // du texte, qu'il n'est pas un chapitre (chapitrage du 02/12) ; un chapitre ne dit rien.
+            var placeBadge = item.EnclosingBook() != null ? Chaptering.Badge(item) : null;
+            if (placeBadge != null)
                 footer.Children.Add(new TextBlock
                 {
-                    Text = ExtraPages.SectionLabel(ExtraPages.SectionOf(item) ?? ExtraPages.SectionFront),
+                    Tag = "chaptering-badge",
+                    Text = placeBadge,
                     Foreground = Chrome.FaintText,
                     FontSize = 10,
                     FontStyle = FontStyle.Italic,
@@ -1965,6 +2111,7 @@ namespace Marabook.App
                 // « Appliquer le gabarit du livre » vit dans le menu commun de
                 // la carte (14/09) ; l'alerte est l'icône du titre (22/09).
             }
+            TileFrame.Dress(card); // « Ascension », lot 2 : la double bordure des tuiles
             CardLift.Attach(card); // soulèvement au survol (b35)
         }
 

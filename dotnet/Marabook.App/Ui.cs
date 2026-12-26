@@ -89,11 +89,79 @@ namespace Marabook.App
             return Settings.AppSettings.DisplayGesture(gesture);
         }
 
+        /// <summary>Cette frappe est-elle le raccourci de l'action — le personnalisé, sinon celui
+        /// d'origine (02/12, Rémi : « vérifier que changer les raccourcis fonctionne ») ? Les vues qui
+        /// traitent une touche elles-mêmes (Suppr dans la Pile, Annuler dans l'éditeur) passent par
+        /// ici : câblées en dur, elles ignoraient les Préférences.</summary>
+        public static bool IsAction(KeyEventArgs e, string actionId)
+        {
+            string key;
+            Settings.KeyModifiers modifiers;
+            if (e == null || !Settings.AppSettings.ParseGesture(Settings.AppSettings.Gesture(actionId), out key, out modifiers)) return false;
+            return Settings.AppSettings.SameKey(key, e.Key.ToString()) && modifiers == Geo.ToCore(e.KeyModifiers);
+        }
+
+        /// <summary>Le raccourci d'une action tel qu'il se lit ; sans raccourci, son nom entre guillemets.</summary>
+        public static string ActionKeys(string actionId)
+        {
+            var gesture = Settings.AppSettings.Gesture(actionId);
+            if (!string.IsNullOrEmpty(gesture)) return Settings.AppSettings.DisplayGesture(gesture);
+            var definition = Settings.AppSettings.Definition(actionId);
+            return definition == null ? "" : "« " + definition.Name + " »";
+        }
+
+        /// <summary>« Gras » → « Gras (Ctrl+B) » ; rien d'ajouté quand l'action n'a pas de raccourci.</summary>
+        public static string WithKeys(string text, string actionId)
+        {
+            var gesture = Settings.AppSettings.Gesture(actionId);
+            return string.IsNullOrEmpty(gesture) ? text : text + " (" + Settings.AppSettings.DisplayGesture(gesture) + ")";
+        }
+
+        /// <summary>La largeur au-delà de laquelle une phrase d'un menu revient à la ligne.</summary>
+        /// <summary>Une correction qui NE SE VOIT PAS (30/11, Rémi : « plutôt
+        /// que d'afficher un espace ou rien dans un bouton ») : rien, ou des
+        /// espaces — ce qu'elle fait, en mots (« supprimer », « une espace
+        /// insécable »…). Null quand la proposition se lit toute seule.</summary>
+        public static string UnseenSuggestion(string suggestion)
+        {
+            if (string.IsNullOrEmpty(suggestion)) return "supprimer";
+            foreach (var c in suggestion) if (!char.IsWhiteSpace(c)) return null;
+            if (suggestion == " ") return "une espace";
+            if (suggestion == "\u00A0") return "une espace insécable";
+            if (suggestion == "\u202F") return "une espace fine insécable";
+            if (suggestion == "\u2009") return "une espace fine";
+            return "des espaces";
+        }
+
+        public const double MenuNoteWidth = 340;
+
+        /// <summary>UNE PHRASE DANS UN MENU (29/11/2026, Rémi : une règle de grammaire « qui faisait la
+        /// largeur de mon écran ») : l'entrée qui EXPLIQUE — le signalement du correcteur, à la couleur
+        /// de sa catégorie — tient dans la largeur d'un menu et revient à la ligne. Inerte, comme un
+        /// intitulé ; l'appelant la rallume s'il lui donne un geste.</summary>
+        public static MenuItem MenuNote(string text, IBrush ink)
+        {
+            var label = new TextBlock { Text = text ?? "", TextWrapping = TextWrapping.Wrap, MaxWidth = MenuNoteWidth };
+            var item = new MenuItem { Header = label, IsEnabled = false, Tag = "menu-note" };
+            if (ink != null) { label.Foreground = ink; item.Foreground = ink; }
+            return item;
+        }
+
+        /// <summary>Le texte d'une entrée de menu, qu'elle soit une chaîne ou une phrase (MenuNote).</summary>
+        public static string MenuText(object entry)
+        {
+            var item = entry as MenuItem;
+            if (item == null) return null;
+            var label = item.Header as TextBlock;
+            return label != null ? label.Text : item.Header as string;
+        }
+
         // UN SEUL MENU CONTEXTUEL À LA FOIS (29/09) : un clic droit dans
         // l'éditeur pouvait ouvrir un second menu sans fermer le premier,
         // qui restait alors planté à l'écran, sans moyen de le fermer. Tout
         // menu ouvert à la main passe ici : le précédent se ferme d'abord.
         private static ContextMenu _openMenu;
+        internal static ContextMenu OpenMenuForProbe { get { return _openMenu; } }
 
         public static void ShowMenu(ContextMenu menu, Control target)
         {
@@ -189,6 +257,19 @@ namespace Marabook.App
             return types;
         }
 
+        /// <summary>LE DOSSIER DE DÉPART des sélecteurs (25/12/2026, la Toolbox) : posé par qui veut rouvrir le
+        /// sélecteur là où il a servi la dernière fois (l'Atelier, pour ses outils), remis à null ensuite. Null :
+        /// le système choisit, comme avant.</summary>
+        public static string StartFolder;
+
+        private static async Task<IStorageFolder> StartOf(TopLevel top)
+        {
+            var folder = StartFolder;
+            if (string.IsNullOrEmpty(folder)) return null;
+            try { return System.IO.Directory.Exists(folder) ? await top.StorageProvider.TryGetFolderFromPathAsync(folder) : null; }
+            catch (Exception) { return null; } // un dossier disparu ou refusé : le système choisit
+        }
+
         /// <summary>Le fichier choisi à l'ouverture, ou null.</summary>
         public static async Task<string> PickOpenFile(Visual visual, string title, string wpfFilter)
         {
@@ -198,6 +279,7 @@ namespace Marabook.App
             {
                 Title = title,
                 AllowMultiple = false,
+                SuggestedStartLocation = await StartOf(top),
                 FileTypeFilter = FileTypes(wpfFilter)
             });
             return picked == null || picked.Count == 0 ? null : picked[0].TryGetLocalPath();
@@ -213,6 +295,7 @@ namespace Marabook.App
             var picked = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
                 Title = title,
+                SuggestedStartLocation = await StartOf(top),
                 SuggestedFileName = suggestedName,
                 DefaultExtension = extension.Length > 1 ? extension.Substring(1) : null,
                 FileTypeChoices = types
@@ -231,7 +314,7 @@ namespace Marabook.App
             if (top == null) return null;
             try
             {
-                var picked = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false });
+                var picked = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = title, AllowMultiple = false, SuggestedStartLocation = await StartOf(top) });
                 return picked == null || picked.Count == 0 ? null : picked[0].TryGetLocalPath();
             }
             catch (Exception error)
@@ -270,6 +353,7 @@ namespace Marabook.App
             {
                 Title = title,
                 AllowMultiple = true,
+                SuggestedStartLocation = await StartOf(top),
                 FileTypeFilter = FileTypes(wpfFilter)
             });
             if (picked == null) return null;

@@ -23,6 +23,8 @@ namespace Marabook.App
     {
         private readonly Project _project;
         private readonly List<CheckBox> _sheetBoxes = new List<CheckBox>();
+        private readonly List<string> _exceptTags = new List<string>();
+        private ComboBox _exceptTag;
         private readonly Dictionary<string, CheckBox> _categoryBoxes = new Dictionary<string, CheckBox>();
         private readonly TextBlock _countLabel;
         private readonly TextBox _title, _subtitle, _author;
@@ -32,7 +34,7 @@ namespace Marabook.App
         private string _accent;          // l'accent, « #RRGGBB » (1/11 : le nuancier de Marabook plutôt qu'un champ hex)
         private readonly FontPicker _bodyFont, _headingFont;
         private readonly ComboBox _size, _portrait, _format;
-        private readonly CheckBox _dark, _infobox, _relations, _presence, _radar, _tags, _dates, _lexicon, _lexiconUndefined, _lexiconNoNames, _lexiconGlobal, _emptySheets, _open;
+        private readonly CheckBox _dark, _infobox, _relations, _presence, _radar, _tags, _dates, _lexicon, _lexiconUndefined, _lexiconNoNames, _lexiconGlobal, _emptySheets, _open, _maps;
         private readonly Image _coverPreview;
         private readonly TextBlock _coverLabel;
         private readonly Button _coverRemove;
@@ -101,11 +103,24 @@ namespace Marabook.App
             right.Children.Add(Caption("Format"));
             _format = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
             _format.Items.Add(new ComboBoxItem { Content = "HTML — un dossier navigable" });
+            _format.Items.Add(new ComboBoxItem { Content = "Markdown — un fichier par fiche" });   // 21/11
+            _format.Items.Add(new ComboBoxItem { Content = "CSV — un tableau par catégorie" });
             _format.Items.Add(new ComboBoxItem { Content = "PDF — bientôt", IsEnabled = false }); // grisé (1/11, Rémi) : le lot PDF n'est pas livré
-            _format.SelectedIndex = 0;
-            ToolTip.SetTip(_format, "Le PDF arrive dans un prochain lot : le HTML est prêt");
-            _format.SelectionChanged += delegate { if (_format.SelectedIndex != 0) _format.SelectedIndex = 0; };
+            _format.SelectedIndex = defaults.Format == EncyclopediaOptions.FormatMarkdown ? 1 : defaults.Format == EncyclopediaOptions.FormatCsv ? 2 : 0;
+            ToolTip.SetTip(_format, "HTML : l'encyclopédie mise en page, à lire dans un navigateur. Markdown : le contenu des fiches, liens gardés, pour un wiki ou Obsidian. CSV : les champs en colonnes, pour un tableur. Le PDF arrive dans un prochain lot.");
+            var dataNote = new TextBlock
+            {
+                Text = "Markdown et CSV n'emportent que le contenu des fiches cochées : champs, relations, tags, texte. Titres, apparence, couverture, lexique et cartes ne valent que pour le HTML.",
+                FontSize = 11, Foreground = Chrome.SoftText, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Tag = "encyclopedia-data-note",
+                IsVisible = _format.SelectedIndex == 1 || _format.SelectedIndex == 2
+            };
+            _format.SelectionChanged += delegate
+            {
+                if (_format.SelectedIndex == 3 || _format.SelectedIndex < 0) _format.SelectedIndex = 0;
+                dataNote.IsVisible = _format.SelectedIndex == 1 || _format.SelectedIndex == 2;
+            };
             right.Children.Add(_format);
+            right.Children.Add(dataNote);
 
             right.Children.Add(Caption("Titres", 12));
             _title = Field(right, "Titre", defaults.Title, "Vide : « Encyclopédie de <projet> » (du, des, d'… selon le nom)");
@@ -197,6 +212,27 @@ namespace Marabook.App
             right.Children.Add(encarts);
             _emptySheets = new CheckBox { Content = "Garder les fiches vides (titre seul)", IsChecked = defaults.IncludeEmptySheets, Margin = new Thickness(0, 4, 0, 0) };
             right.Children.Add(_emptySheets);
+            // « Sauf ce tag » (20/11) : parmi les fiches cochées, celles qui portent ce tag restent dehors.
+            foreach (var item in Encyclopedia.SelectSheets(_project, EncyclopediaSelection.All(), new EncyclopediaOptions()))
+                foreach (var tag in item.Tags)
+                {
+                    var name = (tag ?? "").Trim();
+                    if (name.Length == 0) continue;
+                    var known = false;
+                    foreach (var have in _exceptTags) if (string.Equals(have, name, StringComparison.CurrentCultureIgnoreCase)) { known = true; break; }
+                    if (!known) _exceptTags.Add(name);
+                }
+            _exceptTags.Sort(StringComparer.CurrentCultureIgnoreCase);
+            _exceptTag = new ComboBox { HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 220, Margin = new Thickness(0, 6, 0, 0), Tag = "encyclopedia-except-tag" };
+            _exceptTag.Items.Add("Aucun tag écarté");
+            foreach (var tag in _exceptTags) _exceptTag.Items.Add("Sauf les fiches « " + tag + " »");
+            var except = 0;
+            for (var i = 0; i < _exceptTags.Count; i++) if (string.Equals(_exceptTags[i], defaults.ExceptTag ?? "", StringComparison.CurrentCultureIgnoreCase)) except = i + 1;
+            _exceptTag.SelectedIndex = except;
+            _exceptTag.IsEnabled = _exceptTags.Count > 0;
+            ToolTip.SetShowOnDisabled(_exceptTag, true);
+            ToolTip.SetTip(_exceptTag, _exceptTags.Count > 0 ? "Parmi les fiches cochées, celles qui portent ce tag ne partent pas" : "Aucune fiche ne porte de tag dans ce projet");
+            right.Children.Add(_exceptTag);
 
             right.Children.Add(Caption("Lexique", 12));
             // Le Dictionnaire (1/11, Rémi) : celui de CE projet, les mots sans définition d'office, les prénoms et noms de famille à écarter, tous les projets en option.
@@ -211,6 +247,10 @@ namespace Marabook.App
             right.Children.Add(_lexiconUndefined);
             right.Children.Add(_lexiconNoNames);
             right.Children.Add(_lexiconGlobal);
+            // Les cartes (20/11) : chacune en image, sur une page « Cartes », ses lieux liés à leurs fiches.
+            _maps = new CheckBox { Content = "Exporter les cartes (page « Cartes »)", IsChecked = defaults.IncludeMaps, Tag = "encyclopedia-maps", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
+            ToolTip.SetTip(_maps, "Chaque carte du projet en image, avec ses zones et ses repères ; un lieu lié à une fiche exportée y mène. Version web seulement.");
+            right.Children.Add(_maps);
             Grid.SetColumn(right, 2);
             columns.Children.Add(right);
             root.Children.Add(columns);
@@ -393,7 +433,7 @@ namespace Marabook.App
         /// l'enregistrement que si l'export la retient (UsedImageIds).</summary>
         private async Task PickCover()
         {
-            var path = await Ui.PickOpenFile(this, "La couverture de l'Encyclopédie", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp");
+            var path = await Ui.PickOpenFile(this, "La couverture de l'Encyclopédie", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.heic;*.heif;*.avif)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.heic;*.heif;*.avif");
             if (path == null || _project == null) return;
             try
             {
@@ -402,7 +442,7 @@ namespace Marabook.App
                 var bytes = System.IO.File.ReadAllBytes(path);
                 var edited = await ImageEditDialog.Show(this, bytes, System.IO.Path.GetExtension(path));
                 if (edited == null) return;
-                SetCover(_project.AddImage(edited.Bytes, edited.Extension));
+                SetCover(_project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension));
             }
             catch (Exception error)
             {
@@ -486,7 +526,7 @@ namespace Marabook.App
             var sizes = new[] { 14, 15, 16, 17, 18, 20 };
             var options = new EncyclopediaOptions
             {
-                Format = EncyclopediaOptions.FormatHtml,
+                Format = dialog._format.SelectedIndex == 1 ? EncyclopediaOptions.FormatMarkdown : dialog._format.SelectedIndex == 2 ? EncyclopediaOptions.FormatCsv : EncyclopediaOptions.FormatHtml,
                 Title = (dialog._title.Text ?? "").Trim(),
                 Subtitle = (dialog._subtitle.Text ?? "").Trim(),
                 Author = (dialog._author.Text ?? "").Trim(),
@@ -506,7 +546,9 @@ namespace Marabook.App
                 LexiconUndefined = dialog._lexiconUndefined.IsChecked == true,
                 LexiconExcludeNames = dialog._lexiconNoNames.IsChecked == true,
                 LexiconAllProjects = dialog._lexiconGlobal.IsChecked == true,
+                IncludeMaps = dialog._maps.IsChecked == true,
                 IncludeEmptySheets = dialog._emptySheets.IsChecked == true,
+                ExceptTag = dialog._exceptTag.SelectedIndex > 0 && dialog._exceptTag.SelectedIndex <= dialog._exceptTags.Count ? dialog._exceptTags[dialog._exceptTag.SelectedIndex - 1] : "",
                 CoverImageId = dialog._coverImageId,
                 OpenAfter = dialog._open.IsChecked == true
             };

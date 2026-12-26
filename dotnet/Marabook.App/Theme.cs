@@ -108,7 +108,7 @@ namespace Marabook.App
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(3, 2))));
             styles.Add(Style(x => x.OfType<MenuItem>(),
                 new Setter(TemplatedControl.ForegroundProperty, Chrome.Ink),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(4))));
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(4))));
             // Les filets des menus (1/11, Rémi : « pas visibles ») : un trait
             // d'un pixel en encre douce, de l'air au-dessus et au-dessous.
             styles.Add(Style(x => x.OfType<Separator>(),
@@ -120,24 +120,24 @@ namespace Marabook.App
             // gabarit Simple a des angles droits — coins 8, un peu d'air, un
             // filet. Les sous-menus (Popup d'un MenuItem) prennent les mêmes.
             styles.Add(Style(x => x.OfType<ContextMenu>(),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)),
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(8)),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(4)),
                 new Setter(TemplatedControl.BorderBrushProperty, Chrome.Border),
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1))));
             styles.Add(Style(x => x.OfType<ContextMenu>().Template().OfType<Border>(),
-                new Setter(Border.CornerRadiusProperty, new CornerRadius(8))));
+                new Setter(Border.CornerRadiusProperty, Skin.Corner(8))));
             styles.Add(Style(x => x.OfType<MenuItem>().Template().OfType<Popup>().Child().OfType<Border>(),
-                new Setter(Border.CornerRadiusProperty, new CornerRadius(8)),
+                new Setter(Border.CornerRadiusProperty, Skin.Corner(8)),
                 new Setter(Border.PaddingProperty, new Thickness(4))));
             // Le menu des zones de texte (10/10) : le flyout d'Avalonia (anglais,
             // angles droits) est remplacé par le nôtre, aux mêmes coins ronds.
             styles.Add(Style(x => x.OfType<MenuFlyoutPresenter>(),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8)),
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(8)),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(4)),
                 new Setter(TemplatedControl.BorderBrushProperty, Chrome.Border),
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1))));
             styles.Add(Style(x => x.OfType<MenuFlyoutPresenter>().Template().OfType<Border>(),
-                new Setter(Border.CornerRadiusProperty, new CornerRadius(8))));
+                new Setter(Border.CornerRadiusProperty, Skin.Corner(8))));
 
             // Les séparateurs : la couleur du fond de fenêtre (invisibles au
             // repos), l'accent doux sous le pointeur.
@@ -159,7 +159,7 @@ namespace Marabook.App
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)),
                 new Setter(TemplatedControl.ForegroundProperty, Chrome.Ink),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(7, 3)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(Radius)),
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(Radius)),
                 new Setter(InputElement.CursorProperty, new Cursor(StandardCursorType.Hand)),
                 new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Center),
                 new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center)));
@@ -201,7 +201,7 @@ namespace Marabook.App
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)),
                 new Setter(TemplatedControl.ForegroundProperty, Chrome.Ink),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(7, 3)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(Radius)),
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(Radius)),
                 new Setter(InputElement.CursorProperty, new Cursor(StandardCursorType.Hand)),
                 new Setter(ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Center),
                 new Setter(ContentControl.VerticalContentAlignmentProperty, VerticalAlignment.Center)));
@@ -226,7 +226,7 @@ namespace Marabook.App
                 new Setter(TemplatedControl.BackgroundProperty, Chrome.FieldBg),
                 new Setter(TemplatedControl.BorderBrushProperty, Chrome.Border),
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(Radius)),
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(Radius)),
                 new Setter(TemplatedControl.PaddingProperty, FieldPadding),
                 new Setter(TemplatedControl.ForegroundProperty, Chrome.Ink),
                 new Setter(TextBox.CaretBrushProperty, Chrome.Ink),
@@ -246,7 +246,7 @@ namespace Marabook.App
             // ComboBox) ; les coins y sont posés directement (27/09) : le
             // thème de contrôle gardait ses angles droits.
             styles.Add(Style(x => x.OfType<TextBox>().Template().OfType<Border>().Name("border"),
-                new Setter(Border.CornerRadiusProperty, new CornerRadius(Radius))));
+                new Setter(Border.CornerRadiusProperty, Skin.Corner(Radius))));
             styles.Add(Style(x => x.OfType<TextBox>().Class(":pointerover").Template().OfType<Border>().Name("border"),
                 new Setter(Border.BorderBrushProperty, Chrome.SoftText),
                 new Setter(Border.BackgroundProperty, Chrome.FieldBg)));
@@ -278,11 +278,11 @@ namespace Marabook.App
                 new Setter(TemplatedControl.BackgroundProperty, Chrome.FieldBg),
                 new Setter(TemplatedControl.BorderBrushProperty, Chrome.Border),
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(Radius)),
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(Radius)),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(6, 2, 2, 2)),
                 new Setter(TemplatedControl.ForegroundProperty, Chrome.Ink)));
             styles.Add(Style(x => x.OfType<ComboBox>().Template().OfType<Border>().Name("border"),
-                new Setter(Border.CornerRadiusProperty, new CornerRadius(Radius))));
+                new Setter(Border.CornerRadiusProperty, Skin.Corner(Radius))));
             styles.Add(Style(x => x.OfType<ComboBox>().Class(":pointerover").Template().OfType<Border>().Name("border"),
                 new Setter(Border.BorderBrushProperty, Chrome.SoftText),
                 new Setter(Border.BackgroundProperty, Chrome.FieldBg)));
@@ -299,7 +299,7 @@ namespace Marabook.App
             // accent-tint (le thème de base pose déjà les fonds de survol et
             // de sélection sur nos pinceaux d'accent).
             styles.Add(Style(x => x.OfType<ComboBox>().Template().OfType<Popup>().Child().OfType<Border>(),
-                new Setter(Border.CornerRadiusProperty, new CornerRadius(8)),
+                new Setter(Border.CornerRadiusProperty, Skin.Corner(8)),
                 new Setter(Border.PaddingProperty, new Thickness(4)),
                 new Setter(Border.BackgroundProperty, Chrome.FieldBg),
                 new Setter(Border.BorderBrushProperty, Chrome.Border),
@@ -320,7 +320,7 @@ namespace Marabook.App
             styles.Add(Style(x => x.OfType<ComboBoxItem>(),
                 new Setter(TemplatedControl.ForegroundProperty, Chrome.Ink),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(8, 4)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(4))));
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(4))));
             styles.Add(Style(x => x.OfType<ComboBoxItem>().Class(":selected"),
                 new Setter(TemplatedControl.ForegroundProperty, Chrome.AccentStrong)));
 
@@ -368,8 +368,42 @@ namespace Marabook.App
                 new Setter(Border.BorderBrushProperty, Chrome.Accent)));
             styles.Add(Style(x => x.OfType<CheckBox>().Class(":checked").Template().OfType<Path>().Name("Check"),
                 new Setter(Visual.IsVisibleProperty, true)));
+            // L'état « mixte » d'une case à trois états (02/12 : « Chapitrage & Pagination » sur plusieurs
+            // écrits) : un tiret d'accent dans le carré — sans lui, « mixte » se lisait « décoché ».
+            styles.Add(Style(x => x.OfType<CheckBox>().Template().OfType<Border>().Name("Dash"),
+                new Setter(Visual.IsVisibleProperty, false),
+                new Setter(Border.BackgroundProperty, Chrome.Accent)));
+            styles.Add(Style(x => x.OfType<CheckBox>().Class(":indeterminate").Template().OfType<Border>().Name("Dash"),
+                new Setter(Visual.IsVisibleProperty, true)));
+            styles.Add(Style(x => x.OfType<CheckBox>().Class(":indeterminate").Template().OfType<Border>().Name("Box"),
+                new Setter(Border.BorderBrushProperty, Chrome.Accent)));
             styles.Add(Style(x => x.OfType<CheckBox>().Class(":disabled"),
                 new Setter(Visual.OpacityProperty, 0.45)));
+
+            // ---- LES BASCULES DES PRÉFÉRENCES (25/11, Rémi : « remplace TOUTES les checkbox par des
+            // on/off buttons animés ») : dans la fenêtre des Préférences, toute case à cocher — les
+            // siennes et celles des panneaux qu'elle héberge — prend le visage d'un interrupteur :
+            // une piste, un bouton qui glisse (SwitchFace). La case reste une CheckBox : rien ne
+            // change pour le code qui la lit, ni pour le clavier (Espace). Ces règles viennent APRÈS
+            // celles de la case : à priorité égale, la dernière l'emporte. (La fenêtre est reconnue à sa
+            // CLASSE « switches » : une fenêtre dérivée garde la clé de style de Window, un sélecteur
+            // par type ne la verrait pas.)
+            styles.Add(Style(x => x.OfType<Window>().Class(Switches).Descendant().OfType<CheckBox>(),
+                new Setter(TemplatedControl.TemplateProperty, new FuncControlTemplate<CheckBox>(SwitchFace))));
+            styles.Add(Style(x => x.OfType<Window>().Class(Switches).Descendant().OfType<CheckBox>().Template().OfType<Border>().Name("Track"),
+                new Setter(Border.BackgroundProperty, Chrome.FieldBg),
+                new Setter(Border.BorderBrushProperty, Chrome.BorderStrong)));
+            styles.Add(Style(x => x.OfType<Window>().Class(Switches).Descendant().OfType<CheckBox>().Template().OfType<Border>().Name("Knob"),
+                new Setter(Border.BackgroundProperty, Chrome.SoftText),
+                new Setter(Visual.RenderTransformProperty, SwitchOff)));
+            styles.Add(Style(x => x.OfType<Window>().Class(Switches).Descendant().OfType<CheckBox>().Class(":pointerover").Template().OfType<Border>().Name("Track"),
+                new Setter(Border.BorderBrushProperty, Chrome.Accent)));
+            styles.Add(Style(x => x.OfType<Window>().Class(Switches).Descendant().OfType<CheckBox>().Class(":checked").Template().OfType<Border>().Name("Track"),
+                new Setter(Border.BackgroundProperty, Chrome.Accent),
+                new Setter(Border.BorderBrushProperty, Chrome.Accent)));
+            styles.Add(Style(x => x.OfType<Window>().Class(Switches).Descendant().OfType<CheckBox>().Class(":checked").Template().OfType<Border>().Name("Knob"),
+                new Setter(Border.BackgroundProperty, Brushes.White),
+                new Setter(Visual.RenderTransformProperty, SwitchOn)));
 
             // ---- boutons radio : un rond 16, point blanc sur accent plein choisi
             styles.Add(Style(x => x.OfType<RadioButton>(),
@@ -410,7 +444,7 @@ namespace Marabook.App
                 new Setter(Layoutable.MinWidthProperty, 170.0),
                 new Setter(Layoutable.MarginProperty, new Thickness(8, 2, 8, 2)),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 6)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(8))));
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(8))));
             styles.Add(Style(x => x.OfType<TabControl>().Class("column").Template().OfType<ItemsPresenter>().Name("PART_ItemsPresenter"),
                 new Setter(Layoutable.MarginProperty, new Thickness(0, 4, 8, 0))));
             // Encre et graisse sont posées sur l'EN-TÊTE (Bg), jamais sur le
@@ -420,7 +454,7 @@ namespace Marabook.App
                 new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent),
                 new Setter(TemplatedControl.BorderBrushProperty, Brushes.Transparent),
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(12)),
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(12)),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(12, 4)),
                 new Setter(Layoutable.MarginProperty, new Thickness(3, 4, 0, 4)),
                 new Setter(TemplatedControl.FontSizeProperty, 13.0),
@@ -450,18 +484,34 @@ namespace Marabook.App
                 new Setter(TemplatedControl.BackgroundProperty, Chrome.FieldBg),
                 new Setter(TemplatedControl.BorderBrushProperty, Chrome.Border),
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(1)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(Radius)),
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(Radius)),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(2))));
             styles.Add(Style(x => x.OfType<ListBoxItem>(),
                 new Setter(TemplatedControl.ForegroundProperty, Chrome.Ink),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(6, 3)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(4))));
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(4))));
+            // La ligne CHOISIE d'une liste, survolée avec le clavier dedans (21/11,
+            // Rémi : « Nouveau projet » en sombre) : le thème de base la passait à
+            // l'accent FORT — clair au sombre, sous une encre claire : illisible.
+            // Elle reste sur l'accent doux, comme la ligne choisie au repos.
+            styles.Add(Style(x => x.OfType<ListBoxItem>().Class(":selected").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"),
+                new Setter(ContentPresenter.BackgroundProperty, Chrome.AccentTint)));
+            styles.Add(Style(x => x.OfType<ListBoxItem>().Class(":selected").Class(":focus").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"),
+                new Setter(ContentPresenter.BackgroundProperty, Chrome.AccentSoft)));
+            styles.Add(Style(x => x.OfType<ListBoxItem>().Class(":selected").Class(":pointerover").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"),
+                new Setter(ContentPresenter.BackgroundProperty, Chrome.AccentSoft)));
+            styles.Add(Style(x => x.OfType<ListBoxItem>().Class(":selected").Class(":focus").Class(":pointerover").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"),
+                new Setter(ContentPresenter.BackgroundProperty, Chrome.AccentSoft)));
+            styles.Add(Style(x => x.OfType<ComboBoxItem>().Class(":selected").Class(":focus").Class(":pointerover").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"),
+                new Setter(ContentPresenter.BackgroundProperty, Chrome.AccentSoft)));
+            styles.Add(Style(x => x.OfType<ComboBoxItem>().Class(":selected").Class(":pointerover").Template().OfType<ContentPresenter>().Name("PART_ContentPresenter"),
+                new Setter(ContentPresenter.BackgroundProperty, Chrome.AccentSoft)));
             styles.Add(Style(x => x.OfType<TreeView>(),
                 new Setter(TemplatedControl.BackgroundProperty, Brushes.Transparent),
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0))));
             styles.Add(Style(x => x.OfType<TreeViewItem>(),
                 new Setter(TemplatedControl.ForegroundProperty, Chrome.Ink),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(Radius))));
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(Radius))));
             // La ligne choisie de l'arbre (30/09) : UNE bande d'accent-tint,
             // la même que l'arbre ait le clavier ou non et sous le pointeur
             // (le thème Simple fonçait la bande au focus et au survol : une
@@ -499,7 +549,7 @@ namespace Marabook.App
                 new Setter(TemplatedControl.BackgroundProperty, TipBg),
                 new Setter(TemplatedControl.BorderBrushProperty, Brushes.Transparent),
                 new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)),
-                new Setter(TemplatedControl.CornerRadiusProperty, new CornerRadius(4)),
+                new Setter(TemplatedControl.CornerRadiusProperty, Skin.Corner(4)),
                 new Setter(TemplatedControl.PaddingProperty, new Thickness(8, 4, 8, 5)),
                 new Setter(TemplatedControl.ForegroundProperty, Brushes.White),
                 new Setter(TemplatedControl.FontSizeProperty, 11.0)));
@@ -508,6 +558,10 @@ namespace Marabook.App
             styles.Add(Style(x => x.OfType<Slider>(),
                 new Setter(InputElement.CursorProperty, new Cursor(StandardCursorType.Hand))));
 
+            // ---- le skin (21/11) : ses styles par-dessus ; rien pour « modern ».
+            Skin.AddStyles(styles);
+            // ---- l'accessibilité (22/11) : en tout dernier ; rien tant que rien n'est coché.
+            Accessibility.AddStyles(styles);
             return styles;
         }
 
@@ -539,7 +593,12 @@ namespace Marabook.App
             var presenter = new ContentPresenter { Name = "Header", VerticalAlignment = VerticalAlignment.Center };
             presenter.Bind(ContentPresenter.ContentProperty, new TemplateBinding(HeaderedContentControl.HeaderProperty), BindingPriority.Template);
             presenter.Bind(ContentPresenter.ContentTemplateProperty, new TemplateBinding(HeaderedContentControl.HeaderTemplateProperty), BindingPriority.Template);
-            var border = new Border { Name = "Bg", Child = presenter };
+            // À côté de l'en-tête, le cimier de l'onglet choisi (« Ascension », 25/11 — il ne peint rien ailleurs).
+            var layers = new Panel();
+            layers.Children.Add(presenter);
+            var border = new Border { Name = "Bg", Child = layers };
+            var tab = parent as TabItem;
+            if (tab != null) layers.Children.Add(new TabCrest(tab, border));
             border.Bind(Border.BackgroundProperty, new TemplateBinding(TemplatedControl.BackgroundProperty), BindingPriority.Template);
             border.Bind(Border.BorderBrushProperty, new TemplateBinding(TemplatedControl.BorderBrushProperty), BindingPriority.Template);
             border.Bind(Border.BorderThicknessProperty, new TemplateBinding(TemplatedControl.BorderThicknessProperty), BindingPriority.Template);
@@ -557,12 +616,10 @@ namespace Marabook.App
         {
             var extra = new ContentPresenter { Name = "Extra", VerticalAlignment = VerticalAlignment.Top };
             extra.Bind(ContentPresenter.ContentProperty, new TemplateBinding(Control.TagProperty), BindingPriority.Template);
-            DockPanel.SetDock(extra, Dock.Right);
             var chips = new ItemsPresenter { Name = "PART_ItemsPresenter" };
             chips.Bind(ItemsPresenter.ItemsPanelProperty, new TemplateBinding(ItemsControl.ItemsPanelProperty), BindingPriority.Template);
-            var strip = new DockPanel { LastChildFill = true };
-            strip.Children.Add(extra);
-            strip.Children.Add(chips);
+            // Une seule rangée (26/12) : la bande répartit les onglets, leur menu « … » et l'axe d'affichage.
+            var strip = new RibbonStrip(parent, chips, extra) { Name = "Strip" };
             DockPanel.SetDock(strip, Dock.Top);
             var content = new ContentPresenter { Name = "PART_SelectedContentHost" };
             content.Bind(ContentPresenter.ContentProperty, new TemplateBinding(TabControl.SelectedContentProperty), BindingPriority.Template);
@@ -578,6 +635,7 @@ namespace Marabook.App
             extra.RegisterInNameScope(scope);
             chips.RegisterInNameScope(scope);
             content.RegisterInNameScope(scope);
+            strip.RegisterInNameScope(scope);
             return border;
         }
 
@@ -603,11 +661,17 @@ namespace Marabook.App
                 Name = "Box",
                 Width = 16,
                 Height = 16,
-                CornerRadius = new CornerRadius(4),
+                CornerRadius = Skin.Corner(4),
                 BorderThickness = new Thickness(1),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = check
+                VerticalAlignment = VerticalAlignment.Center
             };
+            // Le tiret de l'état « mixte » (02/12), par-dessus la coche : l'un ou l'autre, jamais les deux.
+            var dash = new Border { Name = "Dash", Width = 8, Height = 2, CornerRadius = new CornerRadius(1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var marks = new Panel();
+            marks.Children.Add(check);
+            marks.Children.Add(dash);
+            box.Child = marks;
+            dash.RegisterInNameScope(scope);
             var presenter = new ContentPresenter
             {
                 Name = "Label",
@@ -621,6 +685,73 @@ namespace Marabook.App
             row.Children.Add(presenter);
             check.RegisterInNameScope(scope);
             box.RegisterInNameScope(scope);
+            presenter.RegisterInNameScope(scope);
+            return row;
+        }
+
+        /// <summary>La classe d'une fenêtre dont les cases à cocher sont des interrupteurs (les Préférences).</summary>
+        public const string Switches = "switches";
+
+        /// <summary>La course du bouton d'un interrupteur, éteint et allumé.</summary>
+        public const double SwitchWidth = 32, SwitchHeight = 18, SwitchKnob = 12, SwitchTravel = SwitchWidth - SwitchKnob - 6;
+        private static readonly Avalonia.Media.Transformation.TransformOperations SwitchOff = Avalonia.Media.Transformation.TransformOperations.Parse("translateX(0px)");
+        private static readonly Avalonia.Media.Transformation.TransformOperations SwitchOn = Avalonia.Media.Transformation.TransformOperations.Parse("translateX(" + SwitchTravel.ToString(System.Globalization.CultureInfo.InvariantCulture) + "px)");
+
+        /// <summary>L'INTERRUPTEUR (25/11) : une piste arrondie (Track) et son bouton (Knob), qui glisse
+        /// d'un bord à l'autre en 160 ms quand la case change — la piste change de couleur du même
+        /// pas. Animations coupées dans les Préférences : il saute, sans transition. Comme pour la
+        /// case (CheckFace) : aucune valeur locale sur ce que les styles d'état changent.</summary>
+        private static Control SwitchFace(TemplatedControl parent, INameScope scope)
+        {
+            var knob = new Border
+            {
+                Name = "Knob",
+                Width = SwitchKnob,
+                Height = SwitchKnob,
+                CornerRadius = new CornerRadius(SwitchKnob / 2),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(2, 0, 0, 0)
+            };
+            var track = new Border
+            {
+                Name = "Track",
+                Width = SwitchWidth,
+                Height = SwitchHeight,
+                CornerRadius = new CornerRadius(SwitchHeight / 2),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = knob
+            };
+            Skin.KeepCorners(track); // un interrupteur reste rond sous tous les skins
+            Skin.KeepCorners(knob);
+            if (Settings.AppSettings.Animations)
+            {
+                var pace = TimeSpan.FromMilliseconds(160);
+                knob.Transitions = new Avalonia.Animation.Transitions
+                {
+                    new Avalonia.Animation.TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = pace, Easing = new Avalonia.Animation.Easings.CubicEaseInOut() },
+                    new Avalonia.Animation.BrushTransition { Property = Border.BackgroundProperty, Duration = pace }
+                };
+                track.Transitions = new Avalonia.Animation.Transitions
+                {
+                    new Avalonia.Animation.BrushTransition { Property = Border.BackgroundProperty, Duration = pace },
+                    new Avalonia.Animation.BrushTransition { Property = Border.BorderBrushProperty, Duration = pace }
+                };
+            }
+            var presenter = new ContentPresenter
+            {
+                Name = "Label",
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            presenter.Bind(ContentPresenter.ContentProperty, new TemplateBinding(ContentControl.ContentProperty), BindingPriority.Template);
+            presenter.Bind(ContentPresenter.ContentTemplateProperty, new TemplateBinding(ContentControl.ContentTemplateProperty), BindingPriority.Template);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent };
+            row.Children.Add(track);
+            row.Children.Add(presenter);
+            knob.RegisterInNameScope(scope);
+            track.RegisterInNameScope(scope);
             presenter.RegisterInNameScope(scope);
             return row;
         }
@@ -647,10 +778,110 @@ namespace Marabook.App
             var pill = new Border { Name = "Pill", Child = presenter };
             pill.Bind(Border.BackgroundProperty, new TemplateBinding(TemplatedControl.BackgroundProperty), BindingPriority.Template);
             pill.Bind(Border.CornerRadiusProperty, new TemplateBinding(TemplatedControl.CornerRadiusProperty), BindingPriority.Template);
-            var column = new StackPanel { Orientation = Orientation.Vertical };
+            // La bulle posée À GAUCHE de sa cible (25/11, Rémi : le verrou du rail, le marqueur de
+            // veuve) : la flèche du haut s'efface, celle-ci pointe vers la droite, à mi-hauteur.
+            var side = new Path
+            {
+                Name = "ArrowSide",
+                Data = Geometry.Parse("M0,0 L6,6 L0,12 Z"),
+                Width = 6,
+                Height = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsVisible = false
+            };
+            side.Bind(Shape.FillProperty, new TemplateBinding(TemplatedControl.BackgroundProperty), BindingPriority.Template);
+            // La bulle posée À DROITE de sa cible (02/12, Rémi : les boutons flottants de l'écrit) :
+            // la même flèche de côté, en miroir, AVANT la pilule — elle pointe vers la gauche.
+            var sideLeft = new Path
+            {
+                Name = "ArrowSideLeft",
+                Data = Geometry.Parse("M6,0 L0,6 L6,12 Z"),
+                Width = 6,
+                Height = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsVisible = false
+            };
+            sideLeft.Bind(Shape.FillProperty, new TemplateBinding(TemplatedControl.BackgroundProperty), BindingPriority.Template);
+            var column = new Grid();
+            column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            column.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            column.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            column.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            column.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            Grid.SetColumn(arrow, 1);
+            Grid.SetRow(pill, 1);
+            Grid.SetColumn(pill, 1);
+            Grid.SetRow(side, 1);
+            Grid.SetColumn(side, 2);
+            Grid.SetRow(sideLeft, 1);
             column.Children.Add(arrow);
             column.Children.Add(pill);
+            column.Children.Add(side);
+            column.Children.Add(sideLeft);
+            if (AscensionArt.On)
+            {
+                // « ASCENSION », LOT 2 (25/11 au soir) : une PLAQUE bleu nuit à double filet — bordure d'or,
+                // second filet en dedans, arête haute dorée, quatre losanges à cheval sur les angles — et
+                // une pointe en losange vers ce qu'elle désigne. Le texte est mis en forme par TipText :
+                // titre facultatif, raccourci en cartouche.
+                var night = new LinearGradientBrush { StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative) };
+                night.GradientStops.Add(new GradientStop(Color.Parse("#F50E2034"), 0));
+                night.GradientStops.Add(new GradientStop(Color.Parse("#F5040E18"), 1));
+                var rim = new SolidColorBrush(AscensionArt.WithAlpha(AscensionArt.Gold, 0.55));
+                var tipInk = new SolidColorBrush(Color.Parse("#0D1E31"));
+                var tipRim = new SolidColorBrush(AscensionArt.WithAlpha(AscensionArt.Gold, 0.65));
+                pill.ClearValue(Border.BackgroundProperty);
+                pill.ClearValue(Border.CornerRadiusProperty);
+                pill.Background = night;
+                pill.CornerRadius = new CornerRadius(0);
+                Skin.KeepCorners(pill);
+                pill.BorderBrush = rim;
+                pill.BorderThickness = new Thickness(1);
+                pill.Padding = new Thickness(4, 3, 4, 3);
+                pill.BoxShadow = BoxShadows.Parse("inset 0 0 0 3 #010A13, inset 0 0 0 4 #29C89B3C, 0 3 8 0 #99000000");
+                pill.Tag = "tip-plate";
+                presenter.ClearValue(ContentPresenter.ContentProperty);
+                presenter.Bind(ContentPresenter.ContentProperty, new TemplateBinding(ContentControl.ContentProperty) { Converter = new Avalonia.Data.Converters.FuncValueConverter<object, object>(TipText.Build) }, BindingPriority.Template);
+                arrow.ClearValue(Shape.FillProperty);
+                arrow.Data = Geometry.Parse("M0,6.5 L6,0.5 L12,6.5");
+                arrow.Height = 7;
+                arrow.Fill = tipInk;
+                arrow.Stroke = tipRim;
+                arrow.StrokeThickness = 1;
+                arrow.Margin = new Thickness(14, 0, 0, -1);
+                arrow.ZIndex = 1;
+                side.ClearValue(Shape.FillProperty);
+                side.Data = Geometry.Parse("M0.5,0 L6.5,6 L0.5,12");
+                side.Width = 7;
+                side.Fill = tipInk;
+                side.Stroke = tipRim;
+                side.StrokeThickness = 1;
+                side.Margin = new Thickness(-1, 0, 0, 0);
+                side.ZIndex = 1;
+                sideLeft.ClearValue(Shape.FillProperty);
+                sideLeft.Data = Geometry.Parse("M6.5,0 L0.5,6 L6.5,12");
+                sideLeft.Width = 7;
+                sideLeft.Fill = tipInk;
+                sideLeft.Stroke = tipRim;
+                sideLeft.StrokeThickness = 1;
+                sideLeft.Margin = new Thickness(0, 0, -1, 0);
+                sideLeft.ZIndex = 1;
+                var ornaments = new TipOrnaments();
+                Grid.SetRow(ornaments, 1);
+                Grid.SetColumn(ornaments, 1);
+                column.Children.Add(ornaments);
+                column.Margin = new Thickness(TipShadowRoom, 0, TipShadowRoom, TipShadowRoom + 4);
+            }
+            else if (Skin.Museum)
+            {
+                // Skins « Museum » (25/11, Rémi) : une légère ombre portée sous la bulle, pour qu'elle
+                // se lise sur n'importe quel fond. La marge lui laisse la place dans la fenêtre de la bulle.
+                pill.BoxShadow = BoxShadows.Parse("0 2 7 0 #73000000");
+                column.Margin = new Thickness(TipShadowRoom, 0, TipShadowRoom, TipShadowRoom + 3);
+            }
             arrow.RegisterInNameScope(scope);
+            side.RegisterInNameScope(scope);
+            sideLeft.RegisterInNameScope(scope);
             pill.RegisterInNameScope(scope);
             presenter.RegisterInNameScope(scope);
             // La flèche vise le CENTRE du contrôle survolé (28/09 soir : à
@@ -658,21 +889,37 @@ namespace Marabook.App
             // dépassait le bouton — Avalonia centre la bulle dessous, et la
             // fait glisser au bord de l'écran). Recalculé à chaque passe de
             // mise en page de la bulle ; sans changement, rien n'est reposé.
-            parent.LayoutUpdated += delegate { AimArrow(parent, arrow, pill); };
+            parent.LayoutUpdated += delegate { AimArrow(parent, arrow, side, sideLeft, pill); };
             return column;
         }
+
+        /// <summary>La place laissée à l'ombre d'une infobulle, de chaque côté (skins « Museum »).</summary>
+        internal const double TipShadowRoom = 7;
 
         /// <summary>Pose la flèche de l'infobulle sous le milieu du contrôle
         /// qu'elle décrit : la cible est le PlacementTarget du Popup qui
         /// porte la bulle (parent logique de son PopupRoot), l'écart se lit
         /// en pixels d'écran puis revient en unités logiques.</summary>
-        private static void AimArrow(TemplatedControl tip, Path arrow, Border pill)
+        private static void AimArrow(TemplatedControl tip, Path arrow, Path side, Path sideLeft, Border pill)
         {
-            var root = tip.GetVisualRoot() as PopupRoot;
+            // Le Popup qui porte la bulle : parent logique de sa fenêtre (PopupRoot) — ou de son hôte
+            // posé dans la fenêtre elle-même, là où le système n'ouvre pas de fenêtre de bulle (la
+            // sonde sans écran, 25/11) : on remonte les parents logiques, quel que soit l'hôte.
+            Popup popup = null;
+            for (var parent = ((ILogical)tip).LogicalParent; parent != null && popup == null; parent = parent.LogicalParent) popup = parent as Popup;
+            var root = TopLevel.GetTopLevel(tip);
             if (root == null) return;
-            var popup = ((ILogical)root).LogicalParent as Popup;
             var target = popup != null ? popup.PlacementTarget : null;
             if (target == null || !target.IsAttachedToVisualTree() || pill.Bounds.Width <= 0) return;
+            // Posée à gauche (ToolTip.Placement = Left sur la cible) : la flèche de côté, centrée
+            // en hauteur comme Avalonia centre la bulle sur sa cible ; rien d'autre à viser.
+            // Posée à droite (02/12) : la flèche de côté en miroir, devant la pilule.
+            var left = ToolTip.GetPlacement(target) == PlacementMode.Left;
+            var right = ToolTip.GetPlacement(target) == PlacementMode.Right;
+            if (side.IsVisible != left) side.IsVisible = left;
+            if (sideLeft.IsVisible != right) sideLeft.IsVisible = right;
+            if (arrow.IsVisible == (left || right)) arrow.IsVisible = !(left || right);
+            if (left || right) return;
             PixelPoint targetCenter, tipOrigin, tipProbe;
             try
             {
@@ -690,12 +937,13 @@ namespace Marabook.App
             // d'écran correspondant, quel que soit le système.
             var scale = (tipProbe.X - tipOrigin.X) / 100.0;
             if (scale <= 0) scale = root.RenderScaling > 0 ? root.RenderScaling : 1;
-            var x = (targetCenter.X - tipOrigin.X) / scale - arrow.Width / 2;
+            var shell = arrow.Parent as Control; // la marge laissée à l'ombre décale le repère
+            var x = (targetCenter.X - tipOrigin.X) / scale - arrow.Width / 2 - (shell == null ? 0 : shell.Margin.Left);
             var max = pill.Bounds.Width - arrow.Width - 6;
             if (x > max) x = max;
             if (x < 6) x = 6;
             if (Math.Abs(arrow.Margin.Left - x) < 0.5) return;
-            arrow.Margin = new Thickness(x, 0, 0, 0);
+            arrow.Margin = new Thickness(x, 0, 0, arrow.Margin.Bottom);
         }
 
         /// <summary>Le bouton radio : le même visage que la case — un rond

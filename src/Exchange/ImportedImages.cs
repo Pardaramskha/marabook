@@ -18,7 +18,20 @@ namespace Marabook.Exchange
     public sealed class ImportedImages
     {
         /// <summary>Les extensions que le compositeur sait afficher (MediaView.TryImage).</summary>
-        public static readonly string[] Supported = { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff" };
+        public static readonly string[] Supported = { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".heif", ".avif", ".svg" };
+
+        /// <summary>Le filtre d'un sélecteur de fichiers : « *.png », « *.jpg »… (lot A des images, 05/12).</summary>
+        public static string[] Patterns()
+        {
+            var patterns = new string[Supported.Length];
+            for (var i = 0; i < Supported.Length; i++) patterns[i] = "*" + Supported[i];
+            return patterns;
+        }
+
+        /// <summary>Le poids au-delà duquel une image n'entre pas dans un
+        /// projet : 150 Mo. (20 Mo avant le lot A : c'était moins qu'un scan
+        /// de pleine page à 300 ppp en PNG ou en TIFF.)</summary>
+        public const long MaxBytes = 150L * 1024 * 1024;
 
         private readonly Project _project;
         private readonly ZipArchive _zip;
@@ -26,6 +39,39 @@ namespace Marabook.Exchange
 
         /// <summary>Les images laissées de côté (format illisible ou entrée absente).</summary>
         public int Skipped;
+
+        /// <summary>QUI ÉCOUTE LES IMAGES LAISSÉES DE CÔTÉ (21/11). Un import
+        /// écartait en silence les formats que Marabook n'affiche pas (EMF et
+        /// WMF, les dessins vectoriels de Windows ; SVG) : le document
+        /// arrivait troué sans un mot. L'appelant pose ici de quoi recevoir
+        /// le nom de chaque image écartée, puis le DIT à l'auteur.</summary>
+        [ThreadStatic] public static Action<string> SkippedSink;
+
+        internal static void ReportSkipped(string name)
+        {
+            var sink = SkippedSink;
+            if (sink != null && !string.IsNullOrEmpty(name)) sink(Path.GetFileName(name.Replace('\\', '/')));
+        }
+
+        /// <summary>« 2 images EMF, 1 image SVG » : les images écartées, comptées par format.</summary>
+        public static string Describe(IEnumerable<string> names)
+        {
+            var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            if (names != null)
+                foreach (var name in names)
+                {
+                    var extension = Path.GetExtension(name ?? "").TrimStart('.').ToUpperInvariant();
+                    if (extension.Length == 0) extension = "inconnu";
+                    int count;
+                    counts[extension] = counts.TryGetValue(extension, out count) ? count + 1 : 1;
+                }
+            var parts = new List<string>();
+            foreach (var pair in counts) parts.Add(pair.Value + (pair.Value > 1 ? " images " : " image ") + (pair.Key == "inconnu" ? "de format inconnu" : pair.Key));
+            return string.Join(", ", parts.ToArray());
+        }
+
+        /// <summary>Ce qu'on dit à l'auteur des formats écartés, et quoi faire.</summary>
+        public const string SkippedAdvice = "Marabook n'affiche pas ces formats (EMF et WMF sont des dessins vectoriels de Windows). Dans le logiciel d'origine, enregistrez ces images en PNG ou en JPEG puis réimportez le document — ou ajoutez-les ensuite à la main dans l'écrit.";
         /// <summary>Les images stockées (distinctes).</summary>
         public int Stored;
 
@@ -49,6 +95,7 @@ namespace Marabook.Exchange
             var extension = Path.GetExtension(entryName).ToLowerInvariant();
             if (entry == null || Array.IndexOf(Supported, extension) < 0)
             {
+                if (entry != null) ReportSkipped(entryName); // un format qu'on n'affiche pas : dit à l'auteur (21/11)
                 Skipped++;
                 _byEntry[entryName] = null;
                 return null;
@@ -66,10 +113,19 @@ namespace Marabook.Exchange
                 _byEntry[entryName] = null;
                 return null;
             }
-            // Optimisée à l'import (1.0.6) : réduite et réencodée si le codec le peut.
+            // FIDÈLE (lot A des images, 05/12) : l'image d'un document importé
+            // devient celle d'un écrit — gardée telle quelle, à sa pleine définition.
             string stored;
-            bytes = Platform.Images.Optimize(bytes, extension, out stored);
-            id = _project.AddImage(bytes, stored);
+            var original = Tiff.IsCmyk(bytes) ? bytes : null; // un TIFF CMJN garde ses encres pour l'imprimeur (A8, 06/12)
+            bytes = Platform.Images.Faithful(bytes, extension, out stored);
+            if (bytes == null || bytes.Length == 0)
+            {
+                ReportSkipped(entryName);
+                Skipped++;
+                _byEntry[entryName] = null;
+                return null;
+            }
+            id = _project.AddImage(bytes, stored, original, extension);
             _byEntry[entryName] = id;
             Stored++;
             return id;

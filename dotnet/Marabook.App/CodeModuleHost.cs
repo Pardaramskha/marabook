@@ -48,6 +48,9 @@ namespace Marabook.App
             _modules[id] = module;
             module.Initialize(this);
             if (module.MindMaps != null) MindMapModules.SetProvider(module.MindMaps);
+            // Le contrat n° 2 (24/12) : des interfaces À PART, cherchées par « as »
+            // — rien n'est demandé à un module du contrat n° 1.
+            ToolModules.Add(id, instance as IToolProvider);
         }
 
         public void Unregister(string id)
@@ -55,6 +58,7 @@ namespace Marabook.App
             IMarabookModule module;
             if (!_modules.TryGetValue(id ?? "", out module)) return;
             _modules.Remove(id);
+            ToolModules.Remove(id);
             if (module.MindMaps != null && ReferenceEquals(MindMapModules.Provider, module.MindMaps))
             {
                 // Un autre module fournit-il des cartes ? Sinon, plus de fournisseur.

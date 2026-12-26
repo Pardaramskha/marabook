@@ -106,7 +106,7 @@ namespace Marabook.App
                 Content = new TextBlock
                 {
                     Text = "Corriger aussi au moment où j'écris (dans les pages composées) — "
-                        + Ui.Keys("Ctrl+Z") + " annule une correction automatique sans effacer la frappe",
+                        + Ui.ActionKeys("undo") + " annule une correction automatique sans effacer la frappe",
                     Foreground = Chrome.Ink,
                     TextWrapping = TextWrapping.Wrap,
                     MaxWidth = 660
@@ -121,7 +121,7 @@ namespace Marabook.App
                 Content = new TextBlock
                 {
                     Text = "Majuscule automatique en début de phrase, accents compris (é → É) — après un point, « ! », « ? », en tête de réplique ; "
-                        + Ui.Keys("Ctrl+Z") + " la refuse, l'incise reste en bas de casse",
+                        + Ui.ActionKeys("undo") + " la refuse, l'incise reste en bas de casse",
                     Foreground = Chrome.Ink,
                     TextWrapping = TextWrapping.Wrap,
                     MaxWidth = 660
@@ -305,13 +305,7 @@ namespace Marabook.App
                 TextWrapping = TextWrapping.Wrap
             });
             foreach (var warning in result.Summary.Warnings)
-                head.Children.Add(new TextBlock
-                {
-                    Text = "⚠ " + warning,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0xE6, 0x7E, 0x22)),
-                    FontSize = 12,
-                    TextWrapping = TextWrapping.Wrap
-                });
+                head.Children.Add(Alerts.Line(AlertLevel.Check, warning)); // l'icône d'alerte commune, plus de « ⚠ » tapé (26/12)
             DockPanel.SetDock(head, Dock.Top);
             root.Children.Add(head);
 
@@ -322,12 +316,21 @@ namespace Marabook.App
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 10, 0, 0)
             };
-            var apply = new Button { Content = "Appliquer", IsDefault = true, MinWidth = 100, FontWeight = FontWeight.SemiBold };
+            // « Appliquer » À DROITE, en bouton principal (30/11, Rémi : « on le confond facilement
+            // avec le bouton annuler ») ; « Annuler » à sa gauche, discret.
+            var apply = Buttons.Text("Appliquer", null, Buttons.Bar, Buttons.Look.Primary);
+            apply.IsDefault = true;
+            apply.MinWidth = 110;
+            apply.Margin = new Thickness(8, 0, 0, 0);
+            apply.Tag = "typo-apply";
             apply.Click += delegate { _accepted = true; Close(); };
-            var cancel = new Button { Content = "Annuler", IsCancel = true, MinWidth = 90, Margin = new Thickness(8, 0, 0, 0) };
+            var cancel = Buttons.Text("Annuler", null, Buttons.Bar, Buttons.Look.Calm);
+            cancel.IsCancel = true;
+            cancel.MinWidth = 90;
+            cancel.Tag = "typo-cancel";
             cancel.Click += delegate { Close(); }; // IsCancel ne ferme pas la fenêtre sur Avalonia (28/09)
-            buttons.Children.Add(apply);
             buttons.Children.Add(cancel);
+            buttons.Children.Add(apply);
             DockPanel.SetDock(buttons, Dock.Bottom);
             root.Children.Add(buttons);
 

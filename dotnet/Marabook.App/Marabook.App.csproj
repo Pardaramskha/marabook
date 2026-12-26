@@ -16,8 +16,8 @@
     <LangVersion>latest</LangVersion>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationIcon>..\..\tools\app.ico</ApplicationIcon>
-    <Version>1.1.1</Version>
-    <InformationalVersion>1.1.1</InformationalVersion>
+    <Version>2.0.0</Version>
+    <InformationalVersion>2.0.0</InformationalVersion>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <!-- CS4014 : les boîtes de message lancées sans await (« feu et oublie »)
@@ -30,6 +30,9 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
     <PackageReference Include="Avalonia.Themes.Simple" Version="11.3.22" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.22" />
+    <!-- La sonde SANS ÉCRAN (25/11, Rémi) : la plateforme « headless » d'Avalonia, avec le vrai
+         moteur de dessin (Skia) — aucune fenêtre du système, donc ni focus pris ni écran couvert. -->
+    <PackageReference Include="Avalonia.Headless" Version="11.3.22" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,6 +41,9 @@
 
   <ItemGroup>
     <AvaloniaResource Include="..\..\tools\app.ico" Link="Assets\app.ico" />
+    <!-- La police des titres d'« Ascension » (25/11, Rémi) : « Ascension SC », dérivée de Marcellus SC (OFL 1.1,
+         assets/fonts/AscensionSC-OFL.txt). La première police embarquée : ce skin doit avoir la sienne partout. -->
+    <AvaloniaResource Include="..\..\assets\fonts\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- Les patch notes de chaque version (patchnotes/<VERSION>.md, le texte
@@ -54,8 +60,15 @@
        sans décodage ni latence (Sounds.cs). -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\assets\sounds\*.wav" LogicalName="sounds/%(Filename)%(Extension)" />
+    <!-- Le grain des anneaux (lot 16, 17/11, Rémi : texture.jpg) : seule sa clarté sert (RingArt.cs). -->
+    <EmbeddedResource Include="..\..\assets\textures\*.jpg;..\..\assets\textures\*.png" LogicalName="textures/%(Filename)%(Extension)" />
     <!-- Les images de tête des DLC (1/11, Rémi) : assets/dlc/<fichier>, montrées par la fenêtre d'un module. -->
     <EmbeddedResource Include="..\..\assets\dlc\*.jpg;..\..\assets\dlc\*.png" LogicalName="dlc/%(Filename)%(Extension)" />
+    <!-- Les images des profils (2.0.0, 25/11, Rémi) : assets/profils/<profil>.png, en tête de chaque tuile du choix du profil. -->
+    <EmbeddedResource Include="..\..\assets\profils\*.png" LogicalName="profils/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\assets\skins\*.png" LogicalName="skins/%(Filename)%(Extension)" />
+    <!-- L'image de la fenêtre de lancement (2.0.0, 04/12, Rémi) : assets/marabook-loader.png (LaunchSplash.cs). -->
+    <EmbeddedResource Include="..\..\assets\marabook-loader.png" LogicalName="lancement/marabook-loader.png" />
     <!-- Le dictionnaire d'orthographe à côté de la DLL (1/11) : SpellChecker le
          cherche dans <exe>/dict ; publish.ps1 le copie dans l'archive, mais la
          sonde de l'intégration continue tourne sur bin/ — sans cette copie,

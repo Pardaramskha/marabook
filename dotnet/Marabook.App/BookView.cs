@@ -17,7 +17,7 @@ using Marabook.Settings;
 
 namespace Marabook.App
 {
-    /// <summary>LA PAGE LIVRE (22/09) : cinq onglets. « Textes » (icône
+    /// <summary>LA PAGE LIVRE (22/09) : six onglets (« Statistiques » le 27/11). « Textes » (icône
     /// document) : le corkboard des écrits et les boutons d'ajout de pages ;
     /// « Édition » (icône livre) : métadonnées, couverture, présentation —
     /// l'ancien panneau Métadonnées et l'ancien panneau Édition du rail
@@ -26,7 +26,9 @@ namespace Marabook.App
     /// gabarits de pages, « Nouveau gabarit » en bouton principal ;
     /// « Styles » (icône style de caractère) : l'outil de gestion des styles
     /// à la portée du livre et le séparateur de texte du livre ;
-    /// « Publication » : Publier, la check-list et les tailles.</summary>
+    /// « Statistiques » (27/11) : mots, signes et pages de chaque texte, en
+    /// liste ou en graphique ; « Publication » : Publier, la check-list et
+    /// les tailles.</summary>
     public class BookView : Grid
     {
         private readonly TabControl _tabs;
@@ -34,8 +36,9 @@ namespace Marabook.App
         private readonly BookEditionTab _edition;
         private readonly BookFormatPanel _format;
         private readonly BookPublicationTab _publication;
+        private readonly BookStatsTab _stats;
         private readonly StackPanel _stylesHost;
-        private readonly TabItem _stylesTab, _publicationTab, _formatTab;
+        private readonly TabItem _stylesTab, _statsTab, _publicationTab, _formatTab;
         private StylesPanel _stylesPanel; // le panneau de l'onglet Styles (sonde du profil)
         private BinderItem _item;
         private Project _project;
@@ -45,6 +48,10 @@ namespace Marabook.App
         public event Action<BinderItem> Navigate;
         public event Action Changed;              // corkboard, métadonnées, format édités
         public event Action<BinderItem> ExportRequested;      // relais corkboard
+        public event Action<BinderItem, int> SceneEditRequested; // le Tableau (21/11)
+        public event Action<BinderItem, int> SceneOpenRequested;
+        public void RefreshOutliner() { _texts.RefreshOutliner(); }
+        internal CorkboardView TextsForProbe { get { return _texts; } }
         public event Action<BinderItem> DeleteRequested;
         public event Action<BinderItem> RenameRequested;      // (b43)
         public event Action<BinderItem, string[]> FilesDropped; // fichiers du système sur le tableau des textes (29/09)
@@ -53,6 +60,7 @@ namespace Marabook.App
         public event Action<List<BinderItem>> DeleteManyRequested;
         public event Action<BinderItem, bool> CardImageRequested; // image de tuile / couverture : (élément, retirer)
         public event Action<List<BinderItem>> ApplyTemplateRequested;
+        public event Action<List<BinderItem>> ChapteringRequested; // « Chapitrage & Pagination… » (02/12)
         public event Action<BinderItem> NewTemplateRequested;    // book
         public event Action<BinderItem> ExportTemplateRequested; // gabarit
         public event Action<BinderItem> ImportTemplateRequested; // book
@@ -66,7 +74,7 @@ namespace Marabook.App
         public BookView()
         {
             Focusable = true; // reçoit le focus logique quand la vue s'affiche
-            Background = Chrome.WindowBg;
+            Skin.Ground(this); // Chrome.WindowBg, ou transparent sur le fond d'un skin (21/11)
 
             _tabs = new TabControl { Background = Brushes.Transparent, BorderThickness = new Thickness(0), Margin = new Thickness(0) };
 
@@ -108,7 +116,7 @@ namespace Marabook.App
                 if (_item.Book.FlowWarnings == on) return;
                 _item.Book.FlowWarnings = on;
                 _texts.Refresh(); // les pastilles des tuiles
-                if (_tabs.SelectedItem == _publicationTab) _publication.Refresh();
+                RefreshCountingTab();
                 RaiseChanged(); // la Pile et le fichier
             };
             formatSection.Children.Add(_flowWarnings);
@@ -124,7 +132,7 @@ namespace Marabook.App
             _format.Margin = new Thickness(0);
             DockPanel.SetDock(formatSection, Dock.Top);
             formatTab.Children.Add(formatSection);
-            _templates = new CorkboardView { BookTexts = false };
+            _templates = new CorkboardView { BookTexts = false, TemplateActionsElsewhere = true };
             Wire(_templates);
             formatTab.Children.Add(_templates);
             _formatTab = Tab("blueprint-bold", "Gabarits & Format", formatTab);
@@ -133,6 +141,13 @@ namespace Marabook.App
             _stylesHost = new StackPanel { Margin = new Thickness(24, SheetLibraryView.TopGap, 24, 24) };
             _stylesTab = Tab("text-a-underline-bold", "Styles", Scrolled(_stylesHost));
             _tabs.Items.Add(_stylesTab);
+
+            // « Statistiques » (27/11, 2.0.0), entre Styles et Publication :
+            // mots, signes et pages de chaque texte, en liste ou en graphique.
+            _stats = new BookStatsTab();
+            _stats.Changed += RaiseChanged; // un texte écarté du graphique : le fichier
+            _statsTab = Tab("calculator-fill", "Statistiques", Scrolled(_stats));
+            _tabs.Items.Add(_statsTab);
 
             _publication = new BookPublicationTab();
             _publication.PublishRequested += delegate(BinderItem book)
@@ -146,9 +161,88 @@ namespace Marabook.App
             {
                 if (!ReferenceEquals(e.Source, _tabs)) return;
                 _lastTab = _tabs.SelectedIndex;
-                if (_tabs.SelectedItem == _publicationTab) _publication.Refresh();
+                RefreshCountingTab();
+                ShowBanner();
             };
-            Children.Add(_tabs);
+            BuildBanners();
+            var frame = new DockPanel();
+            DockPanel.SetDock(_bannerHost, Dock.Top);
+            frame.Children.Add(_bannerHost);
+            frame.Children.Add(_tabs);
+            Children.Add(frame);
+        }
+
+        // ============================================================ le bandeau (01/12/2026)
+
+        // LE BANDEAU DU LIVRE RESTE EN HAUT (01/12/2026, Rémi) : au-dessus des onglets, jamais glissé entre
+        // deux sections d’un onglet. Ses actions suivent l’onglet : « Textes » garde les siennes (filtres,
+        // Curation, « Nouveau ▾ ») ; « Gabarits & Format » : « Nouveau gabarit… », « Importer… » ;
+        // « Publication » : « Publier… », « Créer un EPUB… » ; Édition, Styles et Statistiques : le titre seul.
+        private readonly Grid _bannerHost = new Grid();
+        private ViewBanner _textsBanner, _formatBanner, _publicationBanner, _plainBanner;
+
+        private void BuildBanners()
+        {
+            _textsBanner = _texts.TakeBanner();
+            _templates.TakeBanner(); // le tableau des gabarits n’a plus de bandeau à lui
+            _plainBanner = new ViewBanner();
+
+            _formatBanner = new ViewBanner();
+            var create = Buttons.IconText("plus-bold", "Nouveau gabarit…", null, Buttons.Bar, Buttons.Look.Primary);
+            create.Tag = "book-new-template";
+            create.Click += delegate { var h = NewTemplateRequested; if (h != null && _item != null) h(_item); };
+            var import = Buttons.IconText("file-arrow-down-bold", "Importer…", "(.marag ou .usgab)", Buttons.Bar, Buttons.Look.Outline);
+            import.Tag = "book-import-template";
+            import.Click += delegate { var h = ImportTemplateRequested; if (h != null && _item != null) h(_item); };
+            var formatActions = new StackPanel { Orientation = Orientation.Horizontal };
+            formatActions.Children.Add(create);
+            formatActions.Children.Add(import);
+            ViewBanner.Adopt(formatActions); // le principal en dernier, contre le bord droit
+            _formatBanner.Actions.Children.Add(formatActions);
+
+            _publicationBanner = new ViewBanner();
+            ViewBanner.Adopt(_publication.Actions);
+            _publicationBanner.Actions.Children.Add(_publication.Actions);
+
+            foreach (var banner in new[] { _textsBanner, _formatBanner, _publicationBanner, _plainBanner })
+                _bannerHost.Children.Add(banner);
+            ShowBanner();
+        }
+
+        /// <summary>Le bandeau de l’onglet montré ; un seul à la fois, tous de même hauteur.</summary>
+        private void ShowBanner()
+        {
+            if (_plainBanner == null) return;
+            var selected = _tabs.SelectedItem;
+            var shown = _tabs.SelectedIndex <= 0 ? _textsBanner
+                : selected == _formatTab ? _formatBanner
+                : selected == _publicationTab ? _publicationBanner
+                : _plainBanner;
+            foreach (var banner in new[] { _textsBanner, _formatBanner, _publicationBanner, _plainBanner })
+                banner.IsVisible = ReferenceEquals(banner, shown);
+        }
+
+        /// <summary>Sonde : le bandeau montré, et où il se tient.</summary>
+        internal ViewBanner BannerForProbe
+        {
+            get
+            {
+                foreach (var child in _bannerHost.Children)
+                {
+                    var banner = child as ViewBanner;
+                    if (banner != null && banner.IsVisible) return banner;
+                }
+                return null;
+            }
+        }
+        internal Control TabsForProbe { get { return _tabs; } }
+
+        /// <summary>Les onglets qui COMPTENT (pages, signes) ne se refont qu'à
+        /// l'écran : Statistiques et Publication.</summary>
+        private void RefreshCountingTab()
+        {
+            if (_tabs.SelectedItem == _publicationTab) _publication.Refresh();
+            else if (_tabs.SelectedItem == _statsTab) _stats.Refresh();
         }
 
         /// <summary>Un onglet du livre : l'en-tête (icône + libellé) suit la
@@ -165,7 +259,7 @@ namespace Marabook.App
             };
             Action sync = delegate
             {
-                item.Header = Icons.Label(icon, label, 13, item.IsSelected ? Brushes.White : Chrome.Ink);
+                item.Header = Icons.Label(icon, label, 13, item.IsSelected ? Skin.ChosenTabInk() : Chrome.Ink);
             };
             item.PropertyChanged += delegate(object sender, AvaloniaPropertyChangedEventArgs e) { if (e.Property == TabItem.IsSelectedProperty) sync(); };
             item.Loaded += delegate { sync(); };
@@ -195,11 +289,15 @@ namespace Marabook.App
                 // Le gabarit appliqué depuis une carte : l'alerte de Gabarit &
                 // Format et la check-list de Publication suivent (30/09).
                 _format.RefreshAlert();
-                if (_tabs.SelectedItem == _publicationTab) _publication.Refresh();
+                RefreshCountingTab();
                 RaiseChanged();
             };
             corkboard.ExportRequested += delegate(BinderItem item)
             { var h = ExportRequested; if (h != null) h(item); };
+            corkboard.SceneEditRequested += delegate(BinderItem item, int scene)
+            { var h = SceneEditRequested; if (h != null) h(item, scene); };
+            corkboard.SceneOpenRequested += delegate(BinderItem item, int paragraph)
+            { var h = SceneOpenRequested; if (h != null) h(item, paragraph); };
             corkboard.DeleteRequested += delegate(BinderItem item)
             { var h = DeleteRequested; if (h != null) h(item); };
             corkboard.RenameRequested += delegate(BinderItem item)
@@ -208,6 +306,8 @@ namespace Marabook.App
             { var h = CardImageRequested; if (h != null) h(item, remove); };
             corkboard.ApplyTemplateRequested += delegate(List<BinderItem> items)
             { var h = ApplyTemplateRequested; if (h != null) h(items); };
+            corkboard.ChapteringRequested += delegate(List<BinderItem> items)
+            { var h = ChapteringRequested; if (h != null) h(items); };
             corkboard.NewTemplateRequested += delegate(BinderItem book)
             { var h = NewTemplateRequested; if (h != null) h(book); };
             corkboard.ImportTemplateRequested += delegate(BinderItem book)
@@ -257,14 +357,16 @@ namespace Marabook.App
             }
             else _format.Sync();
             _publication.Load(book, project, PageCounter);
+            _stats.Load(book, project, PageCounter);
             _syncingFlow = true;
             _flowWarnings.IsChecked = book.Book.FlowWarnings;
             _syncingFlow = false;
             BuildStylesTab();
+            foreach (var banner in new[] { _formatBanner, _publicationBanner, _plainBanner }) banner.SetItem(book);
             if (_tabs.SelectedIndex != _lastTab && _lastTab >= 0 && _lastTab < _tabs.Items.Count)
                 _tabs.SelectedIndex = _lastTab;
             ApplyProfile();
-            if (_tabs.SelectedItem == _publicationTab) _publication.Refresh();
+            RefreshCountingTab();
         }
 
         // Sonde (1.1.0) : ce que le profil cache dans le livre.
@@ -281,12 +383,13 @@ namespace Marabook.App
             var format = Profiles.Enabled(Profiles.BookFormat);
             _formatTab.IsVisible = format;
             if (!format && _tabs.SelectedItem == _formatTab) _tabs.SelectedIndex = 0;
+            ShowBanner();
             _edition.ApplyProfile();
             if (_item != null)
             {
                 _texts.Refresh(); // les boutons de pages extra, les alertes de gabarit
                 BuildStylesTab(); // les facettes PAO
-                if (_tabs.SelectedItem == _publicationTab) _publication.Refresh();
+                RefreshCountingTab();
             }
         }
 
@@ -298,6 +401,7 @@ namespace Marabook.App
             _edition.Clear();
             _format.Clear();
             _publication.Clear();
+            _stats.Clear();
         }
 
         public bool ShowsItem(BinderItem item) { return _item == item; }
@@ -317,6 +421,14 @@ namespace Marabook.App
 
         public void ClearSelection() { _texts.ClearSelection(); _templates.ClearSelection(); }
 
+        /// <summary>Les cartes cochées du tableau montré (Textes ou Gabarits).</summary>
+        public List<BinderItem> SelectedItems()
+        {
+            if (_texts.IsEffectivelyVisible) return _texts.SelectedItems();
+            if (_templates.IsEffectivelyVisible) return _templates.SelectedItems();
+            return new List<BinderItem>();
+        }
+
         /// <summary>Le tableau des textes du livre (sonde).</summary>
         internal CorkboardView TextsBoard { get { return _texts; } }
 
@@ -326,6 +438,7 @@ namespace Marabook.App
         /// <summary>L'enchaînement des pages (18/10) : relais vers les tuiles.</summary>
         public Func<BinderItem, int> ChapterOddEnd
         {
+            get { return _texts.ChapterOddEnd; }
             set { _texts.ChapterOddEnd = value; _templates.ChapterOddEnd = value; }
         }
 
@@ -338,6 +451,7 @@ namespace Marabook.App
         /// <summary>Sonde : la case « Avertir des enchaînements de pages ».</summary>
         internal CheckBox FlowWarningsBoxForProbe { get { return _flowWarnings; } }
         internal BookPublicationTab PublicationForProbe { get { return _publication; } }
+        internal BookStatsTab StatsForProbe { get { return _stats; } }
 
         /// <summary>Relais du compteur de pages vers le corkboard du livre
         /// (tri « Pages » des filtres, batch 28) et la check-list.</summary>
@@ -357,9 +471,9 @@ namespace Marabook.App
             _format.Sync();
         }
 
-        /// <summary>L'onglet courant (les sondes) : 0 Textes … 4 Publication.</summary>
+        /// <summary>L'onglet courant (les sondes) : 0 Textes … 4 Statistiques, 5 Publication.</summary>
         /// <summary>Tutoriel (29/10) : l'onglet par son libellé (« Textes »,
-        /// « Édition », « Gabarits & Format », « Styles », « Publication »).</summary>
+        /// « Édition », « Gabarits & Format », « Styles », « Statistiques », « Publication »).</summary>
         internal bool SelectTabForTutorial(string label)
         {
             foreach (var item in _tabs.Items)

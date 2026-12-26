@@ -601,7 +601,7 @@ namespace Marabook.App
             {
                 var kind = child.Kind;
                 if (kind != ItemKind.Book && kind != ItemKind.Folder && kind != ItemKind.Text) continue;
-                if (child.IsExtraPage || child.IsToc) continue;
+                if (child.Kind == ItemKind.Text && !child.IsStory) continue;
                 var itemRef = child;
                 var chosen = _current.TrackingScope.Contains(child.Id);
                 var box = new CheckBox
@@ -880,7 +880,7 @@ namespace Marabook.App
             };
             Grid.SetColumn(remove, 4);
             row.Children.Add(remove);
-            if (FieldKinds.Normalize(field.Kind) != FieldKinds.Choice) return row;
+            if (!FieldKinds.HasOptions(field.Kind)) return row;
 
             // Les options du choix, sous la rangée.
             var stack = new StackPanel();

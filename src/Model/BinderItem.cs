@@ -14,7 +14,9 @@ namespace Marabook.Model
         PageTemplate, // gabarit de pages d'un livre : deux pages vis-à-vis,
                       // en-têtes/pieds recto-verso, pastille de couleur
         Plan,         // racine Plans : colonnes, éléments d'intensité, notes (batch 35)
-        MindMap       // racine Cartes mentales : un .tea de Mental-o dans le .plot (22/09, module à code)
+        MindMap,     // racine Cartes mentales : un .tea de Mental-o dans le .plot (22/09, module à code)
+        Timeline,     // racine Chronologie : une frise chronologique posée sur un système temporel (1.2.0)
+        Map           // racine Cartes : une image découpée en tuiles, ses zones, ses repères (2.0.0, 16/11)
     }
 
     /// <summary>Les états d'avancement d'un texte : clés stables persistées,
@@ -22,7 +24,7 @@ namespace Marabook.Model
     public static class TextStatus
     {
         public static readonly string[] Keys =
-        { "todo", "draft", "revise", "correct", "beta", "done" };
+        { "todo", "draft", "revise", "correct", "reread", "beta", "done" }; // « À relire » (04/12, Rémi), avant la bêta
 
         public static string Label(string key)
         {
@@ -32,6 +34,7 @@ namespace Marabook.Model
                 case "draft": return "Brouillon";
                 case "revise": return "À réviser";
                 case "correct": return "À corriger";
+                case "reread": return "À relire";
                 case "beta": return "Bêta";
                 case "done": return "Terminé";
                 default: return "";
@@ -47,6 +50,7 @@ namespace Marabook.Model
                 case "draft": return "#2980B9";
                 case "revise": return "#E67E22";
                 case "correct": return "#C0392B";
+                case "reread": return "#D4A017";
                 case "beta": return "#8E44AD";
                 case "done": return "#27AE60";
                 default: return "#7F8C8D";
@@ -92,6 +96,7 @@ namespace Marabook.Model
         public List<InfoEntry> FreeInfo = new List<InfoEntry>();
         public List<SheetRelation> Relations = new List<SheetRelation>(); // fiches (batch 34)
         public List<EvolutionEntry> Evolution = new List<EvolutionEntry>(); // fiches : les étapes liées aux écrits (batch 47)
+        public List<Dissonance> Dissonances = new List<Dissonance>(); // fiches : sauts dans le temps, points de référence (1.2.0, 12/11)
         public Dictionary<string, double> RadarValues = new Dictionary<string, double>(); // fiches : valeur par id d'axe du radar (b47 bis), par pas de 0,5
         // LES TAGS d'une fiche (1.1.0, .plot v41) : des mots libres, rognés,
         // sans doublon (casse ignorée) — le filtre par tag de la bibliothèque,
@@ -103,6 +108,21 @@ namespace Marabook.Model
         // (« règle:<id> ») que le correcteur ne relève plus dans ce document
         // seul — ni dans le projet, ni globalement. Vide = rien.
         public List<string> ProofIgnored = new List<string>();
+
+        // « IGNORER ICI » enregistré (01/12/2026, Rémi) : des signalements précis,
+        // ancrés au texte de leur paragraphe — voir ProofSpot. Vide = rien.
+        public List<ProofSpot> ProofHere = new List<ProofSpot>();
+
+        /// <summary>LA PLACE OÙ L'ON A LAISSÉ L'ÉCRIT (02/12, Rémi : « se retrouver au même endroit en
+        /// le rouvrant ») : paragraphe et position du caret, puis paragraphe et position de la ligne
+        /// en haut de la fenêtre, puis son décalage en px (à 100 %). Null = jamais quitté, ou quitté
+        /// tout en haut. Enregistrée avec l'écrit ; ne salit pas le projet à elle seule.</summary>
+        public int[] View;
+
+        // LES FICHES DE SCÈNE d'un écrit (2.0.0, 21/11, clé "scenes") : une par
+        // scène, dans l'ordre du texte — le découpage suit les séparateurs de
+        // scène (Scenes). Vide = rien de renseigné.
+        public List<SceneMeta> Scenes = new List<SceneMeta>();
 
         // L'OBJECTIF et la LIMITE d'un écrit (1.1.0, v41) : un nombre et son
         // unité (TextGoal.Words, Chars, Pages). 0 = aucun. L'objectif se
@@ -125,6 +145,10 @@ namespace Marabook.Model
         // Une carte mentale (22/09, v29) : le .tea complet de Mental-o, tel
         // quel — l'éditeur vit dans le module, Marabook garde les octets.
         public byte[] MapBytes;
+        // Une frise (1.2.0, .plot v46) : son système temporel, ses types, ses briques.
+        public TimelineInfo Timeline;
+        // Une carte (2.0.0, .plot v46) : ses tuiles, ses zones, ses repères, son échelle.
+        public MapInfo Map;
 
         // Texts only: the document's own page setup. Null = project default.
         // Documents created inside a book copy the book's gabarit here.
@@ -136,14 +160,29 @@ namespace Marabook.Model
         public HeaderFooter Header, Footer;
         public string PageTemplateId;
 
-        // Pages extra (liminaires, TdM, page éditeur…) : hors du flux du
-        // récit — sans folio par défaut, exclues de la table des matières.
-        public bool IsExtraPage;
+        // LE CHAPITRAGE (02/12/2026, Rémi) — remplace la « page extra » : six
+        // réglages à part, tous faux sur un chapitre ordinaire (Model/Chaptering.cs,
+        // fenêtre « Chapitrage & Pagination »). Ils n'ont de sens que dans un livre.
+        public bool OffPagination; // ses pages ne font pas avancer la pagination générale (et n'ont pas de numéro)
+        public bool NoFolio;       // ses pages comptent, le numéro n'y est pas imprimé
+        public bool NotChapter;    // hors du total de chapitres et de l'objectif
+        public bool OffToc;        // absent de la table des matières
+        public bool OffStory;      // hors récit : mots non comptés, ignoré du plan, des scènes, des présences
+        public bool OffCharts;     // écarté d'office des graphiques de mots
         public bool IsToc; // table des matières, régénérée dynamiquement
-        // La SECTION d'une page extra (b49, .plot v26) : liminaire (« front »,
+
+        /// <summary>Un texte du RÉCIT : ses mots comptent, les outils d'écriture le suivent.</summary>
+        public bool IsStory { get { return Kind == ItemKind.Text && !OffStory && !IsToc; } }
+        /// <summary>Un CHAPITRE : un texte du récit qui compte dans le total de chapitres.</summary>
+        public bool IsChapter { get { return IsStory && !NotChapter; } }
+        /// <summary>Listé dans la table des matières (qui ne se liste pas elle-même).</summary>
+        public bool InToc { get { return Kind == ItemKind.Text && !OffToc && !IsToc; } }
+        /// <summary>Le numéro de page s'imprime sur ses pages.</summary>
+        public bool ShowsFolio { get { return !NoFolio && !OffPagination; } }
+        // La PLACE dans le livre (b49, .plot v26) : liminaire (« front »,
         // avant le corps), page de fin (« back », après le corps) ou annexe
-        // (« annex », tout à la fin) — ExtraPages.Section*. Null sur une page
-        // du récit ; une vieille page extra sans section est une liminaire.
+        // (« annex », tout à la fin) — ExtraPages.Section*. Null = le corps
+        // du texte ; une vieille page extra sans section est une liminaire.
         // La SORTE (ExtraPages.Kind*) dit ce qu'elle est : les pages
         // dynamiques (index, notes de fin, glossaire) s'y reconnaissent.
         public string ExtraSection;
@@ -213,6 +252,7 @@ namespace Marabook.Model
                 FieldValues = new Dictionary<string, string>(FieldValues),
                 RadarValues = new Dictionary<string, double>(RadarValues),
                 Tags = new List<string>(Tags),
+                Scenes = Marabook.Model.Scenes.CloneAll(Scenes),
                 Goal = Goal,
                 GoalUnit = GoalUnit,
                 Limit = Limit,
@@ -220,11 +260,18 @@ namespace Marabook.Model
                 MediaBytes = MediaBytes == null ? null : (byte[])MediaBytes.Clone(),
                 MediaExtension = MediaExtension,
                 MapBytes = MapBytes == null ? null : (byte[])MapBytes.Clone(),
-                Page = Page == null ? null : Page.Clone(),
+                Timeline = Timeline == null ? null : Timeline.Clone(),
+                Map = Map == null ? null : Map.Clone(),
+                Page =Page == null ? null : Page.Clone(),
                 Header = Header == null ? null : Header.Clone(),
                 Footer = Footer == null ? null : Footer.Clone(),
                 PageTemplateId = PageTemplateId,
-                IsExtraPage = IsExtraPage,
+                OffPagination = OffPagination,
+                NoFolio = NoFolio,
+                NotChapter = NotChapter,
+                OffToc = OffToc,
+                OffStory = OffStory,
+                OffCharts = OffCharts,
                 IsToc = IsToc,
                 ExtraSection = ExtraSection,
                 ExtraKind = ExtraKind,
@@ -245,6 +292,7 @@ namespace Marabook.Model
                 copy.Relations.Add(new SheetRelation { Kind = relation.Kind, TargetId = relation.TargetId, Name = relation.Name });
             foreach (var step in Evolution)
                 copy.Evolution.Add(new EvolutionEntry { TextId = step.TextId, Title = step.Title, Note = step.Note });
+            foreach (var entry in Dissonances) { var twin = entry.Clone(); twin.Id = Guid.NewGuid().ToString("N"); copy.Dissonances.Add(twin); }
             foreach (var child in Children)
             {
                 var twin = child.Duplicate(false);
@@ -260,16 +308,17 @@ namespace Marabook.Model
         /// un dossier — jamais d'enfant, jamais de dépôt, pas un conteneur.</summary>
         public bool IsHomeRoot { get { return IsCategory && CategoryKey == Project.KeyHome; } }
 
-        /// <summary>Items that may hold children. Texts qualify (Scrivener
-        /// model: a document can carry sub-documents); clicking one still opens
-        /// the text — the corkboard is reserved to true containers.</summary>
+        /// <summary>Ce qui peut RECEVOIR des enfants. Un écrit n’en reçoit plus (01/12/2026, Rémi : « seuls
+        /// des dossiers ou des livres peuvent contenir des écrits ») : ni création, ni dépôt, ni import ne
+        /// rangent rien sous un écrit. Les sous-écrits d’un ancien projet restent où ils sont, visibles, et
+        /// se sortent en les glissant.</summary>
         public bool CanHaveChildren
         {
             get
             {
                 if (IsHomeRoot) return false;
                 return Kind == ItemKind.Category || Kind == ItemKind.Folder
-                    || Kind == ItemKind.Text || Kind == ItemKind.Book;
+                    || Kind == ItemKind.Book;
             }
         }
 

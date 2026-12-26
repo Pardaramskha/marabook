@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
@@ -124,6 +124,11 @@ namespace Marabook.Persistence
         //      ("extraKind" : ExtraPages.Kind*, absent = libre ; les pages
         //      dynamiques — table des matières, index, notes de fin, glossaire
         //      — s'y reconnaissent).
+        //      (02/12/2026, sans changer de version : LE CHAPITRAGE — "extra" n'est plus écrit ;
+        //      à sa place l'objet "chaptering" { offPagination, noFolio, notChapter, offToc,
+        //      offStory, offCharts }, où ne figurent que les réglages posés. "extraSection"
+        //      devient la PLACE de n'importe quel écrit d'un livre, absent = corps du texte.
+        //      Un "extra" : true relu est converti — Model/Chaptering.Legacy.)
         // v27: MODULES (DLC, 22/09) — les fiches de module d'une fiche
         //      ("modules" : {idModule: {idChamp: valeur}}, une entrée présente
         //      même vide = fiche de module créée ; omis sans module).
@@ -229,7 +234,89 @@ namespace Marabook.Persistence
         //      auteur, polices, taille, accent, sombre, portrait, encarts,
         //      lexique, fiches vides, couverture ; omis tant que jamais
         //      réglées). Un vieux Marabook ignore la clé.
-        private const int FormatVersion = 45;
+        // v46: 1.2.0 (12/11) — FRISES : la racine « Frises » (catégorie
+        //      "timelines"), le genre d'élément "timeline" et sa clé "timeline"
+        //      (le système visé, les types d'événement, les briques : titre,
+        //      texte, type, début, fin facultative, élément assigné) ; au
+        //      manifeste, "timeSystems" (les systèmes temporels : segments,
+        //      notation, mois, bissextiles, semaine, horloge ; omis si vide)
+        //      et "epoch" (l'époque de la bibliothèque des fiches : frise,
+        //      date, active ; omise tant que jamais réglée) ; sur une fiche,
+        //      "dissonances" ({id, kind "exclusion" | "reference", system,
+        //      from, to ou age} ; omise si vide). Un vieux
+        //      Marabook ouvre le fichier en lecture seule (version supérieure).
+        //      (21/11, même v46, jamais publiée) — FICHES DE SCÈNE : sur un
+        //      écrit, "scenes" = une entrée par scène, dans l'ordre du texte
+        //      (le découpage suit les séparateurs de scène) : {pov, place,
+        //      placeMap, placeShape, timeline, when, characters [ids], note,
+        //      anchor = les premiers mots de la scène} ; chaque clé omise si
+        //      vide, la liste omise si rien n'est renseigné.
+        // v47: 2.0.0 (02/12) — RELECTURES : sur une annotation, "author" (le
+        //      relecteur, omis = l'auteur du projet), "kind" (sa nature :
+        //      typo, language, repetition, inconsistency, length, question,
+        //      love, other ; omise = un commentaire ordinaire) et "source"
+        //      (l'envoi dont elle revient) ; l'entrée "reviews/reviews.json"
+        //      { sheets = les modèles de fiche de relecture, sendings = les
+        //      envois (écrits, version de chacun, fiche figée), returns = les
+        //      retours rapatriés (relecteur, fiche remplie, remarques à leur
+        //      place dans le texte envoyé) }, absente tant que rien n'existe ;
+        //      l'origine d'instantané "review:send" (le texte tel qu'il est
+        //      parti, jamais évincé). Un vieux Marabook ouvre en lecture seule.
+        // v48: 2.0.0 (04/12) — L'INCORPORATION DES POLICES : au manifeste,
+        //      "embedFonts" (vrai : le projet emporte ses polices ; omis =
+        //      faux) et "fonts" = la liste des faces incorporées { family,
+        //      weight (omis = 400), italic, variable, file } ; les entrées
+        //      "fonts/<file>" = les fichiers de police tels quels (TrueType
+        //      ou OpenType ; leur nom est le début de leur empreinte). À
+        //      l'ouverture, Marabook compose avec ces fichiers avant toute
+        //      police du poste. Un vieux Marabook ouvre en lecture seule
+        //      (réécrit, le projet perdrait ses polices).
+        private const int FormatVersion = 48;
+
+        private static List<object> SceneNodes(List<SceneMeta> scenes)
+        {
+            var list = new List<object>();
+            foreach (var scene in scenes)
+            {
+                var node = new Dictionary<string, object>();
+                if (!string.IsNullOrEmpty(scene.PovId)) node["pov"] = scene.PovId;
+                if (!string.IsNullOrEmpty(scene.PlaceSheetId)) node["place"] = scene.PlaceSheetId;
+                if (!string.IsNullOrEmpty(scene.PlaceShapeId)) { node["placeMap"] = scene.PlaceMapId ?? ""; node["placeShape"] = scene.PlaceShapeId; }
+                if (!string.IsNullOrEmpty(scene.TimelineId)) node["timeline"] = scene.TimelineId;
+                if (!string.IsNullOrWhiteSpace(scene.When)) node["when"] = scene.When;
+                if (scene.CharacterIds.Count > 0) node["characters"] = new List<object>(scene.CharacterIds.ToArray());
+                if (!string.IsNullOrWhiteSpace(scene.Note)) node["note"] = scene.Note;
+                if (!string.IsNullOrEmpty(scene.Anchor)) node["anchor"] = scene.Anchor;
+                list.Add(node);
+            }
+            return list;
+        }
+
+        private static void ReadScenes(BinderItem item, List<object> list)
+        {
+            if (list == null) return;
+            foreach (var entry in list)
+            {
+                var node = entry as Dictionary<string, object>;
+                if (node == null) continue;
+                var scene = new SceneMeta
+                {
+                    PovId = Json.AsString(Json.Field(node, "pov")),
+                    PlaceSheetId = Json.AsString(Json.Field(node, "place")),
+                    PlaceMapId = Json.AsString(Json.Field(node, "placeMap")),
+                    PlaceShapeId = Json.AsString(Json.Field(node, "placeShape")),
+                    TimelineId = Json.AsString(Json.Field(node, "timeline")),
+                    When = Json.AsString(Json.Field(node, "when")) ?? "",
+                    Note = Json.AsString(Json.Field(node, "note")) ?? "",
+                    Anchor = Json.AsString(Json.Field(node, "anchor")) ?? ""
+                };
+                if (string.IsNullOrEmpty(scene.PlaceShapeId)) { scene.PlaceShapeId = null; scene.PlaceMapId = null; }
+                var characters = Json.AsList(Json.Field(node, "characters"));
+                if (characters != null)
+                    foreach (var id in characters) { var text = Json.AsString(id); if (!string.IsNullOrEmpty(text) && !scene.CharacterIds.Contains(text)) scene.CharacterIds.Add(text); }
+                item.Scenes.Add(scene);
+            }
+        }
 
         // La voie d'une nature de relation dans le .plot (1.1.0, schéma des relations).
         private static string LaneName(RelationLane lane)
@@ -283,8 +370,18 @@ namespace Marabook.Persistence
                 public byte[] Bytes;
                 public CompressionLevel Level = CompressionLevel.Optimal;
                 public byte[] Tail; // les instantanés : en-tête JSON + données telles quelles
+                // Une tuile de carte (lot 12). Bytes null = elle dort dans SourcePath, entrée
+                // SourceName (CRC et taille connus) : recopiée par bloc, jamais relue en mémoire.
+                public MapTileSet Tiles;
+                public string TileKey, SourcePath, SourceName;
+                public uint Crc;
+                public long Size;
+                // Une image, ou son original d'imprimeur (A10 b, 06/12). Bytes null = elle dort
+                // dans SourcePath, comme une tuile : recopiée par bloc, puis reliée au fichier écrit.
+                public StoredBytes Stored;
             }
             internal readonly List<Entry> Entries = new List<Entry>();
+            internal readonly HashSet<MapTileSet> TileSets = new HashSet<MapTileSet>();
             public int Count { get { return Entries.Count; } }
             /// <summary>L'empreinte écrite dans ce plan (1.0.3).</summary>
             public string SaveId = "";
@@ -315,6 +412,30 @@ namespace Marabook.Persistence
             public ArchiveIndex Index;
             public int Copied;
             public int Packed;
+            /// <summary>Les tuiles de carte qui n'ont pas pu être reprises de leur .plot d'origine
+            /// (fichier disparu ou remplacé pendant la session) : absentes du fichier écrit.</summary>
+            public int LostTiles;
+            /// <summary>Les images qui dormaient dans un .plot et n'ont pu être ni recopiées ni relues
+            /// (fichier disparu ou remplacé pendant la session, sa copie « .bak » aussi) : absentes du fichier écrit.</summary>
+            public int LostImages;
+        }
+
+        /// <summary>L'entrée d'une image : ses octets s'ils sont en mémoire, sinon l'adresse où ils dorment.</summary>
+        private static SavePlan.Entry StoredEntry(string name, StoredBytes data, CompressionLevel level)
+        {
+            var entry = new SavePlan.Entry { Name = name, Level = level, Stored = data };
+            string path, source;
+            uint crc;
+            long size;
+            if (data.Asleep(out path, out source, out crc, out size))
+            {
+                entry.SourcePath = path;
+                entry.SourceName = source;
+                entry.Crc = crc;
+                entry.Size = size;
+            }
+            else entry.Bytes = data.Value;
+            return entry;
         }
 
         /// <summary>Sérialise le projet en entrées prêtes à écrire — sur le fil
@@ -346,11 +467,24 @@ namespace Marabook.Persistence
 
             var plan = new SavePlan { SaveId = project.SaveId };
             plan.Entries.Add(Text("manifest.json", Json.Write(BuildManifest(project))));
+            plan.Entries.Add(Text(PlotReadme.EntryName, PlotReadme.Text(FormatVersion))); // 21/11 : comment relire le projet sans Marabook
             plan.Entries.Add(Text("styles.json", Json.Write(BuildStyles(project.Styles))));
             plan.Entries.Add(Text("sheets/templates.json", Json.Write(BuildTemplates(project))));
+            if (ReviewJson.HasReviews(project)) // v47 — les relectures
+                plan.Entries.Add(Text(ReviewsEntry, Json.Write(ReviewJson.BuildProject(project))));
+            // v48 — les polices incorporées : jamais dans le secours (comme les images).
+            if (project.EmbedFonts && !textsOnly)
+                foreach (var kv in project.FontFiles)
+                {
+                    var referenced = false;
+                    foreach (var face in project.FontFaces) if (face.File == kv.Key) { referenced = true; break; }
+                    if (!referenced || kv.Value == null || !IsFontEntryName(kv.Key)) continue;
+                    plan.Entries.Add(new SavePlan.Entry { Name = FontsFolder + kv.Key, Bytes = kv.Value, Level = CompressionLevel.Optimal });
+                }
             foreach (var kv in project.Images)
             {
-                if (kv.Value.Bytes == null || textsOnly || !usedImages.Contains(kv.Key)) continue;
+                // Son poids, jamais ses octets : une image qui dort dans le .plot n'est pas relue pour être enregistrée (A10 b, 06/12).
+                if (kv.Value == null || kv.Value.Length == 0 || textsOnly || !usedImages.Contains(kv.Key)) continue;
                 // Un PNG, un JPEG ou un GIF est déjà compressé : le
                 // recompresser coûte des secondes par enregistrement sur
                 // un projet illustré et ne gagne rien (23/09). PIÈGE .NET 4 :
@@ -358,12 +492,13 @@ namespace Marabook.Persistence
                 // Stored), ce qui suffit — c'est la recherche LZ77 qui coûte.
                 var extension = kv.Value.Extension ?? "";
                 var packed = extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".gif";
-                plan.Entries.Add(new SavePlan.Entry
-                {
-                    Name = "images/" + kv.Key + extension,
-                    Bytes = kv.Value.Bytes,
-                    Level = packed ? CompressionLevel.NoCompression : CompressionLevel.Optimal
-                });
+                plan.Entries.Add(StoredEntry("images/" + kv.Key + extension, kv.Value.Data, packed ? CompressionLevel.NoCompression : CompressionLevel.Optimal));
+                // L'aperçu basse qualité de l'image (05/12) : affiché pendant que la vraie se décode.
+                if (kv.Value.Preview != null && kv.Value.Preview.Length > 0)
+                    plan.Entries.Add(new SavePlan.Entry { Name = PreviewsFolder + kv.Key + ".webp", Bytes = kv.Value.Preview, Level = CompressionLevel.NoCompression });
+                // L'original d'imprimeur (A8, 06/12) : le TIFF CMJN dont l'image vient.
+                if (kv.Value.HasOriginal)
+                    plan.Entries.Add(StoredEntry(OriginalsFolder + kv.Key + OriginalExtensionOf(kv.Value), kv.Value.PrintData, CompressionLevel.Fastest));
             }
             foreach (var item in project.AllItems())
             {
@@ -375,6 +510,26 @@ namespace Marabook.Persistence
                 // à la différence des médias) — revue 22/09.
                 if (item.Kind == ItemKind.MindMap && item.MapBytes != null) // v29
                     plan.Entries.Add(new SavePlan.Entry { Name = "maps/" + item.Id + ".tea", Bytes = item.MapBytes });
+                // Les tuiles d'une carte (16/11) : déjà compressées (JPEG ou PNG), donc stockées
+                // telles quelles ; inchangées d'un enregistrement à l'autre, elles sont recopiées
+                // par bloc (PlotZip). Comme les médias, hors du secours « textes seuls ».
+                if (item.Kind == ItemKind.Map && item.Map != null && !textsOnly)
+                {
+                    // Lot 12 : une tuile qui dort dans un .plot n'est PAS relue — son entrée sera
+                    // recopiée par bloc depuis le fichier où elle est (Bytes null, Source*).
+                    var prefix = MapJson.TilePrefix(item.Id);
+                    plan.TileSets.Add(item.Map.Tiles);
+                    foreach (var key in item.Map.Tiles.Keys)
+                    {
+                        var info = item.Map.Tiles.Describe(key);
+                        if (info.Bytes == null && info.Path == null) continue;
+                        plan.Entries.Add(new SavePlan.Entry
+                        {
+                            Name = prefix + key + item.Map.Extension, Bytes = info.Bytes, Level = CompressionLevel.NoCompression,
+                            Tiles = item.Map.Tiles, TileKey = key, SourcePath = info.Path, SourceName = info.Entry, Crc = info.Crc, Size = info.Size
+                        });
+                    }
+                }
             }
             // Les instantanés (v17) : une entrée chacun, JSON du document
             // écrit tel quel — jamais resérialisé, jamais purgé ici.
@@ -392,6 +547,40 @@ namespace Marabook.Persistence
                 });
             }
             return plan;
+        }
+
+        private const string ReviewsEntry = "reviews/reviews.json";
+        public const string PreviewsFolder = "previews/"; // les aperçus basse qualité des images (05/12)
+        public const string FontsFolder = "fonts/"; // v48
+        public const string OriginalsFolder = "originals/"; // les originaux d'imprimeur des images (TIFF CMJN, 06/12)
+
+        private static string OriginalExtensionOf(ProjectImage image)
+        {
+            var extension = image.OriginalExtension ?? "";
+            if (extension.Length < 2 || extension.Length > 6 || extension[0] != '.') return ".tif";
+            for (var i = 1; i < extension.Length; i++) if (!char.IsLetterOrDigit(extension[i])) return ".tif";
+            return extension;
+        }
+
+        /// <summary>Un nom d'entrée de police sûr : un simple nom de fichier, sans chemin.</summary>
+        private static bool IsFontEntryName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 80) return false;
+            foreach (var c in name)
+                if (!(char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_')) return false;
+            return name[0] != '.';
+        }
+
+        /// <summary>La mise en page sous sa forme .plot (le .beta l'emporte).</summary>
+        public static string SerializePageSetup(PageSetup page)
+        {
+            return Json.Write(BuildPageSetup(page ?? new PageSetup()));
+        }
+
+        public static PageSetup DeserializePageSetup(string json)
+        {
+            var node = Json.AsObject(Json.Parse(json ?? "{}"));
+            return node == null ? new PageSetup() : ReadPageSetup(node);
         }
 
         private static SavePlan.Entry Text(string name, string content)
@@ -438,9 +627,12 @@ namespace Marabook.Persistence
             for (var i = 0; i < digests.Length; i++)
             {
                 var entry = plan.Entries[i];
-                digests[i] = Digest.Of(entry.Bytes, 0, entry.Bytes.Length, entry.Tail);
+                // Une tuile qui dort sur le disque : son CRC et sa taille sont connus, ses octets jamais lus.
+                digests[i] = entry.Bytes == null ? new EntryDigest { Crc = entry.Crc, Size = entry.Size } : Digest.Of(entry.Bytes, 0, entry.Bytes.Length, entry.Tail);
                 index.Entries[entry.Name] = digests[i];
             }
+            // Les .plot où dorment des tuiles à reprendre (le plus souvent : celui qu'on réécrit).
+            var tileSources = new Dictionary<string, TileSource>(StringComparer.OrdinalIgnoreCase);
 
             // L'ancien fichier, s'il est bien celui que l'index décrit.
             FileStream source = null;
@@ -469,6 +661,30 @@ namespace Marabook.Persistence
                             var copied = false;
                             PlotZip.Located old;
                             EntryDigest known;
+                            if (entry.Bytes == null)
+                            {
+                                var from = OpenTileSource(tileSources, entry.SourcePath);
+                                if (from != null && from.Entries.TryGetValue(entry.SourceName, out old) && old.Crc == entry.Crc && old.Size == entry.Size)
+                                    copied = writer.Copy(entry.Name, from.Stream, old);
+                                if (!copied && entry.Stored != null)
+                                {
+                                    // Une image qui ne se recopie pas (son fichier a bougé) : la relire — sa copie « .bak » est essayée aussi.
+                                    var awake = entry.Stored.Value;
+                                    if (awake != null)
+                                    {
+                                        digest = Digest.Of(awake, 0, awake.Length, null);
+                                        index.Entries[entry.Name] = digest;
+                                        writer.Add(entry.Name, awake, null, entry.Level, digest.Crc, digest.Size);
+                                        copied = true;
+                                    }
+                                }
+                                if (!copied)
+                                {
+                                    if (entry.Stored != null) result.LostImages++; else result.LostTiles++;
+                                    index.Entries.Remove(entry.Name);
+                                }
+                                continue;
+                            }
                             if (located != null && located.TryGetValue(entry.Name, out old)
                                 && previous.Entries.TryGetValue(entry.Name, out known)
                                 && known.Same(digest) && old.Crc == digest.Crc && old.Size == digest.Size)
@@ -483,7 +699,8 @@ namespace Marabook.Persistence
                 catch (NotSupportedException)
                 {
                     // Au-delà de 4 Go (zip64) : ZipArchive sait, le copieur non.
-                    WriteWithZipArchive(plan, tempPath);
+                    result.LostImages = 0;
+                    result.LostTiles = WriteWithZipArchive(plan, tempPath, index, ref result.LostImages);
                     result.Copied = 0;
                     result.Packed = plan.Entries.Count;
                 }
@@ -491,43 +708,145 @@ namespace Marabook.Persistence
             finally
             {
                 if (source != null) source.Dispose();
+                foreach (var from in tileSources.Values) if (from != null) from.Stream.Dispose();
             }
 
-            if (File.Exists(path))
+            // L'ÉCHANGE, sous le verrou des tuiles (lot 12) : aucune tuile n'est lue pendant que
+            // le fichier change, et les cartes sont reliées au fichier neuf avant toute autre lecture.
+            lock (PlotTiles.Gate)
             {
-                if (expectedSaveId != null)
+                // Une table de tuiles que le projet n'écrit plus mais que l'historique tient encore
+                // (image remplacée, carte supprimée) et qui dort dans CE fichier : ramenée en mémoire
+                // avant qu'il ne soit réécrit sans elle — un Ctrl+Z la retrouvera entière.
+                if (!textsOnly && HasOrphanTiles(plan, path))
                 {
-                    var onDisk = ReadSaveId(path);
-                    if (onDisk == null || onDisk != expectedSaveId)
-                    {
-                        try { File.Delete(tempPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                        throw new PlotConflictException(path, onDisk);
-                    }
+                    // Une table que plus rien ne tient (un projet refermé, une sonde) n'a pas à être relue :
+                    // le ramasse-miettes passe d'abord — ce cas est rare, son coût aussi.
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    foreach (var orphan in MapTileSet.Live())
+                        if (!plan.TileSets.Contains(orphan) && orphan.StoredIn(path, PlotTiles.SamePath)) orphan.Materialize(path, PlotTiles.SamePath);
                 }
-                File.Replace(tempPath, path, textsOnly ? null : path + ".bak"); // pas de .bak pour le secours
-                if (!textsOnly) Backups.HideRollingBak(path); // caché, non indexé (30/10)
+
+                // De même pour les images (A10 b, 06/12) : celles qui dorment dans ce fichier — ou dans sa
+                // copie « .bak », que l'échange va remplacer — et que ce plan n'écrit pas (retirées du texte,
+                // mais qu'un Ctrl+Z ramènerait) sont réveillées avant que le fichier ne change.
+                if (!textsOnly) WakeUnwrittenImages(plan, index, path);
+
+                PlotHold.Pause(path); // la prise sur le fichier ouvert se relâche le temps de l'échange (24/12)
+                try
+                {
+                if (File.Exists(path))
+                {
+                    if (expectedSaveId != null)
+                    {
+                        var onDisk = ReadSaveId(path);
+                        if (onDisk == null || onDisk != expectedSaveId)
+                        {
+                            try { File.Delete(tempPath); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                            throw new PlotConflictException(path, onDisk);
+                        }
+                    }
+                    File.Replace(tempPath, path, textsOnly ? null : path + ".bak"); // pas de .bak pour le secours
+                    if (!textsOnly) Backups.HideRollingBak(path); // caché, non indexé (30/10)
+                }
+                else
+                    File.Move(tempPath, path);
+                }
+                finally { PlotHold.Resume(path); }
+                index.Stamp = Stamp(path);
+
+                // Chaque tuile écrite dort désormais ICI : ses octets en mémoire sont rendus.
+                if (!textsOnly)
+                    foreach (var entry in plan.Entries)
+                    {
+                        EntryDigest written;
+                        if (entry.Tiles != null && index.Entries.TryGetValue(entry.Name, out written))
+                            entry.Tiles.MarkStored(entry.TileKey, path, entry.Name, written.Crc, written.Size);
+                        // Chaque image écrite est reliée au fichier neuf ; ses octets, s'ils sont en mémoire, y restent.
+                        if (entry.Stored != null && index.Entries.TryGetValue(entry.Name, out written))
+                            entry.Stored.MarkStored(path, entry.Name, written.Crc, written.Size);
+                    }
             }
-            else
-                File.Move(tempPath, path);
-            index.Stamp = Stamp(path);
             return result;
+        }
+
+        /// <summary>Réveille les images qui dorment dans le fichier qu'on va remplacer (ou dans sa
+        /// copie « .bak ») et que ce plan n'y réécrit pas. Appelé sous le verrou des lectures.</summary>
+        private static void WakeUnwrittenImages(SavePlan plan, ArchiveIndex index, string path)
+        {
+            var written = new HashSet<StoredBytes>();
+            foreach (var entry in plan.Entries)
+                if (entry.Stored != null && index.Entries.ContainsKey(entry.Name)) written.Add(entry.Stored);
+            var backup = path + ".bak";
+            Func<List<StoredBytes>> orphans = delegate
+            {
+                var list = new List<StoredBytes>();
+                foreach (var stored in StoredBytes.Sleeping())
+                    if (!written.Contains(stored) && (stored.SleepsIn(path, PlotTiles.SamePath) || stored.SleepsIn(backup, PlotTiles.SamePath))) list.Add(stored);
+                return list;
+            };
+            if (orphans().Count == 0) return;
+            // Les images d'un projet refermé n'ont pas à être relues : le ramasse-miettes passe d'abord.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            foreach (var stored in orphans()) stored.Materialize();
+        }
+
+        /// <summary>Une table de tuiles vivante, hors de ce plan, dort-elle dans le fichier qu'on va réécrire ?</summary>
+        private static bool HasOrphanTiles(SavePlan plan, string path)
+        {
+            foreach (var orphan in MapTileSet.Live())
+                if (!plan.TileSets.Contains(orphan) && orphan.StoredIn(path, PlotTiles.SamePath)) return true;
+            return false;
+        }
+
+        private sealed class TileSource
+        {
+            public FileStream Stream;
+            public Dictionary<string, PlotZip.Located> Entries;
+        }
+
+        private static TileSource OpenTileSource(Dictionary<string, TileSource> opened, string path)
+        {
+            if (path == null) return null;
+            TileSource from;
+            if (opened.TryGetValue(path, out from)) return from;
+            try
+            {
+                var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var entries = PlotZip.ReadDirectory(stream);
+                if (entries == null) stream.Dispose();
+                else from = new TileSource { Stream = stream, Entries = entries };
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (NotSupportedException) { }
+            catch (ArgumentException) { }
+            opened[path] = from;
+            return from;
         }
 
         /// <summary>L'écrivain d'avant le copieur : tout recompressé par
         /// ZipArchive. Gardé pour les archives hors de portée du copieur.</summary>
-        private static void WriteWithZipArchive(SavePlan plan, string tempPath)
+        private static int WriteWithZipArchive(SavePlan plan, string tempPath, ArchiveIndex index, ref int lostImages)
         {
+            var lost = 0;
             using (var stream = new FileStream(tempPath, FileMode.Create))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
                 foreach (var entry in plan.Entries)
                 {
+                    // Une tuile qui dort sur le disque : ici, il faut bien la relire.
+                    var bytes = entry.Bytes ?? (entry.Stored != null ? entry.Stored.Value : PlotTiles.Read(entry.SourcePath, entry.SourceName, entry.Crc, entry.Size));
+                    if (bytes == null) { if (entry.Stored != null) lostImages++; else lost++; index.Entries.Remove(entry.Name); continue; }
                     var zipEntry = archive.CreateEntry(entry.Name, entry.Level);
                     using (var entryStream = zipEntry.Open())
                     {
-                        entryStream.Write(entry.Bytes, 0, entry.Bytes.Length);
+                        entryStream.Write(bytes, 0, bytes.Length);
                         if (entry.Tail != null) entryStream.Write(entry.Tail, 0, entry.Tail.Length);
                     }
                 }
+            return lost;
         }
 
         /// <summary>L'empreinte d'enregistrement d'un .plot sans le charger
@@ -707,8 +1026,42 @@ namespace Marabook.Persistence
                 manifest["hyphenExceptions"] = new List<object>(project.HyphenExceptions.ToArray());
             if (project.ProofIgnored.Count > 0)
                 manifest["proofIgnored"] = new List<object>(project.ProofIgnored.ToArray());
+            if (project.EmbedFonts) // v48
+            {
+                manifest["embedFonts"] = true;
+                var fonts = new List<object>();
+                foreach (var face in project.FontFaces)
+                {
+                    if (!project.FontFiles.ContainsKey(face.File) || !IsFontEntryName(face.File)) continue;
+                    var node = new Dictionary<string, object>();
+                    node["family"] = face.Family;
+                    if (face.Weight != 400) node["weight"] = face.Weight;
+                    if (face.Italic) node["italic"] = true;
+                    if (face.Variable) node["variable"] = true;
+                    node["file"] = face.File;
+                    fonts.Add(node);
+                }
+                if (fonts.Count > 0) manifest["fonts"] = fonts;
+            }
+            // Les images liées à leur fichier (lot E, 07/12) : clé facultative — un projet sans lien ne change pas d'un octet.
+            var imageLinks = new List<object>();
+            foreach (var kv in project.Images)
+            {
+                if (kv.Value == null || !kv.Value.IsLinked) continue;
+                var node = new Dictionary<string, object>();
+                node["id"] = kv.Key;
+                node["path"] = kv.Value.LinkPath;
+                node["time"] = kv.Value.LinkTime.ToString(System.Globalization.CultureInfo.InvariantCulture); // en texte : des ticks ne tiennent pas dans un nombre JSON sans perte
+                node["size"] = (double)kv.Value.LinkSize;
+                imageLinks.Add(node);
+            }
+            if (imageLinks.Count > 0) manifest["imageLinks"] = imageLinks;
             if (project.Lexicon.Count > 0)
                 manifest["lexicon"] = LexiconEntry.ToJsonList(project.Lexicon);
+            if (project.TimeSystems.Count > 0) manifest["timeSystems"] = TimelineJson.BuildSystems(project.TimeSystems); // v46
+            if (project.Worlds.Count > 0) manifest["worlds"] = TimelineJson.BuildWorlds(project.Worlds); // v46 (14/11) : les mondes de l'Astrolabe
+            var epoch = TimelineJson.BuildEpoch(project.Epoch);
+            if (epoch != null) manifest["epoch"] = epoch; // v46
             if (project.IgnoredRules.Count > 0)
                 manifest["ignoredRules"] = new List<object>(project.IgnoredRules.ToArray());
             // Les natures libres pour les Marabook d'avant le schéma (1.1.0) : celles
@@ -793,6 +1146,8 @@ namespace Marabook.Persistence
                 o["lexiconExcludeNames"] = e.LexiconExcludeNames; // 1/11
                 o["lexiconAllProjects"] = e.LexiconAllProjects;
                 o["includeEmptySheets"] = e.IncludeEmptySheets;
+                if (!string.IsNullOrEmpty(e.ExceptTag)) o["exceptTag"] = e.ExceptTag; // 20/11
+                if (!e.IncludeMaps) o["includeMaps"] = false; // 20/11 : clé facultative, vraie d'office
                 if (!string.IsNullOrEmpty(e.CoverImageId)) o["coverImageId"] = e.CoverImageId;
                 o["openAfter"] = e.OpenAfter; // 1/11 : ce qui est entré dans la fenêtre est gardé (clés additives)
                 if (e.SheetIds != null && e.SheetIds.Count > 0) o["sheetIds"] = new List<object>(e.SheetIds.ToArray());
@@ -852,7 +1207,13 @@ namespace Marabook.Persistence
             p["marginLeftMm"] = page.MarginLeftMm;
             p["marginRightMm"] = page.MarginRightMm;
             p["columns"] = (double)page.Columns;
+            // Lot D (05/12) : la gouttière n'est écrite que si elle n'est pas celle d'office.
+            if (Math.Abs(page.ColumnGapMm - PageSetup.DefaultColumnGapMm) > 0.001) p["columnGapMm"] = page.ColumnGapMm;
+            if (page.BaselineGrid) p["baselineGrid"] = true;
+            if (page.BaselineStepPt > 0) p["baselineStepPt"] = page.BaselineStepPt;
+            if (page.ShowBaselineGrid) p["showBaselineGrid"] = true;
             p["showMargins"] = page.ShowMarginGuides;
+            if (page.ShowBleed) p["showBleed"] = true;
             p["lineNumbers"] = page.LineNumbers;
             p["hyphenation"] = page.Hyphenation;
             p["footerNumbers"] = page.FooterPageNumbers;
@@ -880,13 +1241,25 @@ namespace Marabook.Persistence
                          : item.Kind == ItemKind.Book ? "book"
                          : item.Kind == ItemKind.Plan ? "plan"
                          : item.Kind == ItemKind.MindMap ? "mindmap"
+                         : item.Kind == ItemKind.Timeline ? "timeline"
+                         : item.Kind == ItemKind.Map ? "worldmap"
                          : item.Kind == ItemKind.PageTemplate ? "pagetpl" : "text";
             if (item.CategoryKey != null) node["category"] = item.CategoryKey;
             if (item.Page != null) node["page"] = BuildPageSetup(item.Page);
             if (item.Header != null) node["header"] = GabaritFile.BuildHeaderFooter(item.Header);
             if (item.Footer != null) node["footer"] = GabaritFile.BuildHeaderFooter(item.Footer);
             if (item.PageTemplateId != null) node["pageTemplate"] = item.PageTemplateId;
-            if (item.IsExtraPage) node["extra"] = true;
+            // LE CHAPITRAGE (02/12) : "chaptering" remplace "extra" — un objet où ne figurent que
+            // les réglages posés ; omis sur un chapitre ordinaire. Une table des matières l'écrit
+            // toujours (même vide) : sans lui, c'est une page d'AVANT le chapitrage, à convertir.
+            var chaptering = new Dictionary<string, object>();
+            if (item.OffPagination) chaptering["offPagination"] = true;
+            if (item.NoFolio) chaptering["noFolio"] = true;
+            if (item.NotChapter) chaptering["notChapter"] = true;
+            if (item.OffToc) chaptering["offToc"] = true;
+            if (item.OffStory) chaptering["offStory"] = true;
+            if (item.OffCharts) chaptering["offCharts"] = true;
+            if (chaptering.Count > 0 || item.IsToc) node["chaptering"] = chaptering;
             if (item.IsToc) node["toc"] = true;
             if (item.ExtraSection != null) node["extraSection"] = item.ExtraSection; // v26
             if (item.ExtraKind != null) node["extraKind"] = item.ExtraKind;          // v26
@@ -903,6 +1276,8 @@ namespace Marabook.Persistence
                 if (item.HeaderHideFirst) node["headerHideFirst"] = true;
                 if (item.FooterHideFirst) node["footerHideFirst"] = true;
             }
+            if (item.Kind == ItemKind.Timeline && item.Timeline != null) node["timeline"] = TimelineJson.BuildTimeline(item.Timeline); // v46
+            if (item.Kind == ItemKind.Map && item.Map != null) node["map"] = MapJson.Build(item.Map); // v46 (16/11)
             if (item.Kind == ItemKind.Plan && item.Plan != null)
             {
                 var plan = new Dictionary<string, object>();
@@ -952,6 +1327,7 @@ namespace Marabook.Persistence
                 book["bleedMm"] = item.Book.BleedMm;
                 if (item.Book.ChapterGoal > 0) book["chapterGoal"] = item.Book.ChapterGoal;
                 if (!item.Book.FlowWarnings) book["flowWarnings"] = false; // v40 : avertissements d'enchaînement débrayés
+                if (item.Book.ChartExcluded.Count > 0) book["chartExcluded"] = new List<object>(item.Book.ChartExcluded.ToArray()); // 2.0.0 : textes écartés du graphique des statistiques
                 if (item.Book.Deadline.Length > 0) book["deadline"] = item.Book.Deadline; // v23
                 if (item.Book.SizeGoal > 0) book["sizeGoal"] = item.Book.SizeGoal;
                 if (item.Book.SizeUnit != "words") book["sizeUnit"] = item.Book.SizeUnit;
@@ -973,6 +1349,29 @@ namespace Marabook.Persistence
             if (!string.IsNullOrEmpty(item.LimitUnit) && item.LimitUnit != TextGoal.Words) node["limitUnit"] = item.LimitUnit;
             if (item.Tags.Count > 0) node["tags"] = new List<object>(item.Tags.ToArray()); // v41 — les fiches, mais rien ne se perd ailleurs
             if (item.ProofIgnored.Count > 0) node["proofIgnored"] = new List<object>(item.ProofIgnored.ToArray()); // v44
+            if (item.ProofHere.Count > 0) // 01/12 — les « ignorés ici », champ optionnel sans changement de version
+            {
+                var spots = new List<object>();
+                foreach (var spot in item.ProofHere)
+                {
+                    var spotNode = new Dictionary<string, object>();
+                    spotNode["rule"] = spot.Rule;
+                    if (spot.Word.Length > 0) spotNode["word"] = spot.Word;
+                    spotNode["start"] = spot.Start;
+                    spotNode["anchor"] = spot.Anchor;
+                    if (spot.Excerpt.Length > 0) spotNode["excerpt"] = spot.Excerpt;
+                    if (spot.Message.Length > 0) spotNode["message"] = spot.Message;
+                    spots.Add(spotNode);
+                }
+                node["proofHere"] = spots;
+            }
+            if (item.View != null && item.View.Length == 5) // 02/12 — où l'on a laissé l'écrit
+            {
+                var view = new List<object>();
+                foreach (var value in item.View) view.Add(value);
+                node["view"] = view;
+            }
+            if (item.Kind == ItemKind.Text && Scenes.HasAny(item)) node["scenes"] = SceneNodes(item.Scenes); // v46, 21/11
             if (item.Kind == ItemKind.Sheet)
             {
                 if (item.TemplateId != null) node["template"] = item.TemplateId;
@@ -1025,6 +1424,21 @@ namespace Marabook.Persistence
                         relations.Add(r);
                     }
                     node["relations"] = relations;
+                }
+                if (item.Dissonances.Count > 0) // v46 : sauts dans le temps et points de référence
+                {
+                    var dissonances = new List<object>();
+                    foreach (var entry in item.Dissonances)
+                    {
+                        var d = new Dictionary<string, object>();
+                        d["id"] = entry.Id;
+                        d["kind"] = entry.Kind;
+                        if (entry.SystemId != null) d["system"] = entry.SystemId;
+                        d["from"] = entry.From;
+                        if (entry.IsReference) d["age"] = (double)entry.Age; else d["to"] = entry.To;
+                        dissonances.Add(d);
+                    }
+                    node["dissonances"] = dissonances;
                 }
                 if (item.RadarValues.Count > 0) // v22
                 {
@@ -1086,6 +1500,7 @@ namespace Marabook.Persistence
                 if (style.LastLineIndent != 0) s["lastIndent"] = style.LastLineIndent;
                 s["lineHeight"] = style.LineHeight;
                 if (!style.Ligatures) s["ligatures"] = false;
+                if (!style.Kerning) s["kerning"] = false; // 20/11
                 if (!style.HyphenationEnabled) s["hyphen"] = false;
                 if (style.HyphenMinWordLength != 5) s["hyphenWord"] = (double)style.HyphenMinWordLength;
                 if (style.HyphenMinBefore != 2) s["hyphenBefore"] = (double)style.HyphenMinBefore;
@@ -1260,6 +1675,9 @@ namespace Marabook.Persistence
                     a["text"] = annotation.Text;
                     if (annotation.Created.Length > 0) a["created"] = annotation.Created;
                     if (annotation.Resolved) a["resolved"] = true;
+                    if (!string.IsNullOrEmpty(annotation.Author)) a["author"] = annotation.Author; // v47
+                    if (!string.IsNullOrEmpty(annotation.Kind)) a["kind"] = annotation.Kind;
+                    if (!string.IsNullOrEmpty(annotation.Source)) a["source"] = annotation.Source;
                     annotations.Add(a);
                 }
                 root["annotations"] = annotations;
@@ -1280,6 +1698,7 @@ namespace Marabook.Persistence
         /// collected into <paramref name="warnings"/> when provided.</summary>
         public static Project Load(string path, List<string> warnings)
         {
+            PlotTiles.Install(); // les tuiles des cartes seront lues à la demande (lot 12)
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read))
             using (var archive = new ZipArchive(stream, ZipArchiveMode.Read))
             {
@@ -1295,6 +1714,10 @@ namespace Marabook.Persistence
                 var manifest = Json.AsObject(Json.Parse(ReadEntry(manifestEntry, index)));
                 if (manifest == null)
                     throw new InvalidDataException("Le manifeste du projet est illisible.");
+                // Le LISEZMOI (21/11) n'est pas relu pour ce qu'il dit, seulement pour son empreinte :
+                // identique d'un enregistrement à l'autre, il sera recopié au lieu d'être recompressé.
+                var readmeEntry = archive.GetEntry(PlotReadme.EntryName);
+                if (readmeEntry != null) ReadEntry(readmeEntry, index);
 
                 var project = new Project();
 
@@ -1326,7 +1749,37 @@ namespace Marabook.Persistence
                 if (proofIgnored != null)
                     foreach (var entry in proofIgnored)
                         if (entry is string) project.ProofIgnored.Add((string)entry);
+                // v48 — les polices incorporées : une face dont le fichier manque ou ne se lit pas est oubliée.
+                project.EmbedFonts = Json.Field(manifest, "embedFonts") is bool && (bool)Json.Field(manifest, "embedFonts");
+                var fontList = Json.AsList(Json.Field(manifest, "fonts"));
+                if (project.EmbedFonts && fontList != null)
+                    foreach (var entry in fontList)
+                    {
+                        var node = Json.AsObject(entry);
+                        if (node == null) continue;
+                        var family = Json.Field(node, "family") as string;
+                        var file = Json.Field(node, "file") as string;
+                        if (string.IsNullOrEmpty(family) || !IsFontEntryName(file)) continue;
+                        if (!project.FontFiles.ContainsKey(file))
+                        {
+                            var fontEntry = archive.GetEntry(FontsFolder + file);
+                            if (fontEntry == null) { Warn(warnings, "La police incorporée « " + family + " » n'a plus son fichier dans le projet : celle du poste servira."); continue; }
+                            try { project.FontFiles[file] = ReadBytes(fontEntry, index); }
+                            catch (Exception error) { Warn(warnings, "La police incorporée « " + family + " » est illisible (" + error.Message + ") : celle du poste servira."); continue; }
+                        }
+                        project.FontFaces.Add(new ProjectFontFace
+                        {
+                            Family = family.Trim(),
+                            Weight = (int)Json.AsDouble(Json.Field(node, "weight"), 400),
+                            Italic = Json.Field(node, "italic") is bool && (bool)Json.Field(node, "italic"),
+                            Variable = Json.Field(node, "variable") is bool && (bool)Json.Field(node, "variable"),
+                            File = file
+                        });
+                    }
                 project.Lexicon = LexiconEntry.FromJsonList(Json.AsList(Json.Field(manifest, "lexicon")));
+                project.TimeSystems = TimelineJson.ReadSystems(Json.Field(manifest, "timeSystems")); // v46
+                project.Worlds = TimelineJson.ReadWorlds(Json.Field(manifest, "worlds"));
+                project.Epoch = TimelineJson.ReadEpoch(Json.Field(manifest, "epoch"));
                 var learnedWords = Json.AsList(Json.Field(manifest, "learnedWords"));
                 if (learnedWords != null) // v9-v12 : mots nus → entrées « autre »
                 {
@@ -1398,6 +1851,8 @@ namespace Marabook.Persistence
                         LexiconExcludeNames = Json.AsBool(Json.Field(encyclopedia, "lexiconExcludeNames"), false),
                         LexiconAllProjects = Json.AsBool(Json.Field(encyclopedia, "lexiconAllProjects"), false),
                         IncludeEmptySheets = Json.AsBool(Json.Field(encyclopedia, "includeEmptySheets"), true),
+                        ExceptTag = Json.AsString(Json.Field(encyclopedia, "exceptTag")) ?? "",
+                        IncludeMaps = Json.AsBool(Json.Field(encyclopedia, "includeMaps"), true),
                         CoverImageId = Json.AsString(Json.Field(encyclopedia, "coverImageId")),
                         OpenAfter = Json.AsBool(Json.Field(encyclopedia, "openAfter"), true)
                     };
@@ -1515,6 +1970,17 @@ namespace Marabook.Persistence
                 var page = Json.AsObject(Json.Field(manifest, "page"));
                 if (page != null) project.Page = ReadPageSetup(page);
 
+                // Les aperçus basse qualité (05/12) : rattachés à leur image une fois toutes lues.
+                var previews = new Dictionary<string, byte[]>();
+                foreach (var entry in archive.Entries)
+                {
+                    if (!entry.FullName.StartsWith(PreviewsFolder, StringComparison.Ordinal) || entry.Length <= 0 || entry.Length > 256 * 1024) continue;
+                    var file = entry.FullName.Substring(PreviewsFolder.Length);
+                    var dot = file.IndexOf('.');
+                    if (dot <= 0) continue;
+                    try { previews[file.Substring(0, dot)] = ReadBytes(entry, index); }
+                    catch (Exception) { } // un aperçu illisible se refabrique : rien à signaler
+                }
                 foreach (var entry in archive.Entries)
                 {
                     if (!entry.FullName.StartsWith("images/", StringComparison.Ordinal)) continue;
@@ -1524,11 +1990,17 @@ namespace Marabook.Persistence
                     if (id.Length == 0) continue;
                     try
                     {
-                        project.Images[id] = new ProjectImage
+                        var image = new ProjectImage { Extension = dot < 0 ? "" : file.Substring(dot) };
+                        // A10 b (06/12) : ses octets restent dans le fichier — lus quand on les demandera.
+                        if (index != null && index.Path != null && entry.Length > 0)
                         {
-                            Bytes = ReadBytes(entry, index),
-                            Extension = dot < 0 ? "" : file.Substring(dot)
-                        };
+                            image.Data.PutStored(index.Path, entry.FullName, entry.Crc32, entry.Length);
+                            index.Entries[entry.FullName] = new EntryDigest { Crc = entry.Crc32, Size = entry.Length }; // connue par son CRC, comme une tuile
+                        }
+                        else image.Bytes = ReadBytes(entry, index);
+                        project.Images[id] = image;
+                        byte[] preview;
+                        if (previews.TryGetValue(id, out preview)) project.Images[id].Preview = preview;
                     }
                     catch (Exception error)
                     {
@@ -1536,6 +2008,46 @@ namespace Marabook.Persistence
                             + " » illisible (" + error.Message + ") : ignorée.");
                     }
                 }
+                // Les originaux d'imprimeur (A8, 06/12) : rattachés à leur image ; un original sans image est laissé.
+                foreach (var entry in archive.Entries)
+                {
+                    if (!entry.FullName.StartsWith(OriginalsFolder, StringComparison.Ordinal) || entry.Length <= 0) continue;
+                    var file = entry.FullName.Substring(OriginalsFolder.Length);
+                    var dot = file.IndexOf('.');
+                    ProjectImage owner;
+                    if (dot <= 0 || !project.Images.TryGetValue(file.Substring(0, dot), out owner)) continue;
+                    try
+                    {
+                        if (index != null && index.Path != null)
+                        {
+                            owner.PrintData.PutStored(index.Path, entry.FullName, entry.Crc32, entry.Length);
+                            index.Entries[entry.FullName] = new EntryDigest { Crc = entry.Crc32, Size = entry.Length };
+                        }
+                        else owner.Original = ReadBytes(entry, index);
+                        owner.OriginalExtension = file.Substring(dot);
+                    }
+                    catch (Exception error)
+                    {
+                        Warn(warnings, "L'original d'imprimeur « " + entry.FullName + " » est illisible (" + error.Message + ") : l'image reste, en RVB.");
+                    }
+                }
+                // Les images liées à leur fichier (lot E, 07/12) : un lien sans image est oublié.
+                var imageLinks = Json.AsList(Json.Field(manifest, "imageLinks"));
+                if (imageLinks != null)
+                    foreach (var entry in imageLinks)
+                    {
+                        var node = Json.AsObject(entry);
+                        if (node == null) continue;
+                        ProjectImage linked;
+                        var linkPath = Json.AsString(Json.Field(node, "path"));
+                        var linkId = Json.AsString(Json.Field(node, "id"));
+                        if (string.IsNullOrEmpty(linkPath) || linkId == null || !project.Images.TryGetValue(linkId, out linked)) continue;
+                        long linkTime;
+                        long.TryParse(Json.AsString(Json.Field(node, "time")) ?? "", System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out linkTime);
+                        linked.LinkPath = linkPath;
+                        linked.LinkTime = linkTime;
+                        linked.LinkSize = (long)Json.AsDouble(Json.Field(node, "size"), 0);
+                    }
 
                 var roots = Json.AsList(Json.Field(manifest, "binder"));
                 if (roots != null)
@@ -1551,7 +2063,21 @@ namespace Marabook.Persistence
                 EnsureCategory(project, "Recherche", Project.KeyResearch);
                 EnsureCategory(project, "Fiches", Project.KeySheets);
                 EnsureCategory(project, "Plans", Project.KeyPlans, Project.KeyDictionary); // b35, après Fiches
+                EnsureCategory(project, Project.TimelinesRootTitle, Project.KeyTimelines, Project.KeyMindMaps); // 1.2.0, après Plans
+                // « Frises » est devenue « Astrolabe » le 14/11 (Rémi) : la racine d'un projet d'avant suit.
+                // …puis « Chronologie » le 16/11 : les frises sortent de l'Astrolabe, qui a sa racine.
+                if (project.Category(Project.KeyTimelines).Title == "Frises" || project.Category(Project.KeyTimelines).Title == "Astrolabe")
+                    project.Category(Project.KeyTimelines).Title = Project.TimelinesRootTitle;
+                EnsureCategory(project, Project.AstrolabeRootTitle, Project.KeyAstrolabe, Project.KeyDictionary); // 16/11
+                EnsureCategory(project, Project.MapsRootTitle, Project.KeyMaps, Project.KeyDictionary);           // 16/11
                 EnsureCategory(project, "Cartes mentales", Project.KeyMindMaps, Project.KeyDictionary); // 22/09, après Plans
+                if (project.Category(Project.KeyMindMaps) != null && project.Roots.IndexOf(project.Category(Project.KeyTimelines)) > project.Roots.IndexOf(project.Category(Project.KeyMindMaps)))
+                {
+                    // Un vieux projet sans Cartes mentales au moment de l'insertion : les Frises restent devant elles.
+                    var timelinesRoot = project.Category(Project.KeyTimelines);
+                    project.Roots.Remove(timelinesRoot);
+                    project.Roots.Insert(project.Roots.IndexOf(project.Category(Project.KeyMindMaps)), timelinesRoot);
+                }
                 EnsureCategory(project, "Dictionnaire", Project.KeyDictionary); // b33, avant la Corbeille
                 EnsureCategory(project, "Corbeille", Project.KeyTrash);
 
@@ -1575,6 +2101,13 @@ namespace Marabook.Persistence
                 // au chargement — jamais à la sauvegarde (doctrine b38).
                 Recents.Purge(project);
                 ReadSnapshots(archive, project, warnings, index); // v17 ; rien dans un .plot d'avant
+                // v47 — les relectures ; un projet d'avant reçoit les deux fiches d'office.
+                var reviewsEntry = archive.GetEntry(ReviewsEntry);
+                if (reviewsEntry != null)
+                    try { ReviewJson.ReadProject(project, Json.Parse(ReadEntry(reviewsEntry, index))); }
+                    catch (Exception error) { Warn(warnings, "Les relectures du projet sont illisibles : " + error.Message); }
+                if (project.LoadedFormatVersion < 47 && project.ReviewSheets.Count == 0)
+                    project.ReviewSheets.AddRange(ReviewSheet.Defaults());
                 index.SaveId = project.SaveId;
                 project.DiskIndex = index;
                 // Batch 31 : un projet d'avant les catégories de fiches est
@@ -1676,6 +2209,7 @@ namespace Marabook.Persistence
                     // preserving their look; new sheets get the 14.4 pt default.
                     style.LineHeight = Json.AsDouble(Json.Field(s, "lineHeight"), 0);
                     style.Ligatures = Json.AsBool(Json.Field(s, "ligatures"), true);
+                    style.Kerning = Json.AsBool(Json.Field(s, "kerning"), true);
                     style.HyphenationEnabled = Json.AsBool(Json.Field(s, "hyphen"), true);
                     style.HyphenMinWordLength = (int)Json.AsDouble(Json.Field(s, "hyphenWord"), 5);
                     style.HyphenMinBefore = (int)Json.AsDouble(Json.Field(s, "hyphenBefore"), 2);
@@ -1713,8 +2247,16 @@ namespace Marabook.Persistence
             page.MarginRightMm = Json.AsDouble(Json.Field(p, "marginRightMm"), 25);
             page.Columns = (int)Json.AsDouble(Json.Field(p, "columns"), 1);
             if (page.Columns < 1) page.Columns = 1;
-            if (page.Columns > 3) page.Columns = 3;
+            if (page.Columns > PageSetup.MaxColumns) page.Columns = PageSetup.MaxColumns;
+            page.ColumnGapMm = Json.AsDouble(Json.Field(p, "columnGapMm"), PageSetup.DefaultColumnGapMm);
+            if (page.ColumnGapMm < 0) page.ColumnGapMm = 0;
+            if (page.ColumnGapMm > 50) page.ColumnGapMm = 50;
+            page.BaselineGrid = Json.AsBool(Json.Field(p, "baselineGrid"), false);
+            page.BaselineStepPt = Json.AsDouble(Json.Field(p, "baselineStepPt"), 0);
+            if (page.BaselineStepPt < 0 || page.BaselineStepPt > 200) page.BaselineStepPt = 0;
+            page.ShowBaselineGrid = Json.AsBool(Json.Field(p, "showBaselineGrid"), false);
             page.ShowMarginGuides = Json.AsBool(Json.Field(p, "showMargins"), true);
+            page.ShowBleed = Json.AsBool(Json.Field(p, "showBleed"), false);
             page.LineNumbers = Json.AsBool(Json.Field(p, "lineNumbers"), false);
             page.Hyphenation = Json.AsBool(Json.Field(p, "hyphenation"), true); // sans effet depuis la v36 (césure par style)
             page.FooterPageNumbers = Json.AsBool(Json.Field(p, "footerNumbers"), true);
@@ -1827,6 +2369,8 @@ namespace Marabook.Persistence
                       : kind == "book" ? ItemKind.Book
                       : kind == "plan" ? ItemKind.Plan
                       : kind == "mindmap" ? ItemKind.MindMap
+                      : kind == "timeline" ? ItemKind.Timeline
+                      : kind == "worldmap" ? ItemKind.Map
                       : kind == "pagetpl" ? ItemKind.PageTemplate : ItemKind.Text;
 
             var ownPage = Json.AsObject(Json.Field(obj, "page"));
@@ -1834,11 +2378,30 @@ namespace Marabook.Persistence
             item.Header = GabaritFile.ReadHeaderFooter(Json.Field(obj, "header"));
             item.Footer = GabaritFile.ReadHeaderFooter(Json.Field(obj, "footer"));
             item.PageTemplateId = Json.AsString(Json.Field(obj, "pageTemplate"));
-            item.IsExtraPage = Json.AsBool(Json.Field(obj, "extra"), false);
             item.IsToc = Json.AsBool(Json.Field(obj, "toc"), false);
             item.ExtraSection = Json.AsString(Json.Field(obj, "extraSection")); // v26
-            item.ExtraKind = Json.AsString(Json.Field(obj, "extraKind"));       // v26 — absents sur une
-                                                                                  // vieille page extra : liminaire (ExtraPages.SectionOf)
+            item.ExtraKind = Json.AsString(Json.Field(obj, "extraKind"));       // v26
+            // LE CHAPITRAGE (02/12) : l'objet "chaptering", ou — fichier d'avant — le drapeau
+            // "extra" (et une table des matières sans objet), CONVERTI en réglages qui font
+            // exactement ce que faisait la page extra : comptée dans la pagination, sans folio,
+            // hors chapitres, hors table des matières, hors récit ; liminaire si elle n'avait
+            // pas de section. Le gabarit qu'elle portait sans effet (une page extra l'ignorait)
+            // lui est retiré : il s'appliquerait désormais, et elle changerait d'allure.
+            var chaptering = Json.AsObject(Json.Field(obj, "chaptering"));
+            if (chaptering != null)
+            {
+                item.OffPagination = Json.AsBool(Json.Field(chaptering, "offPagination"), false);
+                item.NoFolio = Json.AsBool(Json.Field(chaptering, "noFolio"), false);
+                item.NotChapter = Json.AsBool(Json.Field(chaptering, "notChapter"), false);
+                item.OffToc = Json.AsBool(Json.Field(chaptering, "offToc"), false);
+                item.OffStory = Json.AsBool(Json.Field(chaptering, "offStory"), false);
+                item.OffCharts = Json.AsBool(Json.Field(chaptering, "offCharts"), false);
+            }
+            else if (Json.AsBool(Json.Field(obj, "extra"), false) || item.IsToc)
+            {
+                Chaptering.Legacy(item.ExtraSection).ApplyTo(item);
+                item.PageTemplateId = null;
+            }
             item.IsOutOfBook = Json.AsBool(Json.Field(obj, "outOfBook"), false); // v34
             if (item.Kind == ItemKind.PageTemplate)
             {
@@ -1853,6 +2416,7 @@ namespace Marabook.Persistence
                 item.FooterHideFirst = Json.AsBool(Json.Field(obj, "footerHideFirst"), false);
             }
 
+            if (item.Kind == ItemKind.Timeline) item.Timeline = TimelineJson.ReadTimeline(Json.Field(obj, "timeline")); // v46
             if (item.Kind == ItemKind.Plan)
             {
                 item.Plan = new PlanInfo();
@@ -1921,6 +2485,13 @@ namespace Marabook.Persistence
                     item.Book.BleedMm = Json.AsDouble(Json.Field(book, "bleedMm"), 3);
                     item.Book.ChapterGoal = Math.Max(0, Json.AsInt(Json.Field(book, "chapterGoal"), 0));
                     item.Book.FlowWarnings = Json.AsBool(Json.Field(book, "flowWarnings"), true); // v40
+                    var chartExcluded = Json.AsList(Json.Field(book, "chartExcluded")); // 2.0.0
+                    if (chartExcluded != null)
+                        foreach (var excludedId in chartExcluded)
+                        {
+                            var excludedText = Json.AsString(excludedId);
+                            if (!string.IsNullOrEmpty(excludedText) && !item.Book.ChartExcluded.Contains(excludedText)) item.Book.ChartExcluded.Add(excludedText);
+                        }
                     item.Book.Deadline = Json.AsString(Json.Field(book, "deadline")) ?? ""; // v23
                     item.Book.SizeGoal = Math.Max(0, Json.AsInt(Json.Field(book, "sizeGoal"), 0));
                     item.Book.SizeUnit = Json.AsString(Json.Field(book, "sizeUnit")) ?? "words";
@@ -1940,11 +2511,34 @@ namespace Marabook.Persistence
             if (tags != null)
                 foreach (var tagNode in tags)
                     SheetTags.Add(item, tagNode as string);
+            ReadScenes(item, Json.AsList(Json.Field(obj, "scenes")));
             var proofIgnored = Json.AsList(Json.Field(obj, "proofIgnored")); // v44
             if (proofIgnored != null)
                 foreach (var entry in proofIgnored)
                     if (entry is string && ((string)entry).Length > 0 && !item.ProofIgnored.Contains((string)entry))
                         item.ProofIgnored.Add((string)entry);
+            var viewNode = Json.AsList(Json.Field(obj, "view")); // 02/12
+            if (viewNode != null && viewNode.Count == 5)
+            {
+                item.View = new int[5];
+                for (var v = 0; v < 5; v++) item.View[v] = v < 4 ? Math.Max(0, Json.AsInt(viewNode[v], 0)) : Json.AsInt(viewNode[v], 0); // le décalage peut être négatif
+            }
+            var proofHere = Json.AsList(Json.Field(obj, "proofHere")); // 01/12 — les « ignorés ici »
+            if (proofHere != null)
+                foreach (var entry in proofHere)
+                {
+                    var anchor = Json.AsString(Json.Field(entry, "anchor"));
+                    if (string.IsNullOrEmpty(anchor)) continue;
+                    item.ProofHere.Add(new ProofSpot
+                    {
+                        Rule = Json.AsString(Json.Field(entry, "rule")) ?? "",
+                        Word = Json.AsString(Json.Field(entry, "word")) ?? "",
+                        Start = Json.AsInt(Json.Field(entry, "start"), 0),
+                        Anchor = anchor,
+                        Excerpt = Json.AsString(Json.Field(entry, "excerpt")) ?? "",
+                        Message = Json.AsString(Json.Field(entry, "message")) ?? ""
+                    });
+                }
             if (item.Kind == ItemKind.Sheet)
             {
                 item.TemplateId = Json.AsString(Json.Field(obj, "template"));
@@ -1997,6 +2591,22 @@ namespace Marabook.Persistence
                         relation.Name = Json.AsString(Json.Field(r, "name")) ?? "";
                         item.Relations.Add(relation);
                     }
+                var dissonances = Json.AsList(Json.Field(obj, "dissonances")); // v46
+                if (dissonances != null)
+                    foreach (var dissonanceNode in dissonances)
+                    {
+                        var d = Json.AsObject(dissonanceNode);
+                        if (d == null) continue;
+                        var entry = new Dissonance();
+                        var entryId = Json.AsString(Json.Field(d, "id"));
+                        if (!string.IsNullOrEmpty(entryId)) entry.Id = entryId;
+                        entry.Kind = Json.AsString(Json.Field(d, "kind")) == Dissonance.Reference ? Dissonance.Reference : Dissonance.Exclusion;
+                        entry.SystemId = Json.AsString(Json.Field(d, "system"));
+                        entry.From = Json.AsString(Json.Field(d, "from")) ?? "";
+                        entry.To = Json.AsString(Json.Field(d, "to")) ?? "";
+                        entry.Age = (long)Json.AsDouble(Json.Field(d, "age"), 0);
+                        item.Dissonances.Add(entry);
+                    }
                 var radarValues = Json.AsObject(Json.Field(obj, "radar")); // v22
                 if (radarValues != null)
                     foreach (var kv in radarValues)
@@ -2017,6 +2627,35 @@ namespace Marabook.Persistence
                     }
             }
 
+            if (item.Kind == ItemKind.Map) // v46 (16/11) : la carte et ses tuiles
+            {
+                item.Map = MapJson.Read(Json.Field(obj, "map"));
+                var prefix = MapJson.TilePrefix(item.Id);
+                var missing = 0;
+                if (item.Map.HasImage)
+                    for (var z = 0; z < item.Map.Levels; z++)
+                        for (var y = 0; y < Maps.Rows(item.Map, z); y++)
+                            for (var x = 0; x < Maps.Columns(item.Map, z); x++)
+                            {
+                                var key = Maps.TileKey(z, x, y);
+                                var tile = archive.GetEntry(prefix + key + item.Map.Extension);
+                                if (tile == null) { missing++; continue; }
+                                // Lot 12 : rien n'est lu ici — la tuile garde son adresse, et l'écran la demandera.
+                                try
+                                {
+                                    if (index != null && index.Path != null) item.Map.Tiles.PutStored(key, index.Path, tile.FullName, tile.Crc32, tile.Length);
+                                    else item.Map.Tiles[key] = ReadBytes(tile, index);
+                                }
+                                catch (Exception) { missing++; }
+                            }
+                if (missing > 0)
+                {
+                    // Comme un média : la carte survit, trouée — et on le dit (un secours « textes seuls » n'a aucune tuile).
+                    item.LoadDamaged = true;
+                    Warn(warnings, "Carte « " + item.Title + " » : " + missing + (missing > 1 ? " tuiles manquent" : " tuile manque")
+                        + " : n'enregistrez pas par-dessus sans l'avoir réimportée.");
+                }
+            }
             if (item.Kind == ItemKind.MindMap) // v29 : le .tea tel quel
             {
                 var map = archive.GetEntry("maps/" + item.Id + ".tea");
@@ -2170,6 +2809,9 @@ namespace Marabook.Persistence
                     annotation.Text = Json.AsString(Json.Field(a, "text")) ?? "";
                     annotation.Created = Json.AsString(Json.Field(a, "created")) ?? "";
                     annotation.Resolved = Json.AsBool(Json.Field(a, "resolved"), false);
+                    annotation.Author = Json.AsString(Json.Field(a, "author")) ?? ""; // v47
+                    annotation.Kind = Json.AsString(Json.Field(a, "kind")) ?? "";
+                    annotation.Source = Json.AsString(Json.Field(a, "source")) ?? "";
                     document.Annotations.Add(annotation);
                 }
             return document;
@@ -2260,9 +2902,52 @@ namespace Marabook.Persistence
             if (layout.Height > 0) r["ih"] = Math.Round(layout.Height, 2);
             if (layout.X.HasValue) r["ix"] = Math.Round(layout.X.Value, 2);
             if (layout.Y.HasValue) r["iy"] = Math.Round(layout.Y.Value, 2);
-            if (layout.Wrap == ImageLayout.WrapAround) r["iwrap"] = layout.Wrap;
+            if (layout.Wrap == ImageLayout.WrapAround || layout.Wrap == ImageLayout.WrapBehind || layout.Wrap == ImageLayout.WrapFront || layout.Wrap == ImageLayout.WrapContour) r["iwrap"] = layout.Wrap;
+            // B3 bis et lot C (05/12) : numérotation, hors-texte, ancrages.
+            if (layout.Numbered) r["inum"] = true;
+            if (layout.Plate == ImageLayout.PlateArea || layout.Plate == ImageLayout.PlatePage || layout.Plate == ImageLayout.PlateSpread) r["iplate"] = layout.Plate;
+            if (layout.PinV == ImageLayout.PinTop || layout.PinV == ImageLayout.PinBottom || layout.PinV == ImageLayout.PinLine) r["ipv"] = layout.PinV;
+            if (layout.PinH == ImageLayout.PinOuter || layout.PinH == ImageLayout.PinInner || layout.PinH == ImageLayout.PinMargin) r["iph"] = layout.PinH;
+            if (layout.ColumnSpan > 1) r["ispan"] = (double)layout.ColumnSpan; // lot D : cadre sur N colonnes
             if (layout.Free) r["ifree"] = true;
+            // Lot B des images (05/12) : texte alternatif, légende, crédit ; puis le cadre
+            // (mode avancé). Rien n'est écrit pour les défauts — un .plot sans cadre ne change pas.
+            if (!string.IsNullOrEmpty(layout.Text)) r["itext"] = layout.Text; // lot D : bloc de texte
+            if (layout.BlockKind == ImageLayout.BlockBox || layout.BlockKind == ImageLayout.BlockLead) r["ikind"] = layout.BlockKind;
+            if (layout.BlockHeight > 0) r["ibh"] = layout.BlockHeight; // 06/12 : la hauteur du bloc, tirée à la main
+            if (!string.IsNullOrEmpty(layout.Alt)) r["ialt"] = layout.Alt;
+            if (!string.IsNullOrEmpty(layout.Caption)) r["icap"] = layout.Caption;
+            if (!string.IsNullOrEmpty(layout.Credit)) r["icred"] = layout.Credit;
+            if (layout.Framed) r["iframe"] = true;
+            if (layout.Fit == ImageLayout.FitWhole) r["ifit"] = layout.Fit;
+            if (Math.Abs(layout.Zoom - 1) > 0.0005) r["izoom"] = Math.Round(layout.Zoom, 4);
+            if (Math.Abs(layout.PanX - 0.5) > 0.00005) r["ipx"] = Math.Round(layout.PanX, 5);
+            if (Math.Abs(layout.PanY - 0.5) > 0.00005) r["ipy"] = Math.Round(layout.PanY, 5);
+            if (Math.Abs(layout.Rotation) > 0.005) r["irot"] = Math.Round(layout.Rotation, 2);
+            if (layout.FlipH) r["ifh"] = true;
+            if (layout.FlipV) r["ifv"] = true;
+            if (layout.Locked) r["ilock"] = true;
+            if (layout.GapLeft.HasValue) r["igl"] = Math.Round(layout.GapLeft.Value, 2);
+            if (layout.GapTop.HasValue) r["igt"] = Math.Round(layout.GapTop.Value, 2);
+            if (layout.GapRight.HasValue) r["igr"] = Math.Round(layout.GapRight.Value, 2);
+            if (layout.GapBottom.HasValue) r["igb"] = Math.Round(layout.GapBottom.Value, 2);
+            if (layout.BorderWidth > 0) r["ibw"] = Math.Round(layout.BorderWidth, 2);
+            if (!string.IsNullOrEmpty(layout.BorderColor)) r["ibc"] = layout.BorderColor;
+            if (layout.Corner > 0) r["icorner"] = Math.Round(layout.Corner, 2);
+            if (layout.Shadow > 0) r["ishadow"] = Math.Round(layout.Shadow, 3);
+            if (layout.Opacity < 0.9995) r["iop"] = Math.Round(layout.Opacity, 3);
+            // Lot E (07/12) : les retouches non destructives.
+            if (Math.Abs(layout.Brightness) > 0.05) r["ilum"] = Math.Round(ImageRetouch.Clamp(layout.Brightness), 1);
+            if (Math.Abs(layout.Contrast) > 0.05) r["ictr"] = Math.Round(ImageRetouch.Clamp(layout.Contrast), 1);
+            if (layout.Gray) r["igray"] = true;
         }
+
+        private static readonly string[] FrameKeys =
+        {
+            "ialt", "icap", "icred", "iframe", "ifit", "izoom", "ipx", "ipy", "irot", "ifh", "ifv", "ilock",
+            "igl", "igt", "igr", "igb", "ibw", "ibc", "icorner", "ishadow", "iop",
+            "inum", "iplate", "ipv", "iph", "ispan", "itext", "ikind", "ilum", "ictr", "igray"
+        };
 
         private static ImageLayout ReadImageLayout(Dictionary<string, object> r)
         {
@@ -2273,14 +2958,54 @@ namespace Marabook.Persistence
             var y = Json.Field(r, "iy");
             var wrap = Json.AsString(Json.Field(r, "iwrap"));
             var free = Json.AsBool(Json.Field(r, "ifree"), false);
-            if (name == null && width == null && height == null && x == null && y == null && wrap == null && !free)
+            var framed = false;
+            foreach (var key in FrameKeys) if (r.ContainsKey(key)) { framed = true; break; }
+            if (name == null && width == null && height == null && x == null && y == null && wrap == null && !free && !framed)
                 return null;
             var layout = new ImageLayout { Name = name, Free = free };
             if (width is double) layout.Width = (double)width;
             if (height is double) layout.Height = (double)height;
             if (x is double) layout.X = (double)x;
             if (y is double) layout.Y = (double)y;
-            if (wrap == ImageLayout.WrapAround) layout.Wrap = wrap;
+            if (wrap == ImageLayout.WrapAround || wrap == ImageLayout.WrapBehind || wrap == ImageLayout.WrapFront || wrap == ImageLayout.WrapContour) layout.Wrap = wrap;
+            if (!framed) return layout;
+            layout.Numbered = Json.AsBool(Json.Field(r, "inum"), false);
+            var plate = Json.AsString(Json.Field(r, "iplate"));
+            if (plate == ImageLayout.PlateArea || plate == ImageLayout.PlatePage || plate == ImageLayout.PlateSpread) layout.Plate = plate;
+            var pinV = Json.AsString(Json.Field(r, "ipv"));
+            if (pinV == ImageLayout.PinTop || pinV == ImageLayout.PinBottom || pinV == ImageLayout.PinLine) layout.PinV = pinV;
+            layout.ColumnSpan = (int)Json.AsDouble(Json.Field(r, "ispan"), 0);
+            if (layout.ColumnSpan < 0 || layout.ColumnSpan > PageSetup.MaxColumns) layout.ColumnSpan = 0;
+            var pinH = Json.AsString(Json.Field(r, "iph"));
+            if (pinH == ImageLayout.PinOuter || pinH == ImageLayout.PinInner || pinH == ImageLayout.PinMargin) layout.PinH = pinH;
+            layout.Text = Json.AsString(Json.Field(r, "itext"));
+            var blockKind = Json.AsString(Json.Field(r, "ikind"));
+            if (blockKind == ImageLayout.BlockBox || blockKind == ImageLayout.BlockLead) layout.BlockKind = blockKind;
+            layout.BlockHeight = Math.Max(0, Json.AsDouble(Json.Field(r, "ibh"), 0));
+            layout.Alt = Json.AsString(Json.Field(r, "ialt"));
+            layout.Caption = Json.AsString(Json.Field(r, "icap"));
+            layout.Credit = Json.AsString(Json.Field(r, "icred"));
+            layout.Framed = Json.AsBool(Json.Field(r, "iframe"), false);
+            if (Json.AsString(Json.Field(r, "ifit")) == ImageLayout.FitWhole) layout.Fit = ImageLayout.FitWhole;
+            layout.Zoom = Math.Max(1, Math.Min(ImageFrame.MaxZoom, Json.AsDouble(Json.Field(r, "izoom"), 1)));
+            layout.PanX = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "ipx"), 0.5)));
+            layout.PanY = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "ipy"), 0.5)));
+            layout.Rotation = ImageFrame.Normalize(Json.AsDouble(Json.Field(r, "irot"), 0));
+            layout.FlipH = Json.AsBool(Json.Field(r, "ifh"), false);
+            layout.FlipV = Json.AsBool(Json.Field(r, "ifv"), false);
+            layout.Locked = Json.AsBool(Json.Field(r, "ilock"), false);
+            if (Json.Field(r, "igl") is double) layout.GapLeft = Math.Max(0, (double)Json.Field(r, "igl"));
+            if (Json.Field(r, "igt") is double) layout.GapTop = Math.Max(0, (double)Json.Field(r, "igt"));
+            if (Json.Field(r, "igr") is double) layout.GapRight = Math.Max(0, (double)Json.Field(r, "igr"));
+            if (Json.Field(r, "igb") is double) layout.GapBottom = Math.Max(0, (double)Json.Field(r, "igb"));
+            layout.BorderWidth = Math.Max(0, Json.AsDouble(Json.Field(r, "ibw"), 0));
+            layout.BorderColor = Json.AsString(Json.Field(r, "ibc"));
+            layout.Corner = Math.Max(0, Json.AsDouble(Json.Field(r, "icorner"), 0));
+            layout.Shadow = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "ishadow"), 0)));
+            layout.Opacity = Math.Max(0, Math.Min(1, Json.AsDouble(Json.Field(r, "iop"), 1)));
+            layout.Brightness = ImageRetouch.Clamp(Json.AsDouble(Json.Field(r, "ilum"), 0));
+            layout.Contrast = ImageRetouch.Clamp(Json.AsDouble(Json.Field(r, "ictr"), 0));
+            layout.Gray = Json.AsBool(Json.Field(r, "igray"), false);
             return layout;
         }
 

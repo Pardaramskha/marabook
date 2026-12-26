@@ -27,6 +27,120 @@ namespace Marabook.Tests
             BlankPage(t);
             UsageStreak(t);
             Fixture(t);
+            SkinSecrets(t);
+        }
+
+        /// <summary>Les trois succès secrets qui débloquent un skin (25/11/2026) : leurs conditions, le
+        /// verrou des skins, et le sésame.</summary>
+        private static void SkinSecrets(Harness t)
+        {
+            // « Crétin des alpes » est passé chez les secrets (26/11/2026, Rémi) : hors du total et des paliers.
+            var cretin = Achievements.Find(Achievements.Cretin);
+            t.Check(cretin != null && cretin.Secret && Array.IndexOf(Achievements.Secrets, cretin) >= 0 && Array.IndexOf(Achievements.All, cretin) < 0, "« Crétin des alpes » est un succès secret : il ne compte plus dans le total");
+            foreach (var id in new[] { Achievements.FireKeeper, Achievements.WhiteWood, Achievements.Sworn })
+            {
+                var secret = Achievements.Find(id);
+                t.Check(secret != null && secret.Secret && secret.Reward == "Vous avez débloqué un skin Marabook !" && Skins.UnlockedBy(secret.UnlocksSkin) == id && Array.IndexOf(Achievements.All, secret) < 0,
+                    "« " + (secret == null ? id : secret.Name) + " » est un succès secret, hors du compte, qui débloque son skin");
+            }
+            // Gardien du Feu : une temporalité originale, sur PLUS de dix mille ans.
+            var project = Project.CreateNew();
+            var root = project.Category(Project.KeyTimelines);
+            var ours = TimeSystem.Gregorian();
+            var eras = TimeSystem.Gregorian();
+            eras.Name = "Les Âges";
+            eras.Months[0].Name = "Givrier";
+            project.TimeSystems.Add(ours);
+            project.TimeSystems.Add(eras);
+            var frieze = new BinderItem { Kind = ItemKind.Timeline, Title = "Histoire", Timeline = new TimelineInfo { SystemId = ours.Id } };
+            frieze.Timeline.Events.Add(new TimelineEvent { Title = "Aube", Start = new TimePoint(-9000) });
+            frieze.Timeline.Events.Add(new TimelineEvent { Title = "Soir", Start = new TimePoint(2000) });
+            root.Children.Add(frieze);
+            var none = new List<string>();
+            t.Check(!Achievements.IsOriginalSystem(ours) && Achievements.IsOriginalSystem(eras), "le calendrier de notre monde n'est pas une temporalité originale ; un mois renommé en fait une");
+            t.Check(Achievements.TimelineYears(project, frieze) == 11000 && !Achievements.SecretsEarned(Achievements.Gather(project, null, null, null, DateTime.Now), none).Contains(Achievements.FireKeeper),
+                "onze mille ans dans notre calendrier : pas de Gardien du Feu");
+            frieze.Timeline.SystemId = eras.Id;
+            t.Check(Achievements.SecretsEarned(Achievements.Gather(project, null, null, null, DateTime.Now), none).Contains(Achievements.FireKeeper), "…dans une temporalité originale : Gardien du Feu");
+            frieze.Timeline.Events[0].Start = new TimePoint(-8000);
+            t.Check(Achievements.TimelineYears(project, frieze) == 10000 && !Achievements.Gather(project, null, null, null, DateTime.Now).LongOriginalTimeline, "dix mille ans tout rond ne suffisent pas (« plus de »)");
+            frieze.Timeline.From = new TimePoint(0);
+            frieze.Timeline.To = new TimePoint(10001);
+            t.Check(Achievements.Gather(project, null, null, null, DateTime.Now).LongOriginalTimeline, "…un fragment de 10 001 ans, si");
+
+            // Les cinq succès des frises (2.0.0, 21/12).
+            {
+                var p2 = Project.CreateNew();
+                var lane = p2.Category(Project.KeyTimelines);
+                Func<AchievementFacts> facts = delegate { return Achievements.Gather(p2, null, null, null, DateTime.Now); };
+                t.Check(!Achievements.Holds("reste-bien-propre", facts()), "ni temporalité ni frise : pas de « Reste bien propre »");
+                var calendar = TimeSystem.Gregorian();
+                p2.TimeSystems.Add(calendar);
+                t.Check(!Achievements.Holds("reste-bien-propre", facts()), "…une temporalité seule ne suffit pas");
+                var line = new BinderItem { Kind = ItemKind.Timeline, Title = "Frise", Timeline = new TimelineInfo { SystemId = calendar.Id } };
+                lane.Children.Add(line);
+                p2.RelinkParents();
+                t.Check(Achievements.Holds("reste-bien-propre", facts()), "…une temporalité et une frise : « Reste bien propre »");
+                for (var e = 0; e < 20; e++) line.Timeline.Events.Add(new TimelineEvent { Title = "E" + e, Start = new TimePoint(e) });
+                line.Timeline.Events.Add(new TimelineEvent { Title = "Naissance", TypeId = TimelineInfo.BirthTypeId, Start = new TimePoint(30) });
+                line.Timeline.Events.Add(new TimelineEvent { Title = "Décès", TypeId = TimelineInfo.DeathTypeId, Start = new TimePoint(31) });
+                t.Check(facts().OwnEvents == 20 && !Achievements.Holds("archeos", facts()), "vingt événements, plus une naissance et un décès : pas encore « Les archéo »");
+                line.Timeline.Events.Add(new TimelineEvent { Title = "E21", Start = new TimePoint(40) });
+                t.Check(Achievements.Holds("archeos", facts()), "…le vingt et unième le donne");
+                t.Check(!Achievements.Holds("weekend-man", facts()) && !Achievements.HasCustomWeekDays(calendar), "la semaine de notre monde : pas de « Weekend-man »");
+                calendar.WeekDays[6] = "repos";
+                t.Check(Achievements.Holds("weekend-man", facts()), "…un jour renommé : « Weekend-man »");
+                calendar.WeekDays.Clear();
+                t.Check(!Achievements.Holds("weekend-man", facts()), "…une semaine vidée ne compte pas");
+                for (var n = 0; n < 3; n++)
+                {
+                    p2.TimeSystems.Add(TimeSystem.Gregorian());
+                    lane.Children.Add(new BinderItem { Kind = ItemKind.Timeline, Title = "Frise " + n, Timeline = new TimelineInfo() });
+                }
+                p2.RelinkParents();
+                t.Check(!Achievements.Holds("multiverse-of-madness", facts()) && !Achievements.Holds("mister-frises", facts()), "quatre temporalités, quatre frises : ni « Multiverse of madness » ni « Mister frises »");
+                p2.TimeSystems.Add(TimeSystem.Gregorian());
+                lane.Children.Add(new BinderItem { Kind = ItemKind.Timeline, Title = "Cinquième", Timeline = new TimelineInfo() });
+                p2.RelinkParents();
+                t.Check(Achievements.Holds("multiverse-of-madness", facts()) && Achievements.Holds("mister-frises", facts()), "…la cinquième de chaque les donne");
+            }
+
+            // Faiseur de Bois Blanc : un plan relié à un livre, autant de colonnes que de chapitres prévus.
+            var book = new BinderItem { Kind = ItemKind.Book, Title = "Le livre", Book = new BookInfo { ChapterGoal = 3 } };
+            project.Category(Project.KeyWritings).Children.Add(book);
+            var plan = new BinderItem { Kind = ItemKind.Plan, Title = "Le plan", Plan = new PlanInfo { LinkedItemId = book.Id } };
+            plan.Plan.Columns.Add(new PlanColumn());
+            plan.Plan.Columns.Add(new PlanColumn());
+            project.Category(Project.KeyPlans).Children.Add(plan);
+            t.Check(!Achievements.Gather(project, null, null, null, DateTime.Now).PlanMatchesBook, "deux colonnes pour trois chapitres prévus : pas encore");
+            plan.Plan.Columns.Add(new PlanColumn());
+            t.Check(Achievements.Gather(project, null, null, null, DateTime.Now).PlanMatchesBook, "trois colonnes pour trois chapitres prévus : Faiseur de Bois Blanc");
+            book.Book.ChapterGoal = 0;
+            t.Check(!Achievements.Gather(project, null, null, null, DateTime.Now).PlanMatchesBook, "sans chapitres prévus, rien à égaler");
+            book.Book.ChapterGoal = 3;
+            plan.Plan.LinkedItemId = null;
+            t.Check(!Achievements.Gather(project, null, null, null, DateTime.Now).PlanMatchesBook, "un plan relié à rien ne compte pas");
+
+            // Assermenté : un livre fini, dix personnages fichés qui n'y apparaissent pas.
+            var full = AchievementFixture.Build();
+            var novel = AchievementFixture.Find(full, "Roman fini (trois parties)");
+            var absent = Achievements.CharactersAbsentFrom(full, novel);
+            t.Check(absent >= 10 && Achievements.Gather(full, null, null, null, DateTime.Now).FinishedBookWithoutTen, "le roman fini du projet « tout succès » ignore " + absent + " personnages fichés : Assermenté");
+            t.Check(!Achievements.Gather(full, null, null, null, DateTime.Now, new List<string> { Achievements.Sworn }).FinishedBookWithoutTen, "…déjà obtenu, le livre n'est plus relu");
+            t.Check(!Achievements.Gather(AchievementFixture.BuildWithoutCharacters(), null, null, null, DateTime.Now).FinishedBookWithoutTen, "sans personnages fichés, pas d'Assermenté");
+
+            // Le verrou des skins, et le sésame.
+            var earned = new List<string>();
+            t.Check(Skins.Locked(Skins.MuseumFire, earned, false) && Skins.Locked(Skins.MuseumWood, earned, false) && Skins.Locked(Skins.MuseumOath, earned, false), "sans succès, les trois skins sont verrouillés");
+            t.Check(Skins.Locked(Skins.MuseumAscent, earned, false) && !Skins.Locked(Skins.MuseumAscent, new List<string> { Achievements.World }, false), "…« Ascension » aussi : c'est « S'offrir un monde » qui l'ouvre");
+            t.Check(!Skins.Locked(Skins.Modern, earned, false) && !Skins.Locked(Skins.Eden, earned, false), "…les autres restent libres");
+            t.Check(Skins.IsDevAscension("dev-ascension") && Skins.IsDevAscension(" DEV-Ascension ") && !Skins.IsDevAscension("dev-ascensions"), "le code de mise au point « dev-ascension » se lit sans casse, seul");
+            WorldOffered(t);
+            earned.Add(Achievements.WhiteWood);
+            t.Check(!Skins.Locked(Skins.MuseumWood, earned, false) && Skins.Locked(Skins.MuseumFire, earned, false), "un succès ouvre son skin, et lui seul");
+            t.Check(!Skins.Locked(Skins.MuseumFire, new List<string>(), true) && !Skins.Locked(Skins.MuseumOath, null, true), "le sésame les ouvre tous");
+            t.Check(Skins.IsSesame("Je veux un monde meilleur") && Skins.IsSesame("  je veux un monde meilleur. ") && Skins.IsSesame("JE VEUX  UN MONDE MEILLEUR !"), "le sésame se dit sans casse ni ponctuation finale");
+            t.Check(!Skins.IsSesame("Je veux un monde") && !Skins.IsSesame("Je veux un monde meilleur demain") && !Skins.IsSesame(""), "…mais tout entier, et seul");
         }
 
         /// <summary>Le projet « tout succès » (22/09) : d'un coup, tous les
@@ -92,7 +206,7 @@ namespace Marabook.Tests
                 if (!ids.Add(achievement.Id)) duplicates++;
                 if (string.IsNullOrEmpty(achievement.Name) || string.IsNullOrEmpty(achievement.Description)) duplicates++;
             }
-            t.Equal(69, Achievements.All.Length, "soixante-neuf succès, paliers compris (« Tour du proprio » du tutoriel, 29/10)");
+            t.Equal(73, Achievements.All.Length, "soixante-treize succès, paliers compris (« Tour du proprio » du tutoriel, 29/10 ; « Crétin des alpes » passé chez les secrets, 26/11 ; les cinq des frises, 21/12)");
             t.Equal(0, duplicates, "ids uniques, noms et descriptions remplis");
             t.Check(Achievements.Find(Achievements.Emperor) != null && Achievements.Find("inconnu") == null, "Find retrouve un id, ignore l'inconnu");
             var curious = Achievements.Find(Achievements.Curious);
@@ -169,7 +283,7 @@ namespace Marabook.Tests
             part.Children.Add(Text("I", "done", new string('a', 80000)));
             book.Children.Add(part);
             book.Children.Add(Text("II", "done", new string('b', 80000)));
-            var extra = Text("Titre", "draft", "x"); extra.IsExtraPage = true;
+            var extra = Text("Titre", "draft", "x"); Chaptering.Legacy(null).ApplyTo(extra);
             book.Children.Add(extra);
             writings.Children.Add(book);
             var beta = new BinderItem { Kind = ItemKind.Book, Title = "Bêta", Book = new BookInfo { ChapterGoal = 2, BleedMm = 5 } };
@@ -216,7 +330,7 @@ namespace Marabook.Tests
             t.Equal(1, facts.MaxPlanBricks, "une brique");
             t.Equal(4, facts.Sheets, "quatre fiches");
             t.Equal(2, facts.CharacterSheets, "dont deux personnages");
-            t.Check(facts.GodComplex, "« rémi » porte le nom de l'auteur : complexe de dieu");
+            t.Check(facts.GodComplex, "« rémi » porte le nom de l'auteur : Doppelgänger");
             t.Check(facts.FullSheet, "51 champs tous remplis : toujours plus");
             t.Equal(1, facts.LexiconEntries, "une entrée de dictionnaire");
             t.Equal(21004, facts.TotalWords, "mots du journal");
@@ -233,7 +347,7 @@ namespace Marabook.Tests
                 && earned.Contains("dans-deux-mois") && earned.Contains("et-d-un") && earned.Contains("debut-de-la-fin")
                 && earned.Contains("chirurgien") && earned.Contains("illustrateur") && earned.Contains("profiler")
                 && earned.Contains("cartographieur") && earned.Contains("archiviste-debutant") && earned.Contains("chercheur-debutant")
-                && earned.Contains("gros-beta") && earned.Contains("sniffeur-de-papier") && earned.Contains("complexe-de-dieu") && earned.Contains("toujours-plus"),
+                && earned.Contains("gros-beta") && earned.Contains("sniffeur-de-papier") && earned.Contains("doppleganger") && earned.Contains("toujours-plus"),
                 "les succès du projet synthétique tombent d'un coup");
             t.Check(earned.Contains("petit-nerd") && !earned.Contains("poisson-panerd"), "plus de cinq d'un coup : Petit nerd, pas Poisson panerd (moins de vingt)");
             t.Check(!earned.Contains(Achievements.Emperor) && !earned.Contains("masochiste"), "…ni l'Empereur ni ceux qui manquent");
@@ -248,7 +362,7 @@ namespace Marabook.Tests
             var book = new BinderItem { Kind = ItemKind.Book, Title = "Roman", Book = new BookInfo() };
             book.Children.Add(Text("I", "done", "un"));
             t.Check(!Achievements.IsBookComplete(project, book), "sans liminaire, TdM, gabarit ni métadonnées : incomplet");
-            var extra = Text("Préface", "draft", "p"); extra.IsExtraPage = true;
+            var extra = Text("Préface", "draft", "p"); Chaptering.Legacy(null).ApplyTo(extra);
             var toc = Text("Sommaire", "draft", ""); toc.IsToc = true;
             book.Children.Add(extra);
             book.Children.Add(toc);
@@ -297,6 +411,67 @@ namespace Marabook.Tests
             t.Check(earned.Count == 1 && earned[0] == Achievements.Emperor, "tous les autres acquis : l'Empereur");
             all.Remove(Achievements.Yolo);
             t.Equal(0, Achievements.Earned(facts, all).Count, "il manque Yolo (événement) : pas d'Empereur");
+        }
+
+        /// <summary>« S'offrir un monde » : les onze conditions, une à une.</summary>
+        private static void WorldOffered(Harness t)
+        {
+            var world = Achievements.Find(Achievements.World);
+            t.Check(world != null && world.Secret && world.Name == "S'offrir un monde" && world.Reward == Achievements.SkinReward && world.UnlocksSkin == Skins.MuseumAscent, "« S'offrir un monde » est un succès secret qui débloque « Ascension »");
+            var project = AchievementFixture.Build();
+            var book = AchievementFixture.Find(project, "Livre complet (à publier en PDF)");
+            var bare = new Achievements.WorldCheck();
+            var all = Achievements.WorldMissing(project, book, bare);
+            t.Check(all.Contains("être en mode Cinglé·e") && all.Count >= 5, "un livre ordinaire, hors du mode Cinglé·e, est loin du compte (" + all.Count + " conditions manquent)");
+            // On remplit tout, puis on retire une condition à la fois.
+            var good = new Achievements.WorldCheck { Everything = true, Pages = 151, ChecklistProblems = 0, SpellingLeft = 0, LexiconEntries = 30 };
+            book.ImageId = project.AddImage(new byte[] { 1, 2, 3 }, ".png");
+            var story = new List<BinderItem>();
+            foreach (var item in book.Children) if (item.Kind == ItemKind.Text && item.IsStory) story.Add(item);
+            var names = new System.Text.StringBuilder();
+            for (var i = 1; i <= 15; i++) names.Append("Personnage ").Append(i).Append(" entre. ");
+            if (story.Count > 0) story[0].Document = TextDocument.FromPlainText(story[0].Document.ToPlainText() + " " + names);
+            if (project.TimeSystems.Count == 0) project.TimeSystems.Add(TimeSystem.Gregorian());
+            if (project.Worlds.Count == 0) project.Worlds.Add(new World());
+            var frieze = new BinderItem { Kind = ItemKind.Timeline, Title = "Frise", Timeline = new TimelineInfo { SystemId = project.TimeSystems[0].Id } };
+            frieze.Timeline.Events.Add(new TimelineEvent { Title = "Le livre", Start = new TimePoint(1200), End = new TimePoint(1203), LinkKind = "book", LinkId = book.Id });
+            project.Category(Project.KeyTimelines).Children.Add(frieze);
+            var left = Achievements.WorldMissing(project, book, good);
+            t.Check(left.Count == 0, "toutes les conditions remplies : rien ne manque" + (left.Count > 0 ? " — reste : " + string.Join(" ; ", left.ToArray()) : ""));
+            t.Check(Achievements.CharactersNamedIn(project, book) >= 15 && Achievements.BookSpanOnTimeline(project, book), "…quinze personnages fichés y sont nommés, et sa durée est posée sur une frise");
+            Func<Action<Achievements.WorldCheck>, List<string>> with = delegate(Action<Achievements.WorldCheck> change)
+            {
+                var check = new Achievements.WorldCheck { Everything = true, Pages = 151, ChecklistProblems = 0, SpellingLeft = 0, LexiconEntries = 30 };
+                change(check);
+                return Achievements.WorldMissing(project, book, check);
+            };
+            t.Check(with(delegate(Achievements.WorldCheck c) { c.Everything = false; }).Count == 1, "hors du mode Cinglé·e : une condition manque");
+            t.Check(with(delegate(Achievements.WorldCheck c) { c.Pages = 150; }).Count == 1, "150 pages tout rond ne suffisent pas (« dépassant »)");
+            t.Check(with(delegate(Achievements.WorldCheck c) { c.ChecklistProblems = 1; }).Count == 1, "une ligne de la check-list pas au vert : non");
+            t.Check(with(delegate(Achievements.WorldCheck c) { c.SpellingLeft = 1; }).Count == 1, "une faute d'orthographe restante : non");
+            t.Check(with(delegate(Achievements.WorldCheck c) { c.LexiconEntries = 29; }).Count == 1, "29 entrées au dictionnaire : non");
+            frieze.Timeline.Events[0].End = null;
+            t.Check(Achievements.WorldMissing(project, book, good).Count == 1, "une brique ponctuelle n'est pas une durée");
+            frieze.Timeline.Events[0].End = new TimePoint(1203);
+            frieze.Timeline.Events[0].LinkId = "ailleurs";
+            t.Check(Achievements.WorldMissing(project, book, good).Count == 1, "une durée liée à autre chose que le livre ne compte pas");
+            frieze.Timeline.Events[0].LinkId = book.Id;
+            var cover = book.ImageId;
+            book.ImageId = null;
+            t.Check(Achievements.WorldMissing(project, book, good).Count == 1, "sans couverture : non");
+            book.ImageId = cover;
+            var isbn = book.Book.Isbn;
+            book.Book.Isbn = "";
+            t.Check(Achievements.WorldMissing(project, book, good).Count == 1, "un champ d'édition vide : non");
+            book.Book.Isbn = isbn;
+            if (story.Count > 0)
+            {
+                story[0].Status = "beta";
+                t.Check(Achievements.WorldMissing(project, book, good).Count == 1, "un chapitre pas terminé : non");
+                story[0].Status = "done";
+            }
+            project.Worlds.Clear();
+            t.Check(Achievements.WorldMissing(project, book, good).Count == 1, "sans monde : non");
         }
 
         private static void BlankPage(Harness t)

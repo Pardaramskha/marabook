@@ -56,12 +56,12 @@ namespace Marabook.App
 
         public TabStrip()
         {
-            Background = Chrome.BarBg;
+            Skin.Bar(this);
             Height = 44; // en attendant la mesure de la barre de recherche de la Pile (AlignTabStripWith)
             Focusable = false;
             var host = new Grid();
             // Le filet du bas, SOUS les onglets : l'actif le recouvre de son fond.
-            host.Children.Add(new Border { Height = 1, Background = Chrome.Border, VerticalAlignment = VerticalAlignment.Bottom });
+            host.Children.Add(new Border { Height = 1, Background = Chrome.TabGround, VerticalAlignment = VerticalAlignment.Bottom }); // de métal sous un skin premium (24/11)
             _plus = Buttons.Icon("plus-bold", "", Buttons.Compact, Buttons.Look.Calm);
             _plus.Focusable = false;
             _plus.Click += delegate { var handler = NewRequested; if (handler != null) handler(); };
@@ -411,6 +411,7 @@ namespace Marabook.App
             {
                 _tab = tab;
                 IsHitTestVisible = false;
+                AscensionArt.Animate(this); // le filet doré de l'onglet choisi luit (« Ascension », 25/11)
             }
 
             public override void Render(DrawingContext context)
@@ -436,19 +437,31 @@ namespace Marabook.App
                         ctx.QuadraticBezierTo(new Point(w - r, h), new Point(w, h));
                         ctx.EndFigure(false);
                     }
-                    if (IsActive)
+                    if (IsActive && AscensionArt.On)
+                    {
+                        // « Ascension » (25/11) : l'or à 16 % qui se fond vers le bas, un filet doré qui luit en
+                        // haut, un losange or pâle à cheval dessus ; le bas s'ouvre sur le contenu.
+                        var gold = AscensionArt.Gold;
+                        // Le filet doré est le CONTOUR de l'onglet, arrondi comme celui des autres (25/11, Rémi : « l'actif
+                        // a des bords nets et les autres des arrondis »).
+                        context.DrawGeometry(Skin.Linear(AscensionArt.WithAlpha(gold, 0.16), AscensionArt.WithAlpha(gold, 0), false), new Pen(AscensionArt.GiltLine(), 1.5), geometry);
+                        context.FillRectangle(Chrome.WindowBg, new Rect(r, h - 1, Math.Max(0, w - 2 * r), 1.5));
+                        TabCrest.Paint(context, new Rect(r, 0.5, Math.Max(0, w - 2 * r), h));
+                    }
+                    else if (IsActive)
                     {
                         // L'actif (28/10, Rémi) : fond à la teinte d'accent,
                         // contour d'accent doux ; le fond descend d'un pixel
                         // sous la rangée et efface le filet du bas sous lui.
-                        context.DrawGeometry(Chrome.AccentTint, new Pen(Chrome.AccentSoft, 1), geometry);
-                        context.FillRectangle(Chrome.AccentTint, new Rect(r, h - 1, Math.Max(0, w - 2 * r), 1.5));
+                        var fill = Skin.TabFill() ?? Chrome.AccentTint; // skins premium : verre sombre, contour de métal (24/11)
+                        context.DrawGeometry(fill, new Pen(Skin.TabRim() ?? Chrome.TabEdge, 1), geometry);
+                        context.FillRectangle(Skin.TabFoot() ?? Chrome.AccentTint, new Rect(r, h - 1, Math.Max(0, w - 2 * r), 1.5));
                     }
                     else
                     {
                         // Un inactif garde un contour contrasté (28/10, Rémi :
                         // « sinon ils se fondent dans le fond ») ; il s'éclaire au survol.
-                        context.DrawGeometry(_hover ? (IBrush)Chrome.BarBgLight : Chrome.BarBg, new Pen(Chrome.BorderStrong, 1), geometry);
+                        context.DrawGeometry(_hover ? (IBrush)Chrome.BarBgLight : Chrome.BarBg, new Pen(Skin.Museum ? Chrome.TabGround : Chrome.BorderStrong, 1), geometry);
                     }
                 }
             }

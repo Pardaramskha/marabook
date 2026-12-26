@@ -36,7 +36,7 @@ namespace Marabook.Tests
             var part = new BinderItem { Kind = ItemKind.Folder, Title = "Partie" };
             var c1 = new BinderItem { Kind = ItemKind.Text, Title = "Chapitre 1" };
             var c2 = new BinderItem { Kind = ItemKind.Text, Title = "Chapitre 2" };
-            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Faux-titre", IsExtraPage = true };
+            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Faux-titre", NoFolio = true, NotChapter = true, OffToc = true, OffStory = true, ExtraSection = ExtraPages.SectionFront };
             var loose = new BinderItem { Kind = ItemKind.Text, Title = "Note libre" };
             c1.Document.Paragraphs.Clear(); c1.Document.Paragraphs.Add(Paragraph("Ils virent Nardra. Nardra sourit, puis Nardra partit vers Riune avec Zelandra. Zelandra et Zelandra encore."));
             c2.Document.Paragraphs.Clear(); c2.Document.Paragraphs.Add(Paragraph("Riune dormait. Zorglub aussi."));
@@ -303,7 +303,7 @@ namespace Marabook.Tests
             {
                 Persistence.PlotFile.Save(project, path);
                 var loaded = Persistence.PlotFile.Load(path);
-                t.Equal(45, loaded.LoadedFormatVersion, "écrit en v45 (v37 sous-catégories, v38 macros, v39 couleur et projet actif, v40 niveaux de liste, v41 tags, objectifs, icônes, v42 onglets, v43 graphe, v44 ignorés par écrit, v45 encyclopédie)");
+                t.Equal(48, loaded.LoadedFormatVersion, "écrit en v48 (v37 sous-catégories, v38 macros, v39 couleur et projet actif, v40 niveaux de liste, v41 tags, objectifs, icônes, v42 onglets, v43 graphe, v44 ignorés par écrit, v45 encyclopédie, v46 frises, v47 relectures)");
                 var back = loaded.FindSheetCategory(heroes.Id);
                 t.Equal("#A1B2C3", back == null ? null : back.Color, "la couleur de la sous-catégorie fait l'aller-retour");
                 t.Equal(sheet.Id, loaded.ActiveScopeId, "le projet actif aussi (même si c'est une fiche ici : ActiveScope() le refuse)");

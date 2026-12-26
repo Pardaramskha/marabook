@@ -28,6 +28,9 @@ namespace Marabook.App
         public MainWindow(Launch launch) : this()
         {
             _launch = launch ?? new Launch();
+            ImageCache.Synchronous = _launch.Probe || _launch.CapturePath != null; // sondes et captures photographient la page : rien n'y est différé (05/12)
+            if (_mapView != null) _mapView.AnimateSky = !_launch.Probe; // en sonde, le ciel du globe ne bouge pas tout seul (lot 13)
+            if (_launch.AnimateGlobe) StartGlobeDemo();
             Sounds.Muted = _launch.Isolated; // la sonde et les captures en silence (31/10 : l'essai sonore est terminé)
             // Sans projet à ouvrir (1.1.0) : le voile de l'accueil dès la première
             // image — l'application vide ne « flashe » plus avant l'écran d'accueil.
@@ -169,6 +172,7 @@ namespace Marabook.App
                         }
                     }
                 }
+                if (_launch.HelpImages != null) { await GenerateHelpImages(_launch.HelpImages); QuitNow(); return; }
                 if (_launch.CapturePath != null) await CaptureAndQuit(_launch.CapturePath);
                 else if (_launch.Lab) BuildLab().Show(this);
             };
@@ -177,6 +181,8 @@ namespace Marabook.App
         // ------------------------------------------------------------ exposé aux sondes
         public Project Project { get { return _project; } }
         public BinderView Binder { get { return _binder; } }
+        /// <summary>Sonde : l'Accueil.</summary>
+        internal HomeView HomeForProbe { get { return _homeView; } }
         public BookView BookViewPublic { get { return _bookView; } }
         public CorkboardView Corkboard { get { return _corkboard; } }
         public SheetLibraryView SheetLibrary { get { return _sheetLibrary; } }
@@ -216,6 +222,11 @@ namespace Marabook.App
                 if (_dictionaryView != null && _dictionaryView.IsVisible) return "dictionary";
                 if (_homeView != null && _homeView.IsVisible) return "home";
                 if (_planView != null && _planView.IsVisible) return "plan";
+                if (_timelineView != null && _timelineView.IsVisible) return "timeline";
+                if (_timelineHub != null && _timelineHub.IsVisible) return "timelines";
+                if (_astrolabeHub != null && _astrolabeHub.IsVisible) return "astrolabe";
+                if (_mapView != null && _mapView.IsVisible) return "map";
+                if (_mapsHub != null && _mapsHub.IsVisible) return "maps";
                 if (_mindMapHost != null && _mindMapHost.IsVisible) return "mindmap";
                 if (_corkboard != null && _corkboard.IsVisible) return "corkboard";
                 if (_bookView != null && _bookView.IsVisible) return "book";
@@ -679,6 +690,8 @@ public static Project SampleProject()
             AddPlanColumn(plan, "Acte III — La grande marée", "Le retour du marabout|5");
             AddPlanColumn(plan, "Épilogue", "La mer, au loin|2");
             plans.Children.Add(plan);
+            // Les frises d'exemple (1.2.0) : un calendrier inventé à trois ères, sa chronique, et une frise sur le calendrier de notre monde.
+            TimelineSamples.Seed(project);
             // Une carte mentale garnie (26/10) quand le module Mental-O est là
             // (MARABOOK_DLC_ROOT pour une capture ou une sonde avec le DLC).
             var mindMaps = MindMapModules.Provider;
@@ -768,7 +781,22 @@ private async Task CaptureAndQuit(string path)
                     }
                     bitmap.Render(content);
                     Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path)));
-                    bitmap.Save(path);
+                    // LE FOND DE LA FENÊTRE (24/12) : la capture rend le CONTENU ; le fond, lui, est peint par la fenêtre
+                    // — là où le contenu ne peint rien (un skin dont une zone laisse voir la fenêtre), l'image sortait
+                    // transparente. Le contenu est donc posé sur le fond de sa fenêtre, comme à l'écran.
+                    var owner = TopLevel.GetTopLevel(content) as Window ?? this;
+                    var ground = owner.Background as ISolidColorBrush;
+                    if (ground == null || ground.Color.A < 255) ground = Chrome.WindowBg as ISolidColorBrush ?? Brushes.White;
+                    using (var flat = new RenderTargetBitmap(size, new Vector(96 * scale, 96 * scale)))
+                    {
+                        using (var context = flat.CreateDrawingContext())
+                        {
+                            var area = new Rect(0, 0, size.Width / scale, size.Height / scale);
+                            context.FillRectangle(ground, area);
+                            context.DrawImage(bitmap, area);
+                        }
+                        flat.Save(path);
+                    }
                 }
                 Console.WriteLine("capture : " + path + " (" + size.Width + "×" + size.Height + ")");
             }

@@ -6,163 +6,255 @@ using System.Text.RegularExpressions;
 
 namespace Marabook.Model
 {
-    /// <summary>Le TUTORIEL (1.1.0, 29/10, Rémi) — le modèle pur : le script
-    /// lu depuis le Markdown de Rémi (assets/tutoriel/Tutoriel.md), et les
-    /// CONSIGNES de chaque étape (le texte entre parenthèses en tête de
-    /// puce : « switch vers le tableau écrits », « highlight pile »…)
-    /// résolues en actions nommées que la fenêtre exécute. Une consigne
-    /// que le résolveur ne comprend pas n'est pas une erreur : l'étape se
-    /// montre sans mouvement, et la consigne est listée (les lacunes).</summary>
-    public sealed class TutorialScript
+    /// <summary>L'AIDE (2.0.0, 21/12/2026, Rémi) — le modèle pur. Le tutoriel n'est plus une visite
+    /// guidée : c'est une suite de FENÊTRES D'AIDE illustrées (captures, animations), en une ou
+    /// plusieurs étapes. Trois fichiers Markdown de assets/tutoriel les portent :
+    ///
+    ///  — Tutoriel.md : le tutoriel général, court, qui survole chaque section ;
+    ///  — Aide.md : une fenêtre d'aide par page (celle que F1 ouvre), plus détaillée ;
+    ///  — FAQ.md : la foire aux questions du Centre d'aide.
+    ///
+    /// L'écriture (celle de Rémi) :
+    ///
+    ///     # Le titre du sujet
+    ///     (clé : frises)
+    ///     (pages : frises, frise)
+    ///     (résumé : une phrase pour le Centre d'aide)
+    ///
+    ///     * (T123) Le titre de l'étape
+    ///       * (image pile.jpg : nav:writings ; highlight:pile)
+    ///       * Un paragraphe, avec du **gras**, de l'*italique* et des `Ctrl+1`.
+    ///       * (raccourcis)
+    ///       * Ctrl+K : Insérer un lien vers une fiche
+    ///
+    /// La balise de l'étape : T = elle passe dans le tutoriel général ; 1, 2, 3 = elle se montre en
+    /// difficulté Écrivain, Éditeur, Cinglé. Sans balise, l'étape vaut pour tout le monde. Après
+    /// « (image fichier : mise en scène) », la mise en scène ne sert qu'à FABRIQUER l'image
+    /// (Marabook --images-aide) : l'application installée ne lit que le nom du fichier. Plusieurs
+    /// images dans une étape s'enchaînent comme une animation.</summary>
+    public sealed class HelpImage
     {
-        /// <summary>Les paragraphes d'accueil, avant le premier chapitre.</summary>
-        public readonly List<string> Intro = new List<string>();
-        /// <summary>La consigne de l'accueil, s'il en a une (« (tableau Accueil) » en tête).</summary>
-        public string IntroInstruction = "";
-        public TutorialCue IntroCue = new TutorialCue();
-        public readonly List<TutorialChapter> Chapters = new List<TutorialChapter>();
-
-        /// <summary>Les chapitres qui ont des étapes (les « à venir » sont tus).</summary>
-        public List<TutorialChapter> Playable
-        {
-            get
-            {
-                var list = new List<TutorialChapter>();
-                foreach (var chapter in Chapters) if (chapter.Steps.Count > 0) list.Add(chapter);
-                return list;
-            }
-        }
+        public string File = "";
+        /// <summary>Les gestes qui posent l'écran avant la photo, séparés par « ; ».</summary>
+        public string Staging = "";
     }
 
-    public sealed class TutorialChapter
+    public sealed class HelpStep
     {
-        public int Number;
+        public HelpTopic Topic;
         public string Title = "";
-        public readonly List<TutorialStep> Steps = new List<TutorialStep>();
-        /// <summary>« (section à venir, à ne pas implémenter vide) ».</summary>
-        public bool Placeholder;
-    }
-
-    public sealed class TutorialStep
-    {
-        public TutorialChapter Chapter;
-        public string Instruction = ""; // entre parenthèses, en tête de puce ; vide = rien à faire
-        public string Text = "";        // le Markdown de l'étape (gras, italique)
-        /// <summary>Les sous-puces de l'étape (« Ctrl+K : Insérer un lien… ») :
-        /// de petits blocs, le raccourci en gras, le texte en dessous.</summary>
+        /// <summary>La balise telle qu'écrite (« T123 », « 23 »…), vide = pour tout le monde.</summary>
+        public string Levels = "";
+        public readonly List<string> Paragraphs = new List<string>();
+        /// <summary>Les lignes « raccourci : ce qu'il fait », en petits blocs.</summary>
         public readonly List<string> Items = new List<string>();
-        public TutorialCue Cue;         // résolu une fois pour toutes
-    }
+        public readonly List<HelpImage> Images = new List<HelpImage>();
 
-    /// <summary>Ce qu'une consigne demande : des actions nommées, dans
-    /// l'ordre (« nav:writings », « highlight:pile », « ribbon-tab:Texte »…),
-    /// et la consigne telle quelle si rien n'a été compris.</summary>
-    public sealed class TutorialCue
-    {
-        public readonly List<string> Actions = new List<string>();
-        public string Unresolved; // la consigne incomprise, ou null
+        public bool InTutorial { get { return Levels.IndexOf('T') >= 0; } }
 
-        public bool Has(string prefix)
+        /// <summary>L'étape se montre-t-elle à ce niveau (1, 2 ou 3) ?</summary>
+        public bool For(int level)
         {
-            foreach (var action in Actions) if (action.StartsWith(prefix, StringComparison.Ordinal)) return true;
-            return false;
-        }
-
-        public void Add(string action)
-        {
-            if (!Actions.Contains(action)) Actions.Add(action);
-        }
-    }
-
-    public static class TutorialParser
-    {
-        private static readonly Regex ChapterLine = new Regex(@"^(\d+)\.\s+(.+?)\s*$");
-        private static readonly Regex StepLine = new Regex(@"^[\*\-]\s+(.*)$");
-        private static readonly Regex SubStepLine = new Regex(@"^\s+[\*\-]\s+(.*)$");
-
-        public static TutorialScript Parse(string markdown)
-        {
-            var script = new TutorialScript();
-            if (string.IsNullOrEmpty(markdown)) return script;
-            var lines = markdown.Replace("\r\n", "\n").Split('\n');
-            TutorialChapter chapter = null;
-            TutorialStep last = null;
-            var paragraph = new StringBuilder();
-            Action flush = delegate
+            var any = false;
+            foreach (var c in Levels)
             {
-                var text = paragraph.ToString().Trim();
-                if (text.Length > 0) script.Intro.Add(text);
-                paragraph.Length = 0;
-            };
-            foreach (var raw in lines)
+                if (c < '1' || c > '3') continue;
+                any = true;
+                if (c - '0' == level) return true;
+            }
+            return !any;
+        }
+    }
+
+    public sealed class HelpTopic
+    {
+        public string Key = "";
+        public string Title = "";
+        public string Summary = "";
+        /// <summary>Les pages de l'application d'où F1 ouvre ce sujet.</summary>
+        public readonly List<string> Pages = new List<string>();
+        public readonly List<HelpStep> Steps = new List<HelpStep>();
+
+        public List<HelpStep> StepsFor(int level)
+        {
+            var list = new List<HelpStep>();
+            foreach (var step in Steps) if (step.For(level)) list.Add(step);
+            return list;
+        }
+    }
+
+    /// <summary>Tout ce que l'aide sait : les sujets (tutoriel général compris) et la FAQ.</summary>
+    public sealed class HelpBook
+    {
+        public const string TutorialKey = "tutoriel";
+        public readonly List<HelpTopic> Topics = new List<HelpTopic>();
+        /// <summary>La FAQ : chaque « sujet » est une rubrique, chaque « étape » une question.</summary>
+        public readonly List<HelpTopic> Faq = new List<HelpTopic>();
+
+        public HelpTopic Topic(string key)
+        {
+            foreach (var topic in Topics) if (topic.Key == key) return topic;
+            return null;
+        }
+
+        /// <summary>Le sujet que F1 ouvre depuis cette page, ou null.</summary>
+        public HelpTopic ForPage(string page)
+        {
+            if (string.IsNullOrEmpty(page)) return null;
+            foreach (var topic in Topics) if (topic.Key != TutorialKey && topic.Pages.Contains(page)) return topic;
+            return null;
+        }
+
+        /// <summary>Le tutoriel général à ce niveau : les étapes balisées T, dans l'ordre.</summary>
+        public List<HelpStep> Tutorial(int level)
+        {
+            var list = new List<HelpStep>();
+            foreach (var topic in Topics)
+                foreach (var step in topic.Steps)
+                    if (step.InTutorial && step.For(level)) list.Add(step);
+            return list;
+        }
+
+        /// <summary>Les sujets d'aide (hors tutoriel) qui ont de quoi montrer à ce niveau.</summary>
+        public List<HelpTopic> TopicsFor(int level)
+        {
+            var list = new List<HelpTopic>();
+            foreach (var topic in Topics)
+                if (topic.Key != TutorialKey && topic.StepsFor(level).Count > 0) list.Add(topic);
+            return list;
+        }
+
+        /// <summary>Toutes les images citées, une fois chacune (la fabrique d'images, les tests).</summary>
+        public List<HelpImage> Images()
+        {
+            var list = new List<HelpImage>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var topic in Topics)
+                foreach (var step in topic.Steps)
+                    foreach (var image in step.Images)
+                        if (seen.Add(image.File)) list.Add(image);
+            return list;
+        }
+    }
+
+    public static class HelpLevels
+    {
+        public const int Writer = 1, Publisher = 2, Everything = 3;
+
+        /// <summary>Le niveau d'un profil : Écrivain 1, Éditeur 2, Cinglé 3. « Moi-même » et
+        /// l'absence de profil voient tout (3) : on ne sait pas ce qu'ils ont coché.</summary>
+        public static int Of(string profileKey)
+        {
+            if (profileKey == "ecrivain") return Writer;
+            if (profileKey == "editeur") return Publisher;
+            return Everything;
+        }
+
+        public static string Name(int level)
+        {
+            return level == Writer ? "Écrivain·e" : level == Publisher ? "Éditeur·ice" : "Cinglé·e";
+        }
+    }
+
+    public static class HelpParser
+    {
+        private static readonly Regex Tag = new Regex(@"^\(\s*(T?[123]{0,3})\s*\)\s*(.*)$");
+        private static readonly Regex Directive = new Regex(@"^\(\s*([^:()]+?)\s*(?::\s*(.*?))?\s*\)$");
+
+        /// <summary>Lit un fichier d'aide et ajoute ses sujets à la liste.</summary>
+        public static List<HelpTopic> Parse(string markdown)
+        {
+            var topics = new List<HelpTopic>();
+            if (string.IsNullOrEmpty(markdown)) return topics;
+            HelpTopic topic = null;
+            HelpStep step = null;
+            var items = false; // après « (raccourcis) » : les sous-puces sont des blocs
+            foreach (var raw in markdown.Replace("\r\n", "\n").Split('\n'))
             {
                 var line = raw.TrimEnd();
-                var chapterMatch = ChapterLine.Match(line.TrimStart());
-                if (chapterMatch.Success && !line.TrimStart().StartsWith("*"))
+                var trimmed = line.Trim();
+                if (trimmed.Length == 0) continue;
+                if (trimmed.StartsWith("# ", StringComparison.Ordinal))
                 {
-                    if (chapter == null) flush();
-                    chapter = new TutorialChapter
-                    {
-                        Number = int.Parse(chapterMatch.Groups[1].Value, CultureInfo.InvariantCulture),
-                        Title = chapterMatch.Groups[2].Value.Trim()
-                    };
-                    last = null;
-                    script.Chapters.Add(chapter);
+                    topic = new HelpTopic { Title = trimmed.Substring(2).Trim() };
+                    topic.Key = TutorialParser.Fold(topic.Title).Replace(' ', '-');
+                    topics.Add(topic);
+                    step = null;
                     continue;
                 }
-                var trimmed = line.Trim();
-                if (chapter == null)
+                if (topic == null) continue; // un chapeau avant le premier titre : pour l'auteur
+                var indented = line.Length > 0 && (line[0] == ' ' || line[0] == '\t');
+                var bullet = trimmed.StartsWith("* ", StringComparison.Ordinal) || trimmed.StartsWith("- ", StringComparison.Ordinal);
+                var body = bullet ? trimmed.Substring(2).Trim() : trimmed;
+                if (!bullet)
                 {
-                    // L'accueil : une ligne « (consigne) » seule est sa consigne.
-                    if (IsDirective(trimmed) && script.IntroInstruction.Length == 0 && paragraph.Length == 0 && script.Intro.Count == 0)
+                    // Une ligne « (clé : valeur) » sous le titre règle le sujet.
+                    var directive = Directive.Match(trimmed);
+                    if (directive.Success && step == null) ApplyDirective(topic, TutorialParser.Fold(directive.Groups[1].Value), directive.Groups[2].Value.Trim());
+                    else if (step != null && !directive.Success) step.Paragraphs.Add(trimmed); // un paragraphe hors puce, sous une étape
+                    continue;
+                }
+                if (!indented)
+                {
+                    step = new HelpStep { Topic = topic };
+                    var tag = Tag.Match(body);
+                    if (tag.Success && tag.Groups[1].Value.Length > 0) { step.Levels = tag.Groups[1].Value; body = tag.Groups[2].Value.Trim(); }
+                    step.Title = body;
+                    topic.Steps.Add(step);
+                    items = false;
+                    continue;
+                }
+                if (step == null) continue;
+                var sub = Directive.Match(body);
+                if (sub.Success)
+                {
+                    var name = TutorialParser.Fold(sub.Groups[1].Value);
+                    if (name == "raccourcis" || name == "liste") { items = true; continue; }
+                    if (name.StartsWith("image", StringComparison.Ordinal))
                     {
-                        script.IntroInstruction = trimmed.Substring(1, trimmed.Length - 2).Trim();
+                        var file = sub.Groups[1].Value.Trim().Substring(5).Trim();
+                        if (file.Length > 0) step.Images.Add(new HelpImage { File = file, Staging = sub.Groups[2].Value.Trim() });
                         continue;
                     }
-                    if (trimmed.Length == 0) flush(); else { if (paragraph.Length > 0) paragraph.Append(' '); paragraph.Append(trimmed); }
-                    continue;
                 }
-                var subMatch = SubStepLine.Match(line);
-                if (subMatch.Success && last != null && (line.StartsWith(" ") || line.StartsWith("\t")))
-                {
-                    last.Items.Add(subMatch.Groups[1].Value.Trim());
-                    continue;
-                }
-                var stepMatch = StepLine.Match(trimmed);
-                if (stepMatch.Success)
-                {
-                    var body = stepMatch.Groups[1].Value.Trim();
-                    var step = new TutorialStep { Chapter = chapter };
-                    if (body.StartsWith("("))
-                    {
-                        var close = body.IndexOf(')');
-                        if (close > 0)
-                        {
-                            step.Instruction = body.Substring(1, close - 1).Trim();
-                            body = body.Substring(close + 1).Trim();
-                        }
-                    }
-                    step.Text = body;
-                    step.Cue = TutorialCues.Resolve(chapter.Title, step.Instruction, step.Text);
-                    chapter.Steps.Add(step);
-                    last = step;
-                    continue;
-                }
-                // Une ligne « (…) » hors puce : « à venir » tait le chapitre ;
-                // les autres sont des notes de mise en forme pour moi, tues.
-                if (IsDirective(trimmed) && Fold(trimmed).Contains("a venir")) chapter.Placeholder = true;
+                if (items) step.Items.Add(body); else step.Paragraphs.Add(body);
             }
-            if (chapter == null) flush();
-            script.IntroCue = TutorialCues.Resolve("Accueil", script.IntroInstruction, "");
-            return script;
+            return topics;
         }
 
-        private static bool IsDirective(string line)
+        private static void ApplyDirective(HelpTopic topic, string name, string value)
         {
-            return line.Length > 2 && line.StartsWith("(") && line.EndsWith(")");
+            if (name == "cle") topic.Key = value;
+            else if (name == "resume") topic.Summary = value;
+            else if (name == "pages" || name == "page")
+                foreach (var page in value.Split(','))
+                    if (page.Trim().Length > 0) topic.Pages.Add(page.Trim());
         }
 
-        /// <summary>Minuscules sans accents, pour comparer des consignes.</summary>
+        /// <summary>Le livre entier : tutoriel, aides des pages, FAQ (chacun peut manquer).</summary>
+        public static HelpBook Book(string tutorial, string help, string faq)
+        {
+            var book = new HelpBook();
+            foreach (var topic in Parse(tutorial)) { topic.Key = HelpBook.TutorialKey; book.Topics.Add(topic); }
+            book.Topics.AddRange(Parse(help));
+            book.Faq.AddRange(Parse(faq));
+            return book;
+        }
+
+        /// <summary>Les gestes d'une mise en scène : « nav:book ; book-tab:Styles ; highlight:center ».</summary>
+        public static List<string> Actions(string staging)
+        {
+            var list = new List<string>();
+            foreach (var part in (staging ?? "").Split(';'))
+                if (part.Trim().Length > 0) list.Add(part.Trim());
+            return list;
+        }
+    }
+
+    /// <summary>Ce qui reste du premier tutoriel (1.1.0) : le pliage des textes, que d'autres emploient.</summary>
+    public static class TutorialParser
+    {
+        /// <summary>Minuscules sans accents, pour comparer.</summary>
         public static string Fold(string text)
         {
             if (string.IsNullOrEmpty(text)) return "";
@@ -180,150 +272,6 @@ namespace Marabook.Model
             if (string.IsNullOrEmpty(text)) return list;
             foreach (Match match in Regex.Matches(text, @"\*\*(.+?)\*\*")) list.Add(match.Groups[1].Value.Trim());
             return list;
-        }
-    }
-
-    /// <summary>Le résolveur des consignes : des mots-clés, pas une grammaire.
-    /// Une consigne peut en enchaîner plusieurs (« switch vers rail > versions,
-    /// highlight rail + menu Versions ») : chaque mot-clé reconnu ajoute son
-    /// action. Les actions rendues sont des noms que la fenêtre connaît ;
-    /// voir MainWindow.Tutorial.cs pour ce que chacune fait à l'écran.</summary>
-    public static class TutorialCues
-    {
-        // Les onglets du ruban de l'éditeur, les onglets d'un livre et ceux
-        // d'une fiche : le mot en gras du texte choisit l'onglet.
-        private static readonly string[][] RibbonTabs =
-        {
-            new[] { "texte", "Texte" }, new[] { "image", "Image" }, new[] { "insertion", "Insertion" },
-            new[] { "formatage", "Formatage" }, new[] { "mise en page", "Mise en page" }, new[] { "mis en page", "Mise en page" },
-            new[] { "gabarit", "Gabarit" }, new[] { "revision", "Révision" }, new[] { "correction", "Correction" },
-            new[] { "prepresse", "Prépresse" }, new[] { "composition", "Prépresse" }
-        };
-        private static readonly string[][] BookTabs =
-        {
-            new[] { "edition", "Édition" }, new[] { "gabarit", "Gabarits & Format" }, new[] { "styles", "Styles" },
-            new[] { "publication", "Publication" }, new[] { "textes", "Textes" }
-        };
-
-        public static TutorialCue Resolve(string chapterTitle, string instruction, string text)
-        {
-            var cue = new TutorialCue();
-            var n = TutorialParser.Fold(instruction);
-            var chapter = TutorialParser.Fold(chapterTitle);
-            var bold = new List<string>();
-            foreach (var word in TutorialParser.BoldWords(text)) bold.Add(TutorialParser.Fold(word));
-
-            if (n.Length == 0)
-            {
-                // Sans consigne : le chapitre dit où l'on est (le journal).
-                if (chapter.Contains("journal")) cue.Add("nav:journal");
-                return cue;
-            }
-
-            // — Le chapitre du Gros Graph (1/11, Rémi : « ne renvoie pas vers le
-            // tableau ») : tout y mène à la page du graphe ; « présences » bascule
-            // la facette et prend tout le récit ; « rail » montre le Général et ses filtres.
-            if (chapter.Contains("gros graph") || chapter.StartsWith("le gg") || chapter.Contains("(gg)"))
-            {
-                cue.Add("nav:graph");
-                if (n.Contains("presence")) { cue.Add("graph:presences"); cue.Add("graph:scope:all"); cue.Add("highlight:center"); }
-                else if (n.Contains("rail")) { cue.Add("rail:open"); cue.Add("highlight:rail"); cue.Add("highlight:rail-panel"); }
-                else cue.Add("highlight:center");
-                return cue;
-            }
-
-            // — Les navigations (une seule), dans l'ordre des mots les plus précis.
-            if (n.Contains("accueil")) cue.Add("nav:home");
-            else if (n.Contains("tableau ecrits") || n.Contains("tableau des ecrits")) cue.Add("nav:writings");
-            else if (n.Contains("dans un livre") || n.Contains("vers le livre") || n.Contains("vers un livre")) cue.Add("nav:book");
-            else if (n.Contains("ouverture chapitre") || n.Contains("ouvrir chapitre") || n.Contains("ouverture du chapitre")) cue.Add("nav:chapter");
-            else if (n.Contains("tableau recherche")) cue.Add("nav:research");
-            else if (n.Contains("pigeon") || n.Contains("un media") || n.Contains("le media")) cue.Add("nav:media");
-            else if (n.Contains("tableau fiches")) cue.Add("nav:sheets");
-            else if (n.Contains("fiche de personnage") || n.Contains("fiche personnage")) { cue.Add("nav:sheet"); cue.Add("sheet-tab:Général"); }
-            else if (n.Contains("texte libre")) { cue.Add("nav:sheet"); cue.Add("sheet-tab:Texte libre"); }
-            else if (n.Contains("vue miroir")) { cue.Add("nav:sheet"); cue.Add("sheet-tab:Texte libre"); cue.Add("sheet:mirror"); }
-            else if (n.Contains("mode wiki")) { cue.Add("nav:sheet"); cue.Add("sheet:wiki"); }
-            else if (n.Contains("genealogie")) { cue.Add("nav:sheet"); cue.Add("sheet:genealogy"); }
-            else if (n.Contains("onglet general")) { cue.Add("nav:sheet"); cue.Add("sheet-tab:Général"); }
-            else if (n.Contains("editeur de modele") && (n.Contains("fenetre") || n.Contains(">"))) { cue.Add("nav:sheets"); cue.Add("templates:open"); cue.Add("templates-tab:Sections"); }
-            else if (n.Contains("sections extras")) { cue.Add("templates:open"); cue.Add("templates-tab:Sections extras"); }
-            else if (n == "champs" || n.StartsWith("champs")) { cue.Add("templates:open"); cue.Add("templates-tab:Champs"); }
-            else if ((n == "graph" || n.StartsWith("graph ")) && chapter.Contains("modele")) { cue.Add("templates:open"); cue.Add("templates-tab:Graph statistique"); }
-            else if (n.Contains("tableau dictionnaire")) cue.Add("nav:dictionary");
-            else if (n.Contains("nouvelle entree")) { cue.Add("nav:dictionary"); cue.Add("dictionary:new"); cue.Add("highlight:dictionary-new"); }
-            else if (n.Contains("mots inconnus")) { cue.Add("nav:dictionary"); cue.Add("dictionary:unknown"); cue.Add("highlight:dictionary-unknown"); }
-            else if (n.Contains("tableau plans")) cue.Add("nav:plans");
-            else if (n.Contains("graph d'intensite")) { cue.Add("nav:plan"); cue.Add("plan:chart"); }
-            else if (n.Contains("bouton graph intensite") || n.Contains("graph intensite")) { cue.Add("nav:plan"); cue.Add("highlight:plan-chart"); }
-            else if (n.Contains("brique"))
-            {
-                cue.Add("nav:plan");
-                var quoted = Regex.Match(instruction, "[\"«“]([^\"»”]+)[\"»”]");
-                cue.Add(quoted.Success ? "plan:entry:" + quoted.Groups[1].Value.Trim() : "plan:entry");
-            }
-            else if (n.Contains("plan ouvert")) cue.Add("nav:plan");
-            else if (n.Contains("vue succes")) { cue.Add("nav:journal"); cue.Add("journal:achievements"); }
-            else if (n.Contains("journal")) cue.Add("nav:journal");
-            else if (n.Contains("rail") && n.Contains("correction")) { cue.Add("rail:correction"); cue.Add("highlight:rail"); cue.Add("highlight:rail-panel"); }
-            else if (n.Contains("rail") && n.Contains("version")) { cue.Add("rail:versions"); cue.Add("highlight:rail"); cue.Add("highlight:rail-panel"); }
-            else if (n.Contains("switch onglet") || n.StartsWith("onglet"))
-            {
-                // L'onglet du ruban (« ruban » dans la consigne) ou celui du livre, nommé en gras.
-                if (n.Contains("ruban"))
-                {
-                    var tab = FirstKnown(bold, RibbonTabs);
-                    if (tab != null) { cue.Add("nav:chapter"); cue.Add("ribbon-tab:" + tab); }
-                }
-                else
-                {
-                    var tab = FirstKnown(bold, BookTabs);
-                    if (tab != null) { cue.Add("nav:book"); cue.Add("book-tab:" + tab); }
-                }
-            }
-
-            // — Les ouvertures et réglages, cumulables.
-            if (n.Contains("ouvrir la pile")) cue.Add("pile:open");
-            if (n.Contains("ouvrir le rail")) cue.Add("rail:open");
-            if (n.Contains("centrer la fenetre")) cue.Add("window:center");
-
-            // — Les mises en valeur (cumulables avec une navigation).
-            if (n.Contains("highlight"))
-            {
-                var h = n.Substring(n.IndexOf("highlight", StringComparison.Ordinal));
-                if (h.Contains("pile") && !h.Contains("bas de la pile")) cue.Add("highlight:pile");
-                if (h.Contains("rail")) cue.Add("highlight:rail");
-                // Le panneau déplié du rail avec le rail fixe (1/11, Rémi : « menu général du rail »).
-                if (h.Contains("details de correction") || h.Contains("menu versions") || h.Contains("menu general")) cue.Add("highlight:rail-panel");
-                if (h.Contains("ruban")) cue.Add("highlight:ribbon");
-                else if (h.Contains("onglets")) cue.Add("highlight:tabs");
-                if (h.Contains("boutons mode")) cue.Add("highlight:sheet-modes");
-                else if (h.Contains("bouton vue wiki") || h.Contains("bouton mode wiki")) cue.Add("highlight:sheet-wiki");
-                else if (h.Contains("bouton editeur de relations")) cue.Add("highlight:relations-editor");
-                else if (h.Contains("editeur de modeles") || h.Contains("editeur de modele")) { if (!cue.Has("nav:")) cue.Add("nav:sheets"); cue.Add("highlight:templates-button"); }
-                else if (h.Contains("boutons")) cue.Add(chapter.Contains("fiche") ? "highlight:library-actions" : "highlight:book-actions");
-                if (h.Contains("relations") && !h.Contains("editeur de relations")) cue.Add("highlight:relations");
-                if (h.Contains("arbre")) cue.Add("highlight:genealogy");
-                if (h.Contains("colonnes")) cue.Add("highlight:plan-columns");
-                if (h.Contains("graph") && !h.Contains("bouton") && chapter.Contains("plan")) cue.Add("highlight:plan-chart-view");
-                if (h.Contains("bas de la pile")) cue.Add("highlight:journal-button");
-                if (h.Contains("editeur de texte")) cue.Add(chapter.Contains("fiche") ? "highlight:sheet-editor" : "highlight:center");
-                // Ce qui occupe le centre : le tableau, la page, la fenêtre, le contenu…
-                if (h.Contains("tableau") || h.Contains("page") || h.Contains("fenetre") || h.Contains("contenu")
-                    || h.Contains("succes") || h.Contains("journal perso") || h.Contains("trois lignes"))
-                    cue.Add("highlight:center");
-            }
-
-            if (cue.Actions.Count == 0) cue.Unresolved = instruction;
-            return cue;
-        }
-
-        private static string FirstKnown(List<string> boldWords, string[][] known)
-        {
-            foreach (var word in boldWords)
-                foreach (var pair in known)
-                    if (word == pair[0] || word.StartsWith(pair[0] + " ") || word.Contains(pair[0])) return pair[1];
-            return null;
         }
     }
 }

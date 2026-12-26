@@ -7,8 +7,109 @@ namespace Marabook.Model
     /// images). Bytes are written verbatim to the .plot zip.</summary>
     public class ProjectImage
     {
-        public byte[] Bytes;
+        /// <summary>Ses octets, LUS À LA DEMANDE (A10 b, 06/12) : une image d'un
+        /// .plot ouvert dort dans le fichier jusqu'à ce qu'on les demande. Pour
+        /// savoir si elle existe ou ce qu'elle pèse, lire Length — Bytes la réveille.</summary>
+        public byte[] Bytes { get { return Data.Value; } set { Data.Value = value; } }
+        public readonly StoredBytes Data = new StoredBytes();
+        /// <summary>Son poids en octets, sans la lire.</summary>
+        public long Length { get { return Data.Length; } }
         public string Extension = ".png"; // includes the dot
+
+        /// <summary>L'APERÇU basse qualité de l'image (05/12/2026) : un WebP de
+        /// quelques dizaines de pixels, d'un à deux Ko, que l'application
+        /// fabrique au premier décodage et que le .plot garde (« previews/ »).
+        /// Une page s'affiche avec lui, tout de suite, pendant que la vraie
+        /// image se décode en arrière-plan. null = pas encore fabriqué.</summary>
+        public byte[] Preview;
+
+        /// <summary>L'ORIGINAL D'IMPRIMEUR (A8, 06/12/2026) : le fichier TIFF
+        /// CMJN dont l'image vient, gardé à côté de sa version d'écran (un
+        /// PNG en RVB, que l'écran sait montrer). Un PDF en CMJN écrit ses
+        /// encres telles quelles, au lieu de séparer une seconde fois le RVB.
+        /// null pour toute autre image. Entrée « originals/ » du .plot.</summary>
+        public byte[] Original { get { return PrintData.Value; } set { PrintData.Value = value; } }
+        public readonly StoredBytes PrintData = new StoredBytes();
+        /// <summary>A-t-elle un original d'imprimeur ? (Sans le lire.)</summary>
+        public bool HasOriginal { get { return PrintData.Length > 0; } }
+        public string OriginalExtension;
+
+        /// <summary>LE FICHIER LIÉ (lot E, E3, 07/12/2026) : le chemin du
+        /// fichier dont l'image vient, quand l'auteur a voulu le lien, avec
+        /// la date (ticks UTC) et le poids qu'il avait à la dernière prise.
+        /// L'image reste ENTIÈRE dans le projet : le lien ne sert qu'à voir
+        /// que le fichier a changé, et à le reprendre. null = pas de lien.
+        /// Entrée « imageLinks » du manifeste.</summary>
+        public string LinkPath;
+        public long LinkTime, LinkSize;
+        public bool IsLinked { get { return !string.IsNullOrEmpty(LinkPath); } }
+
+        private int _knownWidth, _knownHeight;
+        private bool _sizeTried;
+
+        /// <summary>Ses dimensions en pixels, lues UNE fois dans son en-tête
+        /// et retenues (lot E, 07/12) — sans la garder en mémoire si elle dort
+        /// dans le .plot. Faux pour une image illisible.</summary>
+        public bool TryGetSize(out int width, out int height)
+        {
+            lock (this)
+            {
+                if (!_sizeTried)
+                {
+                    _sizeTried = true;
+                    try
+                    {
+                        var bytes = Data.Peek();
+                        int w, h;
+                        if (bytes != null && Platform.Images.TryGetSize(bytes, out w, out h)) { _knownWidth = w; _knownHeight = h; }
+                        _vector = VectorImage.IsSvg(bytes);
+                    }
+                    catch (Exception) { }
+                }
+                width = _knownWidth;
+                height = _knownHeight;
+                return width > 0 && height > 0;
+            }
+        }
+
+        private bool _vector;
+
+        /// <summary>Un dessin vectoriel (SVG) : connu après TryGetSize.</summary>
+        public bool KnownVector { get { int w, h; TryGetSize(out w, out h); return _vector; } }
+
+        private AlphaPlane _alpha;
+        private bool _alphaTried;
+
+        /// <summary>LE TRACÉ de l'image (05/12/2026) : son canal alpha, réduit
+        /// à 512 px, calculé à la première demande et gardé en mémoire — null
+        /// pour une image opaque (un JPEG ne se décode même pas). L'ombre, la
+        /// bordure et l'habillage au contour d'une image détourée le suivent.</summary>
+        public AlphaPlane Alpha()
+        {
+            lock (this)
+            {
+                if (_alphaTried) return _alpha;
+                _alphaTried = true;
+                if (Bytes == null || !ImageHeader.MayHaveAlpha(Bytes)) return null;
+                try
+                {
+                    int width, height;
+                    byte[] alpha;
+                    var rgb = Platform.Images.ToRgb24Alpha(Bytes, AlphaSide, out width, out height, out alpha);
+                    if (rgb != null) _alpha = AlphaPlane.From(alpha, width, height, AlphaSide);
+                }
+                catch (Exception) { _alpha = null; }
+                return _alpha;
+            }
+        }
+
+        public const int AlphaSide = 512;
+
+        /// <summary>Pour les essais : pose le tracé sans décoder.</summary>
+        public void SetAlpha(AlphaPlane alpha)
+        {
+            lock (this) { _alpha = alpha; _alphaTried = true; }
+        }
     }
 
     /// <summary>A .plot project: metadata plus the Binder tree, whose four fixed
@@ -22,6 +123,16 @@ namespace Marabook.Model
         public const string KeyDictionary = "dictionary"; // batch 33 : le dictionnaire personnel
         public const string KeyPlans = "plans";           // batch 35 : les plans
         public const string KeyMindMaps = "mindmaps";     // 22/09 : les cartes mentales (module Mental-o)
+        public const string KeyTimelines = "timelines";   // 1.2.0 : les frises chronologiques
+        // 16/11 (Rémi) : les frises SORTENT de l'Astrolabe. La racine « timelines » (la
+        // clé ne change pas : rien à migrer) s'appelle « Chronologie » et ne porte plus
+        // que les frises ; l'Astrolabe a sa propre racine, sans enfants — les systèmes
+        // temporels et les mondes ; les Cartes ont la leur.
+        public const string TimelinesRootTitle = "Chronologie";
+        public const string KeyAstrolabe = "astrolabe";
+        public const string AstrolabeRootTitle = "Astrolabe";
+        public const string KeyMaps = "worldmaps";        // 2.0.0 : les cartes (« maps/ » est déjà le dossier des cartes mentales)
+        public const string MapsRootTitle = "Cartes";
         public const string KeyTrash = "trash";
 
         public string Name = "Sans titre";
@@ -86,6 +197,21 @@ namespace Marabook.Model
         // les projets d'avant les catégories.
         public List<SheetTemplate> Templates = new List<SheetTemplate>();
         public List<SheetCategory> SheetCategories = new List<SheetCategory>();
+
+        // LES SYSTÈMES TEMPORELS du projet (1.2.0, .plot v46) : calendrier,
+        // segments (ères) et notation — une frise se pose sur l'un d'eux. Et
+        // l'ÉPOQUE de la bibliothèque des fiches (une frise, une date).
+        public List<TimeSystem> TimeSystems = new List<TimeSystem>();
+        // Les mondes de l'Astrolabe (14/11) : taille, saisons, lunes — partagés par les calendriers qui y vivent.
+        public List<World> Worlds = new List<World>();
+        public EpochState Epoch = new EpochState();
+
+        public TimeSystem FindTimeSystem(string id)
+        {
+            if (id == null) return null;
+            foreach (var system in TimeSystems) if (system.Id == id) return system;
+            return null;
+        }
 
         // Natures de relation PERSONNALISÉES du projet (batch 36, v16) —
         // « Mentor », « Rivale »… créées depuis le sélecteur d'une fiche,
@@ -153,13 +279,33 @@ namespace Marabook.Model
 
         private static void CollectTexts(BinderItem item, List<BinderItem> into)
         {
-            if (item.Kind == ItemKind.Text && !item.IsExtraPage && !item.IsToc) into.Add(item);
+            if (item.IsStory) into.Add(item);
             foreach (var child in item.Children) CollectTexts(child, into);
         }
 
         // Les instantanés (batch 38, v17) — tous les items confondus, dans
         // l'ordre chronologique ; chacun est sa propre entrée du .plot.
         public List<Snapshot> Snapshots = new List<Snapshot>();
+
+        // LES RELECTURES (2.0.0, .plot v47) : les modèles de fiche de relecture
+        // du projet (Outils › Fiches de relecture), les envois en relecture
+        // (un par .beta exporté) et les retours rapatriés.
+        public List<ReviewSheet> ReviewSheets = new List<ReviewSheet>();
+        public List<ReviewSending> ReviewSendings = new List<ReviewSending>();
+        public List<ReviewReturn> ReviewReturns = new List<ReviewReturn>();
+
+        // L'INCORPORATION DES POLICES (2.0.0, .plot v48, 04/12) : la bascule de
+        // Préférences › Projet, les faces incorporées et leurs fichiers (nom
+        // d'entrée → octets). Voir ProjectFonts.
+        public bool EmbedFonts;
+        public List<ProjectFontFace> FontFaces = new List<ProjectFontFace>();
+        public Dictionary<string, byte[]> FontFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+
+        public ReviewSheet FindReviewSheet(string id)
+        {
+            foreach (var sheet in ReviewSheets) if (sheet.Id == id) return sheet;
+            return null;
+        }
 
         /// <summary>Toutes les natures proposées au sélecteur : les livrées,
         /// puis les personnalisées du projet.</summary>
@@ -188,17 +334,64 @@ namespace Marabook.Model
         public Dictionary<string, ProjectImage> Images = new Dictionary<string, ProjectImage>();
         public List<BinderItem> Roots = new List<BinderItem>();
 
-        /// <summary>Registers image bytes in the store and returns their id.</summary>
+        /// <summary>Registers image bytes in the store and returns their id.
+        /// DÉDOUBLONNÉE PAR CONTENU (lot A des images, 05/12) : les mêmes
+        /// octets ne sont stockés qu'une fois — la même illustration posée dix
+        /// fois, ou réimportée, ne pèse qu'une image dans le .plot. Les images
+        /// du magasin ne sont jamais modifiées en place : partager un id est sûr.</summary>
         public string AddImage(byte[] bytes, string extension)
         {
+            return AddImage(bytes, extension, null, null);
+        }
+
+        /// <summary>Même enregistrement, avec l'ORIGINAL D'IMPRIMEUR de l'image
+        /// (A8, 06/12) : le TIFF CMJN dont elle vient, ou null. Une image déjà
+        /// au magasin sans son original le reçoit.</summary>
+        public string AddImage(byte[] bytes, string extension, byte[] original, string originalExtension)
+        {
+            var normalized = string.IsNullOrEmpty(extension) ? ".png" : extension.ToLowerInvariant();
+            var same = FindSameImage(bytes, normalized);
+            if (same != null)
+            {
+                var known = Images[same];
+                if (original != null && !known.HasOriginal) { known.Original = original; known.OriginalExtension = originalExtension; }
+                return same;
+            }
             var image = new ProjectImage
             {
                 Bytes = bytes,
-                Extension = string.IsNullOrEmpty(extension) ? ".png" : extension.ToLowerInvariant()
+                Extension = normalized,
+                Original = original,
+                OriginalExtension = original == null ? null : string.IsNullOrEmpty(originalExtension) ? ".tif" : originalExtension.ToLowerInvariant()
             };
             var id = Guid.NewGuid().ToString("N");
             Images[id] = image;
             return id;
+        }
+
+        /// <summary>L'id de l'image du magasin qui a exactement ces octets (et
+        /// cette extension), ou null. La longueur d'abord : rien n'est comparé
+        /// octet à octet tant que les tailles diffèrent.</summary>
+        public string FindSameImage(byte[] bytes, string extension)
+        {
+            if (bytes == null || bytes.Length == 0) return null;
+            foreach (var pair in Images)
+            {
+                // Le poids d'abord, sans lire : seule une image de la même taille est réveillée pour être comparée (A10 b).
+                if (pair.Value == null || pair.Value.Length != bytes.Length) continue;
+                if (!string.Equals(pair.Value.Extension, extension, StringComparison.OrdinalIgnoreCase)) continue;
+                var other = pair.Value.Bytes;
+                if (other == null || other.Length != bytes.Length) continue;
+                if (ReferenceEquals(other, bytes) || SameBytes(other, bytes)) return pair.Key;
+            }
+            return null;
+        }
+
+        private static bool SameBytes(byte[] a, byte[] b)
+        {
+            for (var i = 0; i < a.Length; i++)
+                if (a[i] != b[i]) return false;
+            return true;
         }
 
         public ProjectImage FindImage(string id)
@@ -496,12 +689,16 @@ namespace Marabook.Model
         {
             var project = new Project();
             SheetDefaults.Seed(project.Templates, project.SheetCategories);
+            project.ReviewSheets.AddRange(ReviewSheet.Defaults()); // 2.0.0 : les deux fiches de relecture d'office
             project.Roots.Add(MakeCategory("Accueil", KeyHome)); // b41 : en premier
             project.Roots.Add(MakeCategory("Écrits", KeyWritings));
             project.Roots.Add(MakeCategory("Recherche", KeyResearch));
             project.Roots.Add(MakeCategory("Fiches", KeySheets));
             project.Roots.Add(MakeCategory("Plans", KeyPlans));
+            project.Roots.Add(MakeCategory(TimelinesRootTitle, KeyTimelines)); // 1.2.0
             project.Roots.Add(MakeCategory("Cartes mentales", KeyMindMaps)); // 22/09
+            project.Roots.Add(MakeCategory(AstrolabeRootTitle, KeyAstrolabe)); // 16/11
+            project.Roots.Add(MakeCategory(MapsRootTitle, KeyMaps));           // 16/11
             project.Roots.Add(MakeCategory("Dictionnaire", KeyDictionary));
             project.Roots.Add(MakeCategory("Corbeille", KeyTrash));
 
@@ -559,12 +756,52 @@ namespace Marabook.Model
             return null;
         }
 
+        // L'INDEX PAR IDENTIFIANT (21/11). Avant : chaque recherche parcourait tout le projet —
+        // des milliers d'éléments, des dizaines de fois par écran (liens, relations, frises,
+        // rétroliens). Maintenant : une table id → élément, bâtie au premier besoin.
+        // L'arbre se modifie librement (parent.Children.Add, sans passer par ici) : la table
+        // n'est donc jamais crue sur parole. Une réponse n'est rendue que si l'élément porte
+        // encore cet identifiant ET tient encore à l'arbre (chaque parent le compte parmi ses
+        // enfants, jusqu'à une racine) ; sinon, et pour tout identifiant inconnu, la table est
+        // refaite d'un seul parcours. Un identifiant introuvable coûte donc un parcours,
+        // comme avant ; tous les autres, presque rien.
+        private Dictionary<string, BinderItem> _byId;
+        private readonly object _byIdLock = new object();
+        /// <summary>Combien de fois la table a été refaite (tests, mesures).</summary>
+        public int IndexRebuilds { get; private set; }
+
         public BinderItem FindById(string id)
         {
-            foreach (var item in AllItems())
-                if (item.Id == id) return item;
-            return null;
+            if (id == null) return null;
+            lock (_byIdLock)
+            {
+                BinderItem found;
+                if (_byId != null && _byId.TryGetValue(id, out found) && found.Id == id && IsAttached(found)) return found;
+                var index = new Dictionary<string, BinderItem>(StringComparer.Ordinal);
+                foreach (var item in AllItems())
+                    if (item.Id != null && !index.ContainsKey(item.Id)) index[item.Id] = item; // le premier rencontré, comme le parcours d'avant
+                _byId = index;
+                IndexRebuilds++;
+                return index.TryGetValue(id, out found) ? found : null;
+            }
         }
+
+        /// <summary>L'élément tient-il encore à l'arbre du projet ?</summary>
+        private bool IsAttached(BinderItem item)
+        {
+            var node = item;
+            for (var depth = 0; depth < 256; depth++)
+            {
+                var parent = node.Parent;
+                if (parent == null) return Roots.Contains(node);
+                if (!parent.Children.Contains(node)) return false;
+                node = parent;
+            }
+            return false;
+        }
+
+        /// <summary>Oublie la table (un projet rechargé, des identifiants réattribués en masse).</summary>
+        public void ForgetIndex() { lock (_byIdLock) _byId = null; }
 
         public IEnumerable<BinderItem> AllItems()
         {

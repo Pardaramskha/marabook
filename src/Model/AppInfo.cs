@@ -6,6 +6,6 @@ namespace Marabook.Model
     public static class AppInfo
     {
         public const string Name = "Marabook";
-        public const string Version = "1.1.1";
+        public const string Version = "2.0.0";
     }
 }

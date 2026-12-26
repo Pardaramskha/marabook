@@ -20,7 +20,16 @@ namespace Marabook.Settings
         // le 22/09 : ce sont les onglets de la page livre (BookView).
         Pinned,      // l'écrit ou la fiche ÉPINGLÉ SUR LE CÔTÉ, lu en miroir (b47)
         Lexicon,     // la définition d'un mot du dictionnaire personnel (18/09) — épinglable au rail
-        StyleReport  // le BILAN DE STYLE de l'écrit ouvert (09/10) : un onglet le temps du bilan, fermé avec le rail ou au changement d'écrit
+        Notebook,    // le CARNET (14/11) : des notes en Markdown à l'échelle de l'application — toujours au rail, sous le Lexique
+        Calculator,  // le CALCULATEUR DE DATES (14/11) : un onglet à la demande (Astrolabe, clic droit de la frise), épinglable comme le Lexique
+        StyleReport, // le BILAN DE STYLE de l'écrit ouvert (09/10) : un onglet le temps du bilan, fermé avec le rail ou au changement d'écrit
+        // Les onglets d'une CARTE ouverte (lot 12, 16/11, Rémi) : tout en bas du rail, sous un filet.
+        MapSky,      // jour, nuit et saisons
+        MapShapes,   // zones et repères
+        MapNavigation, // repères de navigation (lot 13) : équateur, tropiques, marqueurs du monde, mesures lat/lon
+        // L'IMAGE sélectionnée dans un écrit (05/12, Rémi) : son onglet à elle, juste sous le Général
+        // — avant, ses propriétés prenaient la place du Général. Grisé sans image sélectionnée.
+        Image
     }
 
     /// <summary>Les règles pures autour du panneau de droite — sans WPF,
@@ -29,7 +38,7 @@ namespace Marabook.Settings
     {
         // L'épinglé (b47) est un outil de partout, comme Recherche : en queue.
         private static readonly RightPanel[] ForText =
-            { RightPanel.Inspector, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned };
+            { RightPanel.Inspector, RightPanel.Image, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned };
         private static readonly RightPanel[] ForBook =
             { RightPanel.Inspector, RightPanel.Search, RightPanel.Pinned };
         private static readonly RightPanel[] ForOthers =
@@ -41,11 +50,10 @@ namespace Marabook.Settings
         // Le Lexique (18/09) n'a d'onglet que demandé : épinglé au rail, ou
         // ouvert le temps d'une définition. Mêmes tableaux, un onglet de plus
         // en queue — des instances fixes, le rail compare par référence.
-        private static readonly RightPanel[] ForTextLexicon = Append(ForText, RightPanel.Lexicon);
-        private static readonly RightPanel[] ForBookLexicon = Append(ForBook, RightPanel.Lexicon);
-        private static readonly RightPanel[] ForOthersLexicon = Append(ForOthers, RightPanel.Lexicon);
-        private static readonly RightPanel[] ForCategoryLexicon = Append(ForCategory, RightPanel.Lexicon);
-
+        //
+        // Le Carnet (14/11, Rémi) est TOUJOURS au rail, sous le Lexique : il
+        // ferme la marche des outils permanents. Le Bilan de style (09/10),
+        // un onglet le temps du bilan, reste en queue.
         private static RightPanel[] Append(RightPanel[] source, RightPanel extra)
         {
             var result = new RightPanel[source.Length + 1];
@@ -54,10 +62,39 @@ namespace Marabook.Settings
             return result;
         }
 
-        // Le Bilan de style (09/10) : un onglet de plus, en queue, le temps du
-        // bilan — des instances fixes aussi (le rail compare par référence).
-        private static readonly RightPanel[] ForTextReport = Append(ForText, RightPanel.StyleReport);
-        private static readonly RightPanel[] ForTextLexiconReport = Append(ForTextLexicon, RightPanel.StyleReport);
+        /// <summary>Les variantes d'un tableau de base, par index
+        /// (lexique ? 1 : 0) + (calculateur ? 2 : 0) + (bilan ? 4 : 0) : le
+        /// Lexique, le Carnet (toujours), le Calculateur de dates (14/11, à la
+        /// demande), le Bilan de style. Des instances fixes — le rail compare
+        /// par référence.</summary>
+        private static RightPanel[][] WithTools(RightPanel[] source, RightPanel[] tail = null)
+        {
+            var variants = new RightPanel[8][];
+            for (var i = 0; i < 8; i++)
+            {
+                var panels = source;
+                if ((i & 1) != 0) panels = Append(panels, RightPanel.Lexicon);
+                panels = Append(panels, RightPanel.Notebook);
+                if ((i & 2) != 0) panels = Append(panels, RightPanel.Calculator);
+                if ((i & 4) != 0) panels = Append(panels, RightPanel.StyleReport);
+                if (tail != null) foreach (var last in tail) panels = Append(panels, last);
+                variants[i] = panels;
+            }
+            return variants;
+        }
+
+        private static readonly RightPanel[][] TextTools = WithTools(ForText);
+        private static readonly RightPanel[][] BookTools = WithTools(ForBook);
+        private static readonly RightPanel[][] OthersTools = WithTools(ForOthers);
+        private static readonly RightPanel[][] CategoryTools = WithTools(ForCategory);
+        // Une carte ouverte (lot 12) : ses deux onglets ferment le rail, sous les outils de partout.
+        private static readonly RightPanel[][] MapTools = WithTools(ForOthers, new[] { RightPanel.MapSky, RightPanel.MapShapes, RightPanel.MapNavigation });
+
+        /// <summary>Un onglet propre à la carte ouverte : le rail le sépare des autres par un filet.</summary>
+        public static bool BelongsToMap(RightPanel panel)
+        {
+            return panel == RightPanel.MapSky || panel == RightPanel.MapShapes || panel == RightPanel.MapNavigation;
+        }
 
         /// <summary>Le nom persisté dans settings.json (« rightPanel »).</summary>
         public static string Name(RightPanel panel)
@@ -70,7 +107,13 @@ namespace Marabook.Settings
                 case RightPanel.Versions: return "versions";
                 case RightPanel.Pinned: return "pinned";
                 case RightPanel.Lexicon: return "lexicon";
+                case RightPanel.Notebook: return "notebook";
+                case RightPanel.Calculator: return "calculator";
                 case RightPanel.StyleReport: return "style-report";
+                case RightPanel.MapSky: return "map-sky";
+                case RightPanel.MapShapes: return "map-shapes";
+                case RightPanel.MapNavigation: return "map-navigation";
+                case RightPanel.Image: return "image";
                 default: return "none";
             }
         }
@@ -87,7 +130,13 @@ namespace Marabook.Settings
                 case "versions": return RightPanel.Versions;
                 case "pinned": return RightPanel.Pinned;
                 case "lexicon": return RightPanel.Lexicon;
+                case "notebook": return RightPanel.Notebook;
+                case "calculator": return RightPanel.Calculator; // sans épingle au lancement : indisponible, donc absent
                 case "style-report": return RightPanel.StyleReport; // sans bilan au lancement : indisponible, donc grisé
+                case "map-sky": return RightPanel.MapSky;       // hors d'une carte : indisponible, donc absent
+                case "map-shapes": return RightPanel.MapShapes;
+                case "map-navigation": return RightPanel.MapNavigation;
+                case "image": return RightPanel.Image; // sans image sélectionnée au lancement : indisponible, la coquille rend le Général
                 default: return RightPanel.Inspector;
             }
         }
@@ -112,25 +161,27 @@ namespace Marabook.Settings
         /// leur Général ne montrait rien), sauf l'Accueil qui garde son
         /// Général (les raccourcis « Commencer ») ; tout le reste (fiches,
         /// plans, dossiers, niveau projet) a Général et Recherche.</summary>
-        public static RightPanel[] Offered(ItemKind? kind, bool homeRoot = false, bool lexicon = false, bool report = false)
+        public static RightPanel[] Offered(ItemKind? kind, bool homeRoot = false, bool lexicon = false, bool report = false, bool calculator = false)
         {
-            if (kind == ItemKind.Text && report) return lexicon ? ForTextLexiconReport : ForTextReport; // le bilan ne vaut que pour un écrit
-            if (kind == ItemKind.Text) return lexicon ? ForTextLexicon : ForText;
-            if (kind == ItemKind.Book) return lexicon ? ForBookLexicon : ForBook;
-            if (kind == ItemKind.Category && !homeRoot) return lexicon ? ForCategoryLexicon : ForCategory;
-            return lexicon ? ForOthersLexicon : ForOthers;
+            var variant = (lexicon ? 1 : 0) + (calculator ? 2 : 0);
+            if (kind == ItemKind.Text && report) return TextTools[variant + 4]; // le bilan ne vaut que pour un écrit
+            if (kind == ItemKind.Text) return TextTools[variant];
+            if (kind == ItemKind.Book) return BookTools[variant];
+            if (kind == ItemKind.Map) return MapTools[variant];
+            if (kind == ItemKind.Category && !homeRoot) return CategoryTools[variant];
+            return OthersTools[variant];
         }
 
-        public static bool Offers(ItemKind? kind, RightPanel panel, bool homeRoot = false, bool lexicon = false, bool report = false)
+        public static bool Offers(ItemKind? kind, RightPanel panel, bool homeRoot = false, bool lexicon = false, bool report = false, bool calculator = false)
         {
-            return Array.IndexOf(Offered(kind, homeRoot, lexicon, report), panel) >= 0;
+            return Array.IndexOf(Offered(kind, homeRoot, lexicon, report, calculator), panel) >= 0;
         }
 
         /// <summary>Général DÉCRIT l'élément courant ; les autres sont des
         /// outils — le filet du rail les sépare.</summary>
         public static bool DescribesCurrent(RightPanel panel)
         {
-            return panel == RightPanel.Inspector;
+            return panel == RightPanel.Inspector || panel == RightPanel.Image; // l'image sélectionnée EST ce qu'on décrit (05/12)
         }
 
         /// <summary>Le panneau est-il disponible dans le contexte ? Règles de
@@ -140,11 +191,14 @@ namespace Marabook.Settings
         /// sans élément courant (« on cherche avant d'avoir cliqué », b37) ;
         /// l'épinglé (b47) ne demande qu'une épingle posée, élément courant
         /// ou non.</summary>
-        public static bool Available(RightPanel panel, bool columnHidden, bool hasProject, ItemKind? kind, bool homeRoot = false, bool hasPin = false, bool hasLexicon = false, bool hasReport = false)
+        public static bool Available(RightPanel panel, bool columnHidden, bool hasProject, ItemKind? kind, bool homeRoot = false, bool hasPin = false, bool hasLexicon = false, bool hasReport = false, bool hasCalculator = false, bool hasImage = false)
         {
             if (columnHidden || !hasProject) return false;
-            if (!Offers(kind, panel, homeRoot, panel == RightPanel.Lexicon, panel == RightPanel.StyleReport)) return false;
+            if (!Offers(kind, panel, homeRoot, panel == RightPanel.Lexicon, panel == RightPanel.StyleReport, panel == RightPanel.Calculator)) return false;
+            // Le Calculateur de dates (14/11) : épinglé au rail ou ouvert à la demande — comme le Lexique.
+            if (panel == RightPanel.Calculator) return hasCalculator;
             if (panel == RightPanel.StyleReport) return hasReport; // le temps d'un bilan (09/10)
+            if (panel == RightPanel.Image) return hasImage;        // une image est sélectionnée dans l'écrit (05/12)
             // Le Général d'une racine ne montre rien (b43) : offert pour que
             // l'onglet reste visible, indisponible donc grisé (30/09).
             if (panel == RightPanel.Inspector && kind == ItemKind.Category && !homeRoot) return false;
@@ -152,6 +206,8 @@ namespace Marabook.Settings
             // Le Lexique (18/09) : épinglé au rail ou ouvert pour une
             // définition — élément courant ou non, comme l'épinglé.
             if (panel == RightPanel.Lexicon) return hasLexicon;
+            // Le Carnet (14/11) appartient à l'application : aucun élément courant requis.
+            if (panel == RightPanel.Notebook) return true;
             return panel == RightPanel.Search || kind != null;
         }
 

@@ -39,7 +39,7 @@ namespace Marabook.Settings
     {
         public static readonly ActionDefinition[] Actions =
         {
-            new ActionDefinition("new", "Fichier", "Nouveau projet", "Ctrl+N"),
+            new ActionDefinition("new", "Fichier", "Nouveau projet", null), // plus de Ctrl+N d'office (21/11, Rémi) : un faux mouvement coûtait trop cher
             new ActionDefinition("open", "Fichier", "Ouvrir", "Ctrl+O"),
             new ActionDefinition("save", "Fichier", "Enregistrer", "Ctrl+S"),
             new ActionDefinition("save-as", "Fichier", "Enregistrer sous", "Ctrl+Shift+S"),
@@ -54,12 +54,13 @@ namespace Marabook.Settings
             // de l'onglet, ou un autre raccourci), PageDown/PageUp circulent.
             new ActionDefinition("new-tab", "Onglets", "Nouvel onglet", "Ctrl+T"),
             new ActionDefinition("close-tab", "Onglets", "Fermer l'onglet", "Ctrl+W"),
+            new ActionDefinition("split-view", "Affichage", "Vue scindée", null), // 21/11
             new ActionDefinition("next-tab", "Onglets", "Onglet suivant", "Ctrl+PageDown"),
             new ActionDefinition("previous-tab", "Onglets", "Onglet précédent", "Ctrl+PageUp"),
             new ActionDefinition("new-folder", "Pile", "Nouveau dossier", "Ctrl+Shift+T"),
             new ActionDefinition("new-book", "Pile", "Nouveau livre", null),
             // Plus de F2 d'office (29/10, Rémi) : la touche est aux fiches
-            // (Généalogie), F1 au mode wiki — un geste personnalisé reste possible.
+            // (Généalogie), F4 au mode wiki (F1 jusqu'au 26/11 : il servira à l'aide) — un geste personnalisé reste possible.
             new ActionDefinition("rename", "Pile", "Renommer", null),
             new ActionDefinition("delete", "Pile", "Supprimer vers la corbeille", "Delete"),
             new ActionDefinition("empty-trash", "Pile", "Vider la corbeille", null),
@@ -72,25 +73,34 @@ namespace Marabook.Settings
             new ActionDefinition("search-next", "Édition", "Occurrence suivante", "F3"),
             new ActionDefinition("search-previous", "Édition", "Occurrence précédente", "Shift+F3"),
             new ActionDefinition("versions-panel", "Édition", "Versions de l'écrit", "Ctrl+Shift+H"),
+            new ActionDefinition("conjugator", "Édition", "Conjugueur", null), // 20/11
+            new ActionDefinition("add-annotation", "Édition", "Annoter la sélection", null), // 02/12 : sans raccourci d'office
+            new ActionDefinition("read-aloud", "Édition", "Lire à voix haute", null), // 21/11
             new ActionDefinition("new-sheet", "Pile", "Nouvelle fiche", "Ctrl+Shift+K"),
             new ActionDefinition("import-media", "Pile", "Importer dans Recherche", null),
             new ActionDefinition("insert-link", "Format", "Lien vers une fiche", "Ctrl+K"),
+            new ActionDefinition("insert-time-link", "Format", "Lien vers la temporalité", "Ctrl+Oem8"), // Ctrl+! (1.2.0)
             new ActionDefinition("templates", "Format", "Modèles de fiches", null),
             new ActionDefinition("import-docs", "Fichier", "Importer des documents", null),
             new ActionDefinition("import-scrivener", "Fichier", "Importer un projet Scrivener", null),
-            new ActionDefinition("export-item", "Fichier", "Exporter l'écrit sélectionné", "Ctrl+E"),
-            new ActionDefinition("compile", "Fichier", "Compiler les écrits", "Ctrl+Shift+E"),
-            new ActionDefinition("export-pdf", "Fichier", "Exporter en PDF prêt à imprimer", null),
+            // La refonte de l'export (2.0.0, 18/11, Rémi) : Ctrl+E ouvre le
+            // gestionnaire, Ctrl+Maj+E fait l'export rapide en Word ; « Compiler
+            // les écrits » n'existe plus.
+            new ActionDefinition("export-manager", "Fichier", "Gestionnaire d'export", "Ctrl+E"),
+            new ActionDefinition("export-quick-docx", "Fichier", "Export rapide DOCX", "Ctrl+Shift+E"),
+            new ActionDefinition("export-item", "Fichier", "Exporter l'écrit sélectionné (gestionnaire)", null),
+            new ActionDefinition("export-pdf", "Fichier", "Export rapide PDF", null),
             new ActionDefinition("styles", "Format", "Gérer les styles", null),
             new ActionDefinition("insert-footnote", "Format", "Note de bas de page", "Ctrl+Shift+N"),
             new ActionDefinition("insert-image", "Format", "Insérer une image", null),
             new ActionDefinition("insert-rule", "Format", "Ligne horizontale", null),
             new ActionDefinition("insert-separator", "Format", "Séparateur de scène", null),
             new ActionDefinition("page-break", "Mise en page", "Saut de page", "Ctrl+Return"),
+            new ActionDefinition("help", "Aide", "Aide de la page", "F1"), // la sainte touche (21/12, Rémi)
             new ActionDefinition("preferences", "Fichier", "Préférences de l'application", "F12"), // F12 d'office (29/10, Rémi)
             new ActionDefinition("print-preview", "Prépresse", "Aperçu des pages", "Ctrl+Alt+P"), // le ruban (onglet Prépresse, ex-Composition, 29/10), plus le menu (22/09)
             new ActionDefinition("print", "Fichier", "Imprimer", "Ctrl+P"),
-            new ActionDefinition("export-epub", "Fichier", "Créer un EPUB", null),
+            new ActionDefinition("export-epub", "Fichier", "Export rapide EPUB", null),
             new ActionDefinition("session-goal", "Écriture", "Lancer un sprint", null),
             new ActionDefinition("toggle-binder", "Affichage", "Afficher la Pile", "Ctrl+D1"),
             new ActionDefinition("toggle-inspector", "Affichage", "Afficher l'inspecteur", "Ctrl+D2"),
@@ -194,6 +204,18 @@ namespace Marabook.Settings
         // le mode classique (RichTextBox) a été retiré le 13/09.
         public static bool DraftView; // axe d'affichage : Brouillon plutôt que Pages
         public static string AccentColor;    // "#RRGGBB", null = default indigo
+        /// <summary>Le skin de l'application (2.0.0, 21/11) : une clé de Model.Skins ; null = « modern ».</summary>
+        public static string Skin;
+        /// <summary>La seconde couleur de « Gradient Garden » : "#RRGGBB", null = automatique.</summary>
+        public static string SkinAccent2;
+        /// <summary>Les options des skins « Museum » (24/11) : la couleur de fond ("#RRGGBB", null =
+        /// celle du skin) et l'effet verre (0 à 100, -1 = celui du skin).</summary>
+        public static string SkinBackground;
+        public static int SkinGlass = -1;
+        /// <summary>Le flou derrière le verre des skins « Museum » (24/11) : 0 à 24 px, -1 = celui du skin.</summary>
+        public static int SkinBlur = -1;
+        /// <summary>« Arrondi des angles » (24/11) : ce par quoi le rayon de chaque coin est multiplié — 0 (angles droits) à 2, 1 = le dessin d'origine.</summary>
+        public static double CornerScale = 1.0;
         // Les styles globaux (22/09) : la feuille de Préférences › Styles
         // globaux (séparateur de scène compris) et son empreinte — null tant
         // qu'aucun projet ne l'a semée (Settings.GlobalStyles).
@@ -206,20 +228,102 @@ namespace Marabook.Settings
         public static string Profile;
         /// <summary>Les fonctionnalités décochées du profil « Moi-même » (clés de Profiles.Features).</summary>
         public static HashSet<string> HiddenFeatures = new HashSet<string>();
+        /// <summary>Les sections de la Pile que l'utilisateur a laissées repliées (26/12). Null : il n'y a encore
+        /// touché à aucune — toute première ouverture, ou réglages d'avant cette clé : « Outils » est alors repliée.
+        /// Seul un clic sur le nom d'une section s'y range ; une section dépliée d'office pour montrer une page non.</summary>
+        public static List<string> PileCollapsed;
+
+        /// <summary>Les sections repliées au lancement : l'état laissé par l'utilisateur, sinon « Outils ».
+        /// Un nom que cette version ne connaît pas est ignoré.</summary>
+        public static List<string> PileCollapsedAtStart(IList<string> known)
+        {
+            var list = new List<string>();
+            if (PileCollapsed == null) { if (known.Contains("Outils")) list.Add("Outils"); return list; }
+            foreach (var name in PileCollapsed) if (known.Contains(name) && !list.Contains(name)) list.Add(name);
+            return list;
+        }
+
+        /// <summary>Un clic sur le nom d'une section : son état, replié ou ouvert, se range (les autres gardent le leur).</summary>
+        public static void RememberPileSection(string name, bool collapsed, IList<string> known)
+        {
+            var list = PileCollapsedAtStart(known);
+            list.Remove(name);
+            if (collapsed) list.Add(name);
+            PileCollapsed = list;
+        }
+
+        /// <summary>L'Univers est ouvert pour de bon (26/12) : cinq fiches de personnages ont été créées en profil Écrivain·e (UniverseLock).</summary>
+        public static bool UniverseUnlocked;
         public static string DefaultAuthor = "";
         public static string DefaultPublisher = "";
         public static string DefaultCollection = "";
         public static bool WhitePaperInDark; // keep white pages under the dark theme
         public static bool StatsExpanded;    // « Statistiques » accordion of the inspector
+
+        /// <summary>Les sections DÉPLIÉES du panneau « Image » du rail (05/12),
+        /// par leurs clés séparées de virgules : « Cadre » et « Légende et
+        /// description » d'office, le reste se déplie à la demande.</summary>
+        public static string ImageFolds = DefaultImageFolds;
+        public const string DefaultImageFolds = "frame,texts";
+
+        public static bool ImageFoldOpen(string key)
+        {
+            foreach (var open in (ImageFolds ?? "").Split(','))
+                if (open.Length > 0 && open == key) return true;
+            return false;
+        }
+
+        public static void SetImageFold(string key, bool open)
+        {
+            var keys = new List<string>();
+            foreach (var kept in (ImageFolds ?? "").Split(','))
+                if (kept.Length > 0 && kept != key && !keys.Contains(kept)) keys.Add(kept);
+            if (open) keys.Add(key);
+            ImageFolds = string.Join(",", keys.ToArray());
+        }
         public static bool ShowAnnotations = true; // teintes + bulles de révision
+        /// <summary>Le nom sous lequel on rend ses relectures (2.0.0) : demandé à la première
+        /// relecture ouverte, proposé aux suivantes.</summary>
+        public static string ReviewerName = "";
+        /// <summary>Les largeurs des volets de la fenêtre de relecture (écrits à gauche, remarques à droite).</summary>
+        public static double ReviewLeftWidth = 240, ReviewRightWidth = 340;
         public static bool ShowLooseLines;         // lignes lâches signalées à l'écran (09/10) — CACHÉES par défaut, opt-in (13/10) : clé « looseLinesVisible », l'ancienne « showLooseLines » (vraie d'office) est ignorée
         public static bool ShowWidowMarks = true;  // les marqueurs de veuves et d'orphelines (Mise en page › Veuves/Orphelines, 29/10) — visibles par défaut ; l'affichage seul, jamais la composition
         public static bool ImageGrid;               // grille de placement des images (0.50.0)
+        /// <summary>LIER LES IMAGES INSÉRÉES À LEUR FICHIER (lot E, 07/12) : éteint d'office. Allumé, une image
+        /// insérée dans un écrit depuis un fichier retient son chemin — Marabook voit quand il change.</summary>
+        public static bool LinkImages;
         // Les [[liens]] du texte (18/09) : marques visibles et texte du lien
         // en évidence, ou marques masquées (défaut). Jamais persisté : chaque
         // session repart cachée, l'insertion d'un lien les montre.
         public static bool ShowLinks;
         public static bool LoadedFromFile; // vrai quand Load a lu un fichier (la sonde distingue un défaut d'un choix enregistré)
+        public static bool CalculatorPinned;     // le Calculateur de dates tient un onglet du rail (14/11) — à la demande par défaut
+        // La bibliothèque des fiches (21/11) : en liste compacte plutôt qu'en tuiles, et le tri
+        // retenu PAR CATÉGORIE (clé = id de la catégorie d'ensemble ; "" = le tri d'office).
+        // Les forces du Graphe relationnel (21/11) : 1 = d'office.
+        public static double GraphSpacing = 1, GraphRepulsion = 1, GraphGravity = 1;
+        public static GraphForces GraphForcesNow { get { return new GraphForces { Spacing = GraphSpacing, Repulsion = GraphRepulsion, Gravity = GraphGravity }.Clean(); } }
+        public static bool LibraryList;
+        // LE TABLEAU (outliner, 21/11) : montré à la place des cartes ; une ligne par scène.
+        public static bool OutlinerShown;
+        public static bool OutlinerScenes = true;
+        public static Dictionary<string, int> LibrarySorts = new Dictionary<string, int>();
+        public const int LibrarySortsKept = 200;
+
+        public static int LibrarySortFor(string categoryId)
+        {
+            int index;
+            if (categoryId != null && LibrarySorts.TryGetValue(categoryId, out index)) return index;
+            return LibrarySorts.TryGetValue("", out index) ? index : 0;
+        }
+
+        public static void RememberLibrarySort(string categoryId, int index)
+        {
+            if (index < 0) return;
+            if (LibrarySorts.Count >= LibrarySortsKept && !LibrarySorts.ContainsKey(categoryId ?? "")) return;
+            LibrarySorts[categoryId ?? ""] = index;
+        }
         public static bool LexiconPinned = true; // le panneau Lexique tient un onglet du rail (18/09) — épinglé par défaut (1.0.5-a)
         public static bool ProofEnabled = true; // vérification continue (Révision)
         public static int SnapshotCap = 20;        // instantanés gardés par item (b38, 5–100)
@@ -258,7 +362,56 @@ namespace Marabook.Settings
         // l'entrée des tuiles, la glissade de la Pile et celle de la colonne de
         // droite. Décochée, tout se pose d'un coup.
         public static bool Animations = true;
+        /// <summary>Le dernier onglet visité des Préférences (son titre) : elles rouvrent dessus (26/11).</summary>
+        public static string PreferencesTab;
+        /// <summary>Les réglages de chaque carte (lot 13, 16/11, Rémi : « que le logiciel se souvienne des
+        /// outils et réglages de la carte entre les visites ») : par identifiant de carte, ce qui n'est pas
+        /// le contenu du projet — l'outil en main, les filtres, le ciel, la vue. Les plus anciennes s'effacent.</summary>
+        public static Dictionary<string, Dictionary<string, object>> MapStates = new Dictionary<string, Dictionary<string, object>>();
+        public static List<string> MapStateOrder = new List<string>();
+        public const int MapStatesKept = 120;
+
+        public static void RememberMapState(string id, Dictionary<string, object> state)
+        {
+            if (string.IsNullOrEmpty(id) || state == null) return;
+            MapStates[id] = state;
+            MapStateOrder.Remove(id);
+            MapStateOrder.Add(id);
+            while (MapStateOrder.Count > MapStatesKept) { MapStates.Remove(MapStateOrder[0]); MapStateOrder.RemoveAt(0); }
+        }
         public static bool SoundsEnabled = true; // les trois sons (succès, enregistrement, rapport d'erreur) — 1.1.0, 31/10
+        /// <summary>« Augmenter le contraste » (Préférences › Accessibilité, 22/11) : encres, filets et accent renforcés.</summary>
+        public static bool HighContrast;
+        // Les autres réglages d'accessibilité (22/11, Rémi) — TOUS éteints d'office.
+        /// <summary>Le zoom de toute l'interface : 1 (d'office) à 2.</summary>
+        public static double UiZoom = 1.0;
+        public const double UiZoomMin = 1.0, UiZoomMax = 2.0;
+        /// <summary>Un cadre épais autour de ce qui a le clavier, quand on navigue au clavier.</summary>
+        public static bool FocusVisible;
+        /// <summary>Le texte de l'éditeur dit à un lecteur d'écran (annonces au fil du curseur).</summary>
+        public static bool ScreenReader;
+        /// <summary>Vert, orange et rouge « de sens » remplacés par des teintes que les daltoniens distinguent, doublées d'un signe.</summary>
+        public static bool ColorBlindSafe;
+        /// <summary>La police de l'interface, parmi celles du système ; null = celle de Marabook (ou du skin).</summary>
+        public static string UiFont;
+        /// <summary>Le curseur de l'éditeur, plus épais.</summary>
+        /// <summary>« Lire à voix haute » dans le clic droit du texte (30/11,
+        /// Rémi) : éteint d'office — l'entrée du menu Édition reste.</summary>
+        public static bool ReadAloudInMenu;
+        public static bool ThickCaret;
+        /// <summary>Le curseur de l'éditeur ne clignote pas.</summary>
+        public static bool SteadyCaret;
+        /// <summary>Les liens du texte (fiches, dates) soulignés à l'écran, en plus de leur couleur.</summary>
+        public static bool UnderlineLinks;
+
+        public static double ClampZoom(double zoom)
+        {
+            if (double.IsNaN(zoom) || zoom < UiZoomMin) return UiZoomMin;
+            if (zoom > UiZoomMax) return UiZoomMax;
+            return Math.Round(zoom * 20) / 20; // par pas de 5 %
+        }
+        /// <summary>Les « Liens utiles » ajoutés par l'auteur dans WGYC (Atelier, 22/11) : { titre, adresse }.</summary>
+        public static List<string[]> UsefulLinks = new List<string[]>();
         // Les derniers caractères spéciaux insérés (tiroir du ruban, 0.50.0).
         public static List<string> RecentSpecialChars = new List<string>();
 
@@ -473,6 +626,11 @@ namespace Marabook.Settings
         // d'obtention « yyyy-MM-dd HH:mm » ; plus les compteurs que le projet
         // ne porte pas (suppressions, jours d'usage consécutifs).
         public static Dictionary<string, string> Achievements = new Dictionary<string, string>();
+        /// <summary>LE SÉSAME dit (25/11/2026) : tous les skins — et, à terme, tout ce qui se débloque hors
+        /// succès — sont ouverts. Ce n'est pas un succès : « Réinitialiser les succès » n'y touche pas.</summary>
+        public static bool EverythingUnlocked;
+        /// <summary>Vrai tant que ce skin est verrouillé pour l'auteur.</summary>
+        public static bool SkinLocked(string id) { return Model.Skins.Locked(id, Achievements.Keys, EverythingUnlocked); }
         public static int PermanentlyDeleted; // corbeille vidée, descendants compris
         public static string UsageLastDay; // "yyyy-MM-dd"
         public static int UsageStreak;
@@ -610,8 +768,10 @@ namespace Marabook.Settings
                     Shortcuts = new Dictionary<string, string>();
                     foreach (var kv in shortcuts)
                         if (kv.Value is string) Shortcuts[kv.Key] = (string)kv.Value;
+                    // « Compiler les écrits » n'existe plus (refonte de l'export, 18/11) : son raccourci personnalisé non plus.
+                    Shortcuts.Remove("compile");
                 }
-                DarkTheme = Json.AsBool(Json.Field(root, "darkTheme"), false);
+                DarkTheme =Json.AsBool(Json.Field(root, "darkTheme"), false);
                 BinderVisible = Json.AsBool(Json.Field(root, "binderVisible"), true);
                 RailLocked = Json.AsBool(Json.Field(root, "railLocked"), false);
                 var rightPanel = Json.AsString(Json.Field(root, "rightPanel"));
@@ -636,6 +796,18 @@ namespace Marabook.Settings
                 ShowRulers = Json.AsBool(Json.Field(root, "rulers"), false);
                 DraftView = Json.AsBool(Json.Field(root, "draftView"), false);
                 AccentColor = Json.AsString(Json.Field(root, "accentColor"));
+                Skin = Json.AsString(Json.Field(root, "skin"));
+                if (Skin != null && Model.Skins.Normalize(Skin) == Model.Skins.Modern) Skin = null;
+                SkinAccent2 = Json.AsString(Json.Field(root, "skinAccent2"));
+                if (!Model.Skins.IsHex(SkinAccent2)) SkinAccent2 = null;
+                SkinBackground = Json.AsString(Json.Field(root, "skinBackground"));
+                if (!Model.Skins.IsHex(SkinBackground)) SkinBackground = null;
+                SkinGlass = Json.AsInt(Json.Field(root, "skinGlass"), -1);
+                if (SkinGlass < 0 || SkinGlass > 100) SkinGlass = -1;
+                SkinBlur = Json.AsInt(Json.Field(root, "skinBlur"), -1);
+                if (SkinBlur < 0 || SkinBlur > 24) SkinBlur = -1;
+                CornerScale = Json.AsDouble(Json.Field(root, "cornerScale"), 1.0);
+                if (double.IsNaN(CornerScale) || CornerScale < 0 || CornerScale > 2) CornerScale = 1.0;
                 var globalStyles = Json.Field(root, "globalStyles");
                 GlobalStyles = globalStyles != null ? Persistence.PlotFile.ReadStylesNode(globalStyles) : null;
                 if (GlobalStyles != null) GlobalStyles.EnsureFootnoteStyle(); // réglages d'avant la 0.50.0
@@ -643,19 +815,75 @@ namespace Marabook.Settings
                 var profile = Json.AsString(Json.Field(root, "profile"));
                 Profile = profile != null && Profiles.Find(profile) != null ? profile : null;
                 Profiles.LoadHidden(Json.AsStringList(Json.Field(root, "hiddenFeatures")));
+                UniverseUnlocked = Json.AsBool(Json.Field(root, "universeUnlocked"), false);
+                PileCollapsed = Json.Field(root, "pileCollapsed") == null ? null : Json.AsStringList(Json.Field(root, "pileCollapsed")) ?? new List<string>();
                 DefaultAuthor = Json.AsString(Json.Field(root, "defaultAuthor")) ?? "";
                 DefaultPublisher = Json.AsString(Json.Field(root, "defaultPublisher")) ?? "";
                 DefaultCollection = Json.AsString(Json.Field(root, "defaultCollection")) ?? "";
                 PublishDefaults();
                 WhitePaperInDark = Json.AsBool(Json.Field(root, "whitePaperInDark"), false);
                 StatsExpanded = Json.AsBool(Json.Field(root, "statsExpanded"), false);
+                ImageFolds = Json.AsString(Json.Field(root, "imageFolds")) ?? DefaultImageFolds;
                 ShowAnnotations = Json.AsBool(Json.Field(root, "showAnnotations"), true);
+                ReviewerName = Json.AsString(Json.Field(root, "reviewerName")) ?? "";
+                ReviewLeftWidth = Json.AsDouble(Json.Field(root, "reviewLeftWidth"), 240);
+                ReviewRightWidth = Json.AsDouble(Json.Field(root, "reviewRightWidth"), 340);
                 ShowLooseLines = Json.AsBool(Json.Field(root, "looseLinesVisible"), false);
                 ShowWidowMarks = Json.AsBool(Json.Field(root, "widowMarksVisible"), true);
                 Animations = Json.AsBool(Json.Field(root, "animations"), true);
+                PreferencesTab = Json.AsString(Json.Field(root, "preferencesTab"));
+                MapStates = new Dictionary<string, Dictionary<string, object>>();
+                MapStateOrder = new List<string>();
+                var mapStates = Json.AsList(Json.Field(root, "mapStates"));
+                if (mapStates != null)
+                    foreach (var entry in mapStates)
+                    {
+                        var state = Json.AsObject(entry);
+                        var mapId = state == null ? null : Json.AsString(Json.Field(state, "id"));
+                        if (string.IsNullOrEmpty(mapId) || MapStates.ContainsKey(mapId)) continue;
+                        MapStates[mapId] = state;
+                        MapStateOrder.Add(mapId);
+                    }
                 SoundsEnabled = Json.AsBool(Json.Field(root, "sounds"), true);
+                HighContrast = Json.AsBool(Json.Field(root, "highContrast"), false);
+                UiZoom = ClampZoom(Json.AsDouble(Json.Field(root, "uiZoom"), 1.0));
+                FocusVisible = Json.AsBool(Json.Field(root, "focusVisible"), false);
+                ScreenReader = Json.AsBool(Json.Field(root, "screenReader"), false);
+                ColorBlindSafe = Json.AsBool(Json.Field(root, "colorBlindSafe"), false);
+                UiFont = Json.AsString(Json.Field(root, "uiFont"));
+                if (string.IsNullOrWhiteSpace(UiFont)) UiFont = null;
+                ThickCaret = Json.AsBool(Json.Field(root, "thickCaret"), false);
+                ReadAloudInMenu = Json.AsBool(Json.Field(root, "readAloudInMenu"), false);
+                SteadyCaret = Json.AsBool(Json.Field(root, "steadyCaret"), false);
+                UnderlineLinks = Json.AsBool(Json.Field(root, "underlineLinks"), false);
+                Model.ColorPalette.FromJson(Json.Field(root, "palette"), Json.Field(root, "paletteDismissed"));
+                UsefulLinks = new List<string[]>();
+                var usefulLinks = Json.AsList(Json.Field(root, "usefulLinks"));
+                if (usefulLinks != null)
+                    foreach (var link in usefulLinks)
+                    {
+                        var linkTitle = Json.AsString(Json.Field(link, "title"));
+                        var linkUrl = Json.AsString(Json.Field(link, "url"));
+                        if (!string.IsNullOrWhiteSpace(linkTitle) && !string.IsNullOrWhiteSpace(linkUrl)) UsefulLinks.Add(new[] { linkTitle.Trim(), linkUrl.Trim() });
+                    }
                 ImageGrid = Json.AsBool(Json.Field(root, "imageGrid"), false);
+                LinkImages = Json.AsBool(Json.Field(root, "linkImages"), false);
                 LexiconPinned = Json.AsBool(Json.Field(root, "lexiconPinned"), true);
+                CalculatorPinned = Json.AsBool(Json.Field(root, "calculatorPinned"), false);
+                LibraryList = Json.AsBool(Json.Field(root, "libraryList"), false);
+                OutlinerShown = Json.AsBool(Json.Field(root, "outlinerShown"), false);
+                OutlinerScenes = Json.AsBool(Json.Field(root, "outlinerScenes"), true);
+                GraphSpacing = GraphForces.Clamp(Json.AsDouble(Json.Field(root, "graphSpacing"), 1));
+                GraphRepulsion = GraphForces.Clamp(Json.AsDouble(Json.Field(root, "graphRepulsion"), 1));
+                GraphGravity = GraphForces.Clamp(Json.AsDouble(Json.Field(root, "graphGravity"), 1));
+                LibrarySorts = new Dictionary<string, int>();
+                var librarySorts = Json.AsObject(Json.Field(root, "librarySorts"));
+                if (librarySorts != null)
+                    foreach (var pair in librarySorts)
+                    {
+                        var sortIndex = (int)Json.AsDouble(pair.Value, 0);
+                        if (sortIndex >= 0 && sortIndex < 16 && LibrarySorts.Count < LibrarySortsKept) LibrarySorts[pair.Key] = sortIndex;
+                    }
                 LoadedFromFile = true;
                 ProofEnabled = Json.AsBool(Json.Field(root, "proofEnabled"), true);
                 SnapshotCap = (int)Json.AsDouble(Json.Field(root, "snapshotCap"), 20);
@@ -778,7 +1006,16 @@ namespace Marabook.Settings
                         var id = Model.Achievements.RenamedIds.TryGetValue(pair.Key, out renamed) ? renamed : pair.Key;
                         Achievements[id] = (string)pair.Value;
                     }
+                    // L'ancien « complexe-de-dieu » valait pour deux succès (01/12/2026) : sans le nom
+                    // d'auteur du secret, c'est le classique qui avait été gagné — « Doppelgänger ».
+                    string godDate;
+                    if (Achievements.TryGetValue(Model.Achievements.GodComplex, out godDate) && !Model.Achievements.IsGodName(DefaultAuthor))
+                    {
+                        Achievements.Remove(Model.Achievements.GodComplex);
+                        Achievements[Model.Achievements.Doppelganger] = godDate;
+                    }
                 }
+                EverythingUnlocked = Json.AsBool(Json.Field(root, "everythingUnlocked"), false);
                 PermanentlyDeleted = (int)Json.AsDouble(Json.Field(root, "permanentlyDeleted"), 0);
                 UsageLastDay = Json.AsString(Json.Field(root, "usageLastDay"));
                 UsageStreak = (int)Json.AsDouble(Json.Field(root, "usageStreak"), 0);
@@ -814,9 +1051,17 @@ namespace Marabook.Settings
                 root["rulers"] = ShowRulers;
                 root["draftView"] = DraftView;
                 if (AccentColor != null) root["accentColor"] = AccentColor;
+                if (Skin != null) root["skin"] = Skin;
+                if (SkinAccent2 != null) root["skinAccent2"] = SkinAccent2;
+                if (SkinBackground != null) root["skinBackground"] = SkinBackground;
+                if (SkinGlass >= 0) root["skinGlass"] = SkinGlass;
+                if (SkinBlur >= 0) root["skinBlur"] = SkinBlur;
+                if (Math.Abs(CornerScale - 1.0) > 0.001) root["cornerScale"] = CornerScale;
                 if (GlobalStyles != null) root["globalStyles"] = Persistence.PlotFile.BuildStyles(GlobalStyles);
                 if (GlobalStylesStamp.Length > 0) root["globalStylesStamp"] = GlobalStylesStamp;
                 if (Profile != null) root["profile"] = Profile;
+                if (UniverseUnlocked) root["universeUnlocked"] = true;
+                if (PileCollapsed != null) root["pileCollapsed"] = new List<object>(PileCollapsed.ToArray()); // même vide : « tout ouvert » est un état laissé
                 if (HiddenFeatures.Count > 0) root["hiddenFeatures"] = new List<object>(new List<string>(HiddenFeatures).ToArray());
                 if (DefaultAuthor.Length > 0) root["defaultAuthor"] = DefaultAuthor;
                 if (DefaultPublisher.Length > 0) root["defaultPublisher"] = DefaultPublisher;
@@ -824,13 +1069,60 @@ namespace Marabook.Settings
                 PublishDefaults();
                 root["whitePaperInDark"] = WhitePaperInDark;
                 root["statsExpanded"] = StatsExpanded;
+                root["imageFolds"] = ImageFolds ?? "";
                 root["showAnnotations"] = ShowAnnotations;
+                if (!string.IsNullOrEmpty(ReviewerName)) root["reviewerName"] = ReviewerName;
+                root["reviewLeftWidth"] = ReviewLeftWidth;
+                root["reviewRightWidth"] = ReviewRightWidth;
                 root["looseLinesVisible"] = ShowLooseLines;
                 root["widowMarksVisible"] = ShowWidowMarks;
                 root["animations"] = Animations;
+                if (!string.IsNullOrEmpty(PreferencesTab)) root["preferencesTab"] = PreferencesTab;
+                if (MapStateOrder.Count > 0)
+                {
+                    var mapStates = new List<object>();
+                    foreach (var mapId in MapStateOrder)
+                    {
+                        Dictionary<string, object> state;
+                        if (!MapStates.TryGetValue(mapId, out state)) continue;
+                        state["id"] = mapId;
+                        mapStates.Add(state);
+                    }
+                    root["mapStates"] = mapStates;
+                }
                 root["sounds"] = SoundsEnabled;
+                if (HighContrast) root["highContrast"] = true;
+                if (UiZoom > 1.001) root["uiZoom"] = UiZoom;
+                if (FocusVisible) root["focusVisible"] = true;
+                if (ScreenReader) root["screenReader"] = true;
+                if (ColorBlindSafe) root["colorBlindSafe"] = true;
+                if (UiFont != null) root["uiFont"] = UiFont;
+                if (ThickCaret) root["thickCaret"] = true;
+                if (ReadAloudInMenu) root["readAloudInMenu"] = true;
+                if (SteadyCaret) root["steadyCaret"] = true;
+                if (UnderlineLinks) root["underlineLinks"] = true;
+                if (Model.ColorPalette.Custom.Count > 0) root["palette"] = Model.ColorPalette.ToJson();
+                if (Model.ColorPalette.Dismissed.Count > 0) root["paletteDismissed"] = new List<object>(new List<string>(Model.ColorPalette.Dismissed).ToArray());
+                if (UsefulLinks.Count > 0)
+                {
+                    var usefulLinks = new List<object>();
+                    foreach (var link in UsefulLinks) usefulLinks.Add(new Dictionary<string, object> { { "title", link[0] }, { "url", link[1] } });
+                    root["usefulLinks"] = usefulLinks;
+                }
                 root["imageGrid"] = ImageGrid;
+                if (LinkImages) root["linkImages"] = true;
                 root["lexiconPinned"] = LexiconPinned;
+                if (CalculatorPinned) root["calculatorPinned"] = true;
+                if (LibraryList) root["libraryList"] = true;
+                if (OutlinerShown) root["outlinerShown"] = true;
+                if (!OutlinerScenes) root["outlinerScenes"] = false;
+                if (!GraphForcesNow.IsDefault) { root["graphSpacing"] = GraphSpacing; root["graphRepulsion"] = GraphRepulsion; root["graphGravity"] = GraphGravity; }
+                if (LibrarySorts.Count > 0)
+                {
+                    var librarySorts = new Dictionary<string, object>();
+                    foreach (var pair in LibrarySorts) librarySorts[pair.Key] = pair.Value;
+                    root["librarySorts"] = librarySorts;
+                }
                 root["proofEnabled"] = ProofEnabled;
                 root["snapshotCap"] = SnapshotCap;
                 root["tabsEnabled"] = TabsEnabled;
@@ -889,6 +1181,7 @@ namespace Marabook.Settings
                 }
                 if (Achievements.Count > 0)
                     root["achievements"] = new Dictionary<string, object>(ToObjectDict(Achievements));
+                if (EverythingUnlocked) root["everythingUnlocked"] = true;
                 if (PermanentlyDeleted > 0) root["permanentlyDeleted"] = PermanentlyDeleted;
                 if (UsageLastDay != null) root["usageLastDay"] = UsageLastDay;
                 if (UsageStreak > 0) root["usageStreak"] = UsageStreak;
@@ -942,6 +1235,7 @@ namespace Marabook.Settings
                 else if (p == "OemMinus") parts[i] = "-";
                 else if (p == "OemComma") parts[i] = ",";
                 else if (p == "OemPeriod") parts[i] = ".";
+                else if (p == "Oem8") parts[i] = "!";
                 else if (p.Length == 2 && p[0] == 'D' && char.IsDigit(p[1])) parts[i] = p[1].ToString();
             }
             return string.Join("+", parts);
@@ -967,6 +1261,7 @@ namespace Marabook.Settings
                 else if (p == "OemMinus") key = "-";
                 else if (p == "OemComma") key = ",";
                 else if (p == "OemPeriod") key = ".";
+                else if (p == "Oem8") key = "!";
                 else if (p.Length == 2 && p[0] == 'D' && char.IsDigit(p[1])) key = p[1].ToString();
                 else if (p.Length > 0) key = p;
             }

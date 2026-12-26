@@ -180,7 +180,10 @@ namespace Marabook.Tests
             try
             {
                 var project = Project.CreateNew();
-                var orphan = project.AddImage(Pixel, ".png");
+                // Deux images DIFFÉRENTES : depuis le lot A des images (05/12), les mêmes octets ne font qu'une image.
+                var other = (byte[])Pixel.Clone();
+                other[other.Length - 1] ^= 0xFF;
+                var orphan = project.AddImage(other, ".png");
                 var used = project.AddImage(Pixel, ".png");
                 var text = project.Category(Project.KeyWritings).Children[0];
                 text.Document = TextDocument.FromPlainText("Voici une image :");

@@ -15,6 +15,10 @@ namespace Marabook.Model
         public const string Replace = "auto:replace";
         public const string Restore = "auto:restore";
         public const string Daily = "auto:daily";
+        /// <summary>Le texte tel qu'il est parti en relecture (2.0.0) : jamais
+        /// automatique, et jamais évincé tant que son envoi existe — les
+        /// retours des relecteurs s'y accrochent.</summary>
+        public const string Review = "review:send";
 
         public static bool IsAutomatic(string origin)
         {
@@ -30,6 +34,7 @@ namespace Marabook.Model
                 case Replace: return "Avant remplacement";
                 case Restore: return "Avant restauration";
                 case Daily: return "Première modification du jour";
+                case Review: return "Envoyé en relecture";
                 default: return IsAutomatic(origin) ? "Automatique" : "Manuel";
             }
         }
@@ -156,6 +161,9 @@ namespace Marabook.Model
                 hash = Mix(hash, annotation.Id);
                 hash = Mix(hash, annotation.Text);
                 hash = Mix(hash, annotation.Resolved ? "r" : "o");
+                // v47 : la nature et l'auteur, seulement s'ils sont dits — l'empreinte d'un document d'avant ne bouge pas.
+                if (!string.IsNullOrEmpty(annotation.Kind)) hash = Mix(hash, "k" + annotation.Kind);
+                if (!string.IsNullOrEmpty(annotation.Author)) hash = Mix(hash, "a" + annotation.Author);
             }
             hash = Mix(hash, document.LineSpacing.ToString(System.Globalization.CultureInfo.InvariantCulture)); // v28 (revue 22/09)
             return unchecked((long)hash);
@@ -223,6 +231,37 @@ namespace Marabook.Model
             project.Snapshots.Add(snapshot);
             Trim(project, item.Id, cap);
             return snapshot;
+        }
+
+        /// <summary>La moitié LOURDE d'une capture (21/11) : sérialiser le
+        /// document, compter ses mots, prendre son empreinte. Ne touche pas au
+        /// projet : peut tourner hors du fil d'interface sur un document que
+        /// plus rien ne modifie (un point d'annulation).</summary>
+        public static Snapshot Prepare(BinderItem item, TextDocument document, string label, string origin)
+        {
+            if (item == null || document == null || item.Kind != ItemKind.Text) return null;
+            return new Snapshot
+            {
+                ItemId = item.Id,
+                Date = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                Label = label ?? "",
+                Origin = origin ?? SnapshotOrigin.Manual,
+                Words = Correction.TextStats.Compute(document.ToPlainText()).Words,
+                Fingerprint = DocumentFingerprint(document),
+                Data = Encoding.UTF8.GetBytes(Persistence.PlotFile.SerializeDocument(document))
+            };
+        }
+
+        /// <summary>La moitié légère : ranger l'instantané préparé — rien s'il
+        /// redit le dernier — puis appliquer le plafond. Vrai s'il est entré.</summary>
+        public static bool Commit(Project project, Snapshot prepared, int cap)
+        {
+            if (project == null || prepared == null) return false;
+            var latest = Latest(project, prepared.ItemId);
+            if (latest != null && latest.Fingerprint == prepared.Fingerprint) return false;
+            project.Snapshots.Add(prepared);
+            Trim(project, prepared.ItemId, cap);
+            return true;
         }
 
         /// <summary>Vrai si un instantané existe déjà aujourd'hui pour l'item
@@ -295,7 +334,11 @@ namespace Marabook.Model
                 Snapshot victim = null;
                 for (var i = 0; i < mine.Count - 1 && victim == null; i++)
                     if (mine[i].IsAutomatic) victim = mine[i];
-                if (victim == null) victim = mine[0];
+                // Une version d'envoi en relecture n'est jamais évincée (2.0.0) :
+                // les retours s'y accrochent. Rien d'autre à évincer : on s'arrête là.
+                for (var i = 0; i < mine.Count - 1 && victim == null; i++)
+                    if (mine[i].Origin != SnapshotOrigin.Review) victim = mine[i];
+                if (victim == null) return removed;
                 project.Snapshots.Remove(victim);
                 removed++;
             }
@@ -308,17 +351,23 @@ namespace Marabook.Model
             return project.Snapshots.RemoveAll(delegate(Snapshot s) { return s.IsAutomatic && (itemId == null || s.ItemId == itemId); });
         }
 
-        /// <summary>Purge explicite : tous les instantanés d'un item.</summary>
+        // LES VERSIONS D'ENVOI EN RELECTURE NE SE PURGENT PAS À LA MAIN (24/12/2026). Elles sont le texte EXACT
+        // qu'un relecteur a reçu : ses remarques s'y affichent à leur place, et « Réécrire le fichier » les relit.
+        // Une purge (« toutes les versions de cet écrit », « plus de 30 jours ») les emportait : les retours
+        // n'avaient plus de texte où se montrer, et le fichier réécrit prenait le texte du JOUR. Elles partent
+        // avec leur envoi (ReviewFlow), jamais autrement — comme Trim les épargnait déjà.
+
+        /// <summary>Purge explicite : tous les instantanés d'un item, sauf ses versions d'envoi en relecture.</summary>
         public static int PurgeItem(Project project, string itemId)
         {
-            return project.Snapshots.RemoveAll(delegate(Snapshot s) { return s.ItemId == itemId; });
+            return project.Snapshots.RemoveAll(delegate(Snapshot s) { return s.ItemId == itemId && s.Origin != SnapshotOrigin.Review; });
         }
 
-        /// <summary>Purge explicite : tout ce qui a plus de days jours.</summary>
+        /// <summary>Purge explicite : tout ce qui a plus de days jours, sauf les versions d'envoi en relecture.</summary>
         public static int PurgeOlderThan(Project project, int days)
         {
             var limit = DateTime.Now.AddDays(-days).ToString("yyyy-MM-dd HH:mm:ss");
-            return project.Snapshots.RemoveAll(delegate(Snapshot s) { return string.CompareOrdinal(s.Date, limit) < 0; });
+            return project.Snapshots.RemoveAll(delegate(Snapshot s) { return string.CompareOrdinal(s.Date, limit) < 0 && s.Origin != SnapshotOrigin.Review; });
         }
 
         /// <summary>Le poids en octets des instantanés d'un item (ou de tous).</summary>

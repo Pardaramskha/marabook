@@ -107,6 +107,9 @@ namespace Marabook.App
                 + "textuelle simple et efficace.",
                 "La police est déterminée automatiquement dans le mode Vue Wiki — libre à vous "
                 + "d'écrire votre propre wiki.",
+                "Le bouton « § » pose une section personnalisée, que Marabook tient à jour : l'agrégat, "
+                + "une liste des fiches dont un champ cite celle-ci (les habitants d'une ville, les "
+                + "locuteurs d'une langue). Elle se lit en bloc dans le texte et se retouche dans la vue miroir.",
                 "Utilisez les fonctions de prévisualisation pour voir où vous en êtes, ou lisez "
                 + "une brève documentation sur le markdown :"
             }, "docs.framasoft.org — le markdown en bref", "https://docs.framasoft.org/fr/grav/markdown.html");

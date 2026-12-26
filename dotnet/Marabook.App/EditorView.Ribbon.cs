@@ -29,7 +29,7 @@ namespace Marabook.App
         {
             var bar = new Border
             {
-                Background = Chrome.BarBg,
+                [!Border.BackgroundProperty] = Skin.BarBinding,
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(0, 0, 0, 1)
             };
@@ -74,7 +74,7 @@ namespace Marabook.App
 
             var manageStyles = new Button
             {
-                Content = new TextBlock { Text = "Aa  Gestion des styles…", FontSize = 12, FontWeight = FontWeight.SemiBold },
+                Content = new TextBlock { Text = "Aa  Gestion des styles…", FontSize = 12, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, // des points de suspension quand la police du skin le fait déborder (26/11)
                 [ToolTip.TipProperty] = "Gestion des styles…",
                 Width = 150,
                 Height = 26,
@@ -479,6 +479,15 @@ namespace Marabook.App
             return rest;
         }
 
+        private RibbonStrip _ribbonStrip; // la bande des onglets : menu « … », axe d'affichage en icônes (26/12)
+        internal RibbonStrip RibbonStripForProbe { get { return _ribbonStrip; } }
+
+        /// <summary>Le panneau d'outils de l'onglet actif (sonde, et pour montrer un contrôle parti dans le volet).</summary>
+        internal RibbonPanel ActiveRibbonPanelForProbe
+        {
+            get { var tab = _ribbonTabs == null ? null : _ribbonTabs.SelectedItem as TabItem; return tab == null ? null : tab.Content as RibbonPanel; }
+        }
+
         /// <summary>La rangée d'onglets du ruban et l'axe d'affichage, posés
         /// dans la barre.</summary>
         private void FinishRibbon(Border bar, Control panel)
@@ -494,16 +503,15 @@ namespace Marabook.App
                 Padding = new Thickness(0)
             };
             tabs.Classes.Add("ribbon");
+            tabs.ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel>(delegate { return new RibbonTabRow(); }); // une seule rangée d'onglets (26/12)
             _ribbonTabs = tabs; // l'onglet Image suit la sélection d'une image (0.50.0)
             tabs.Items.Add(new TabItem { Header = "Texte", Content = panel });
             tabs.Items.Add(new TabItem { Header = "Image", Content = BuildImageTab() }); // 0.50.0
             tabs.Items.Add(new TabItem { Header = "Insertion", Content = BuildInsertTab() });
             tabs.Items.Add(new TabItem { Header = "Formatage", Content = BuildFormatTab() });
             tabs.Items.Add(new TabItem { Header = "Mise en page", Content = BuildPageSetupTab() });
-            // Gabarit : grisé pour un écrit de livre (le gabarit du livre
-            // gouverne, 29/10). Prépresse (ex-Composition) ferme la rangée.
-            _decorTab = new TabItem { Header = "Gabarit", Content = BuildDecorTab() };
-            tabs.Items.Add(_decorTab);
+            // L'onglet Gabarit a rejoint Prépresse (26/12, Rémi) : ses deux boutons y ont leur section.
+            // Prépresse (ex-Composition) ferme la rangée.
             tabs.Items.Add(new TabItem { Header = "Révision", Content = BuildRevisionTab() });
             tabs.Items.Add(new TabItem { Header = "Correction", Content = BuildCorrectionTab() });
             tabs.Items.Add(new TabItem { Header = "Prépresse", Content = BuildCompositionTab() });
@@ -555,17 +563,19 @@ namespace Marabook.App
             UpdateViewButtons();
 
             tabs.Tag = views; // rendu par le gabarit, à droite des chips
-            // Ruban étroit (17/09) : sous 520 px, l'axe d'affichage passe en
-            // icônes seules pour laisser la rangée des chips respirer.
-            var compactViews = false;
-            bar.SizeChanged += delegate
+            // Ruban étroit (26/12, ex-17/09) : l'axe d'affichage passe en icônes seules quand les onglets ne tiennent
+            // plus à côté de lui — c'est la bande du ruban (RibbonStrip) qui le décide, AVANT d'envoyer un onglet
+            // dans son menu « … ».
+            tabs.TemplateApplied += delegate(object sender, Avalonia.Controls.Primitives.TemplateAppliedEventArgs e)
             {
-                var compact = bar.Bounds.Width > 0 && bar.Bounds.Width < 520;
-                if (compact == compactViews) return;
-                compactViews = compact;
-                CompactViewToggle(_pagesViewBtn, "files-bold", "Pages", compact);
-                CompactViewToggle(_draftViewBtn, "article-bold", "Brouillon", compact);
-                CompactViewToggle(_calmViewBtn, "book-open-text-bold", "Calme", compact);
+                _ribbonStrip = e.NameScope.Find<RibbonStrip>("Strip");
+                if (_ribbonStrip == null) return;
+                _ribbonStrip.CompactChanged += delegate(bool compact)
+                {
+                    CompactViewToggle(_pagesViewBtn, "files-bold", "Pages", compact);
+                    CompactViewToggle(_draftViewBtn, "article-bold", "Brouillon", compact);
+                    CompactViewToggle(_calmViewBtn, "book-open-text-bold", "Calme", compact);
+                };
             };
             bar.Child = tabs;
             _ribbonBar = bar;
@@ -641,6 +651,7 @@ namespace Marabook.App
             draft.MarginRightMm = 18;
             draft.Columns = 1;
             draft.ShowMarginGuides = false;
+            draft.ShowBleed = false;
             draft.LineNumbers = false;
             draft.FooterPageNumbers = false;
             return draft;
@@ -651,6 +662,7 @@ namespace Marabook.App
         public void SetCalm(bool calm)
         {
             _calm = calm;
+            Ui.Post(DispatcherPriority.Background, new Action(delegate { SyncTopFloat(); PlaceAnnotateFloat(); })); // les boutons flottants s'effacent en mode calme (02/12)
             _ribbonBar.IsVisible = calm ? false : true;
             if (calm) _searchBar.IsVisible = false;
             // La feuille du calme (13/09) : A4 nue, ombre réelle, air en tête,
@@ -679,6 +691,7 @@ namespace Marabook.App
             calm.MarginRightMm = 25;
             calm.Columns = 1;
             calm.ShowMarginGuides = false;
+            calm.ShowBleed = false;
             calm.LineNumbers = false;
             calm.FooterPageNumbers = false;
             return calm;
@@ -689,17 +702,17 @@ namespace Marabook.App
         /// <summary>Onglet « Gabarit » (13/09) : en-tête et pied de page en
         /// deux boutons d'une ligne superposés, même largeur ; la note sur
         /// les gabarits de livre dans sa propre section, repliée.</summary>
-        private Control BuildDecorTab()
+        /// <summary>L'en-tête et le pied de page (l'ancien onglet Gabarit, 26/12) : une section de Prépresse,
+        /// après l'aperçu, l'impression et l'export. Pour un écrit de livre, elle seule est grisée — le
+        /// gabarit du livre gouverne.</summary>
+        private Control BuildDecorSection()
         {
-            var panel = TabPanel();
             var header = OneLine("sort-descending-bold", "Éditer l'en-tête…", null);
             header.Click += delegate { EditHeaderFooter(true); };
             var footer = OneLine("sort-ascending-bold", "Éditer le pied de page…", null);
             footer.Click += delegate { EditHeaderFooter(false); };
-            panel.Children.Add(Stacked(header, footer));
-            // Plus de texte d'aide (29/10, Rémi) : pour un écrit de livre,
-            // l'onglet entier est grisé — le gabarit du livre gouverne.
-            return panel;
+            _decorSection = Stacked(header, footer);
+            return _decorSection;
         }
 
         /// <summary>Approche sur la sélection (le réglage s'applique au pivot
@@ -831,12 +844,12 @@ namespace Marabook.App
         public event Action PreviewRequested;  // Aperçu des pages
         public event Action PrintRequested;    // Imprimer / PDF
         public event Action ExportRequested;   // Exporter l'écrit
-        public event Action PdfRequested;      // PDF prêt à imprimer (4b-2)
+        public event Action PdfRequested;      // le gestionnaire d'export sur « PDF A4 » (18/11 ; ex-PDF prêt à imprimer, 4b-2)
 
         /// <summary>Onglet « Composition » (13/09) : l'aperçu en grand carré
-        /// dans sa section ; Imprimer et PDF prêt à imprimer superposés ;
-        /// l'export. « Compiler les écrits » a quitté le ruban (menu
-        /// Fichier, Ctrl+Maj+E).</summary>
+        /// dans sa section ; Imprimer et « Exporter en PDF » superposés ;
+        /// l'export. Les deux boutons d'export ouvrent le gestionnaire
+        /// d'export, l'écrit déjà coché (18/11).</summary>
         private Control BuildCompositionTab()
         {
             var panel = TabPanel();
@@ -846,23 +859,135 @@ namespace Marabook.App
             panel.Children.Add(VerticalRuleTall());
             var print = OneLine("printer-bold", "Imprimer", null);
             print.Click += delegate { var handler = PrintRequested; if (handler != null) handler(); };
-            var pdf = OneLine("document-file", "PDF prêt à imprimer…", null);
+            var pdf = OneLine("document-file", "Exporter en PDF…", null);
             pdf.Click += delegate { var handler = PdfRequested; if (handler != null) handler(); };
             panel.Children.Add(Stacked(print, pdf));
             panel.Children.Add(VerticalRuleTall());
             var export = OneLine("file-arrow-down-bold", "Exporter l'écrit…", null);
             export.Click += delegate { var handler = ExportRequested; if (handler != null) handler(); };
             panel.Children.Add(export);
+            panel.Children.Add(VerticalRuleTall());
+            panel.Children.Add(BuildDecorSection());
             return panel;
         }
 
         // ============================================================= « Mise en page » tab
 
-        private ComboBox _marginsCombo, _sizeComboPage, _columnsCombo;
-        private ToggleButton _guidesBtn, _lineNumbersBtn, _looseBtn, _folioBtn;
+        private ComboBox _marginsCombo, _sizeComboPage, _columnsCombo, _gutterCombo;
+
+        internal ComboBox ColumnsComboForProbe { get { return _columnsCombo; } }
+        internal ComboBox GutterComboForProbe { get { return _gutterCombo; } }
+
+        /// <summary>Les gouttières offertes au ruban, en mm (lot D, 05/12).</summary>
+        private static readonly double[] GutterChoices = { 3, 4, 5, 6, 8, 10, 12 };
+
+        private static string GutterLabel(double mm)
+        {
+            return mm.ToString("0.#", System.Globalization.CultureInfo.CurrentCulture) + " mm";
+        }
+
+        /// <summary>Cale la liste des gouttières sur la mise en page : une
+        /// valeur hors liste (venue d'un fichier) y entre, à sa place.</summary>
+        private void SyncGutter(PageSetup page)
+        {
+            if (_gutterCombo == null) return;
+            _gutterCombo.IsEnabled = page.ColumnCount > 1;
+            // La valeur est déjà dans la liste (le cas d'un choix fait ici même) : rien
+            // n'est rebâti — vider la liste depuis son propre évènement de sélection la casse.
+            for (var i = 0; i < _gutterCombo.Items.Count; i++)
+            {
+                var item = _gutterCombo.Items[i] as ComboBoxItem;
+                if (item == null || !(item.Tag is double) || Math.Abs((double)item.Tag - page.ColumnGapMm) >= 0.01) continue;
+                if (_gutterCombo.SelectedIndex != i) _gutterCombo.SelectedIndex = i;
+                return;
+            }
+            var values = new List<double>(GutterChoices);
+            if (!values.Exists(delegate(double v) { return Math.Abs(v - page.ColumnGapMm) < 0.01; })) values.Add(page.ColumnGapMm);
+            values.Sort();
+            _gutterCombo.Items.Clear();
+            foreach (var value in values) _gutterCombo.Items.Add(new ComboBoxItem { Content = GutterLabel(value), Tag = value });
+            for (var i = 0; i < values.Count; i++)
+                if (Math.Abs(values[i] - page.ColumnGapMm) < 0.01) _gutterCombo.SelectedIndex = i;
+        }
+        private ToggleButton _guidesBtn, _bleedBtn, _lineNumbersBtn, _looseBtn, _folioBtn, _baselineBtn, _baselineShowBtn;
+        private ComboBox _baselineStepCombo;
+
+        internal ToggleButton BaselineToggleForProbe { get { return _baselineBtn; } }
+        internal ToggleButton BleedToggleForProbe { get { return _bleedBtn; } }
+        internal ToggleButton BaselineShowToggleForProbe { get { return _baselineShowBtn; } }
+        internal ComboBox BaselineStepComboForProbe { get { return _baselineStepCombo; } }
+
+        /// <summary>Les pas de grille offerts au ruban, en points (0 = l'interligne du style Corps).</summary>
+        private static readonly double[] BaselineSteps = { 0, 11, 12, 13, 14, 15, 16, 18, 20 };
+
+        private static string BaselineStepLabel(double pt) { return BaselineStepLabel(pt, 0); }
+
+        /// <summary>autoPt : la valeur que prend le pas « auto » pour l'écrit ouvert, montrée entre parenthèses (06/12, Rémi) ; 0 = inconnue.</summary>
+        private static string BaselineStepLabel(double pt, double autoPt)
+        {
+            var culture = System.Globalization.CultureInfo.CurrentCulture;
+            if (pt > 0) return pt.ToString("0.#", culture) + " pt";
+            return autoPt > 0 ? "Pas : auto (" + autoPt.ToString("0.#", culture) + " pt)" : "Pas : auto";
+        }
+
+        /// <summary>Le pas « auto » de l'écrit ouvert, en points ; 0 hors de la vue composée.</summary>
+        private double AutoBaselineStepPt()
+        {
+            return ComposedActive ? Math.Round(_composed.AutoGridStepPx * 72.0 / 96.0, 1) : 0;
+        }
+
+        internal string BaselineAutoLabelForProbe
+        {
+            get
+            {
+                foreach (var entry in _baselineStepCombo.Items)
+                {
+                    var item = entry as ComboBoxItem;
+                    if (item != null && item.Tag is double && (double)item.Tag <= 0) return item.Content as string;
+                }
+                return null;
+            }
+        }
+
+        /// <summary>Cale les réglages de la grille de lignes de base sur la mise en page.</summary>
+        private void SyncBaseline(PageSetup page)
+        {
+            if (_baselineBtn == null) return;
+            _baselineBtn.IsChecked = page.BaselineGrid;
+            _baselineShowBtn.IsChecked = page.ShowBaselineGrid;
+            _baselineShowBtn.IsEnabled = page.BaselineGrid;
+            _baselineStepCombo.IsEnabled = page.BaselineGrid;
+            var autoPt = AutoBaselineStepPt();
+            var autoLabel = BaselineStepLabel(0, autoPt);
+            for (var i = 0; i < _baselineStepCombo.Items.Count && BaselineAutoLabelForProbe == autoLabel; i++)
+            {
+                var item = _baselineStepCombo.Items[i] as ComboBoxItem;
+                if (item == null || !(item.Tag is double) || Math.Abs((double)item.Tag - page.BaselineStepPt) >= 0.01) continue;
+                if (_baselineStepCombo.SelectedIndex != i) _baselineStepCombo.SelectedIndex = i;
+                return;
+            }
+            // Un pas hors liste (venu d'un fichier) y entre, à sa place ; la liste se refait
+            // aussi quand la valeur du pas « auto » a changé (autre écrit, autre style).
+            var values = new List<double>(BaselineSteps);
+            var listed = false;
+            foreach (var value in values) if (Math.Abs(value - page.BaselineStepPt) < 0.01) listed = true;
+            if (!listed) values.Add(page.BaselineStepPt);
+            values.Sort();
+            var syncing = _syncingPage;
+            _syncingPage = true;
+            try
+            {
+                _baselineStepCombo.Items.Clear();
+                foreach (var value in values) _baselineStepCombo.Items.Add(new ComboBoxItem { Content = BaselineStepLabel(value, autoPt), Tag = value });
+                for (var i = 0; i < values.Count; i++)
+                    if (Math.Abs(values[i] - page.BaselineStepPt) < 0.01) _baselineStepCombo.SelectedIndex = i;
+            }
+            finally { _syncingPage = syncing; }
+        }
         private ToggleButton _widowsBtn;              // Mise en page › Veuves/Orphelines : l'affichage des marqueurs (29/10)
         private Grid _pageGrid;                        // Marges et Taille — grisés pour un écrit de livre (29/10)
-        private TabItem _decorTab;                     // Gabarit — grisé pour un écrit de livre (29/10)
+        private Control _decorSection;                 // Prépresse › en-tête et pied de page — grisés pour un écrit de livre (26/12 : l'ancien onglet Gabarit)
+        private Control _baselineStack;                // Grille de lignes + Voir la grille — cachés sans « Repères d'impression » (26/12)
         private Control _trackingRule, _trackingPanel; // l'approche (Formatage depuis le 29/10), masquable par le profil (27/10)
         private Control _formatTab;                    // le panneau de l'onglet Formatage (sonde)
         private ToggleButton _marksBtn;
@@ -954,6 +1079,7 @@ namespace Marabook.App
             _columnsCombo.Items.Add(1);
             _columnsCombo.Items.Add(2);
             _columnsCombo.Items.Add(3);
+            _columnsCombo.Items.Add(4);
             _columnsCombo.SelectionChanged += delegate
             {
                 if (_syncingPage || _project == null || _columnsCombo.SelectedItem == null) return;
@@ -961,6 +1087,25 @@ namespace Marabook.App
                 AfterPageSetupEdit();
             };
             setup.Children.Add(_columnsCombo);
+            // La GOUTTIÈRE (lot D, 05/12) : l'espace entre deux colonnes.
+            _gutterCombo = new ComboBox
+            {
+                Width = 78,
+                Height = Buttons.Compact,
+                Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                IsEnabled = false,
+                [ToolTip.TipProperty] = "Gouttière : l'espace entre deux colonnes"
+            };
+            _gutterCombo.SelectionChanged += delegate
+            {
+                var chosen = _gutterCombo.SelectedItem as ComboBoxItem;
+                if (_syncingPage || _project == null || chosen == null || !(chosen.Tag is double)) return;
+                if (Math.Abs(_pageSetup.ColumnGapMm - (double)chosen.Tag) < 0.01) return;
+                _pageSetup.ColumnGapMm = (double)chosen.Tag;
+                AfterPageSetupEdit();
+            };
+            setup.Children.Add(_gutterCombo);
 
             panel.Children.Add(VerticalRuleTall());
             _guidesBtn = OneLineToggle("margins", "Marges", null);
@@ -977,7 +1122,57 @@ namespace Marabook.App
                 _pageSetup.LineNumbers = _lineNumbersBtn.IsChecked == true;
                 AfterPageSetupEdit();
             };
-            panel.Children.Add(Stacked(_guidesBtn, _lineNumbersBtn));
+            // LE FOND PERDU (06/12, Rémi) : son cadre rouge autour de la page.
+            _bleedBtn = OneLineToggle("bleed", "Fonds perdus",
+                "Montre le fond perdu autour de la page, en rouge : ce qui dépasse le format fini et tombe à la coupe (celui du livre, 3 mm sinon) — à l'écran seulement");
+            _bleedBtn.Click += delegate
+            {
+                if (_project == null) return;
+                _pageSetup.ShowBleed = _bleedBtn.IsChecked == true;
+                AfterPageSetupEdit();
+            };
+            panel.Children.Add(Stacked(_guidesBtn, _bleedBtn));
+
+            // LA GRILLE DE LIGNES DE BASE (lot D, 05/12) : la poser, la voir, régler son pas.
+            _baselineBtn = OneLineToggle("text-align-justify-bold", "Grille de lignes",
+                "Pose chaque ligne du texte sur une grille régulière : les lignes de deux colonnes voisines, et celles du recto et du verso, tombent à la même hauteur");
+            _baselineBtn.Click += delegate
+            {
+                if (_project == null) return;
+                _pageSetup.BaselineGrid = _baselineBtn.IsChecked == true;
+                AfterPageSetupEdit();
+            };
+            _baselineShowBtn = OneLineToggle("grid", "Voir la grille",
+                "Montre la grille de lignes de base sur la page — à l'écran seulement, jamais à l'impression");
+            _baselineShowBtn.IsEnabled = false;
+            _baselineShowBtn.Click += delegate
+            {
+                if (_project == null) return;
+                _pageSetup.ShowBaselineGrid = _baselineShowBtn.IsChecked == true;
+                AfterPageSetupEdit();
+            };
+            _baselineStack = Stacked(_baselineBtn, _baselineShowBtn);
+            panel.Children.Add(_baselineStack);
+            _baselineStepCombo = new ComboBox
+            {
+                Width = 156,
+                Height = Buttons.Compact,
+                Margin = new Thickness(0, 0, 4, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                IsEnabled = false,
+                [ToolTip.TipProperty] = "Le pas de la grille de lignes : l'interligne du style Corps (auto, sa valeur entre parenthèses), ou une valeur en points"
+            };
+            foreach (var value in BaselineSteps) _baselineStepCombo.Items.Add(new ComboBoxItem { Content = BaselineStepLabel(value), Tag = value });
+            _baselineStepCombo.SelectedIndex = 0;
+            _baselineStepCombo.SelectionChanged += delegate
+            {
+                var chosen = _baselineStepCombo.SelectedItem as ComboBoxItem;
+                if (_syncingPage || _project == null || chosen == null || !(chosen.Tag is double)) return;
+                if (Math.Abs(_pageSetup.BaselineStepPt - (double)chosen.Tag) < 0.01) return;
+                _pageSetup.BaselineStepPt = (double)chosen.Tag;
+                AfterPageSetupEdit();
+            };
+            panel.Children.Add(_baselineStepCombo);
 
             panel.Children.Add(VerticalRuleTall());
             // Les lignes lâches vivent dans Formatage depuis le 29/10 (Rémi),
@@ -993,12 +1188,13 @@ namespace Marabook.App
             // MARQUEURS du détecteur — l'affichage seul, la composition ne
             // bouge pas. Actif par défaut ; caché pour un profil sans
             // détecteur (Écrivain·e).
-            _widowsBtn = OneLineToggle("warning-fill", "Veuves/Orphelines",
+            _widowsBtn = OneLineToggle(_widowsIcon, "Veuves/Orphelines",
                 "Afficher ou masquer les marqueurs de veuves et d'orphelines");
             _widowsBtn.IsChecked = Marabook.Settings.AppSettings.ShowWidowMarks;
             _widowsBtn.IsVisible = Profiles.Enabled(Profiles.Widows);
             _widowsBtn.Click += delegate { ApplyWidowMarks(_widowsBtn.IsChecked == true); };
-            panel.Children.Add(Stacked(_folioBtn, _widowsBtn));
+            panel.Children.Add(Stacked(_lineNumbersBtn, _folioBtn));
+            panel.Children.Add(_widowsBtn);
             return panel;
         }
 
@@ -1043,7 +1239,9 @@ namespace Marabook.App
         public bool WidowMarksShownForProbe { get { return _widowsBtn != null && _widowsBtn.IsChecked == true && ComposedRenderer.ShowWidowMarks; } }
         public bool WidowMarksButtonVisibleForProbe { get { return _widowsBtn != null && _widowsBtn.IsVisible; } }
         public void ToggleWidowMarksForProbe() { ApplyWidowMarks(!Marabook.Settings.AppSettings.ShowWidowMarks); }
-        public bool DecorTabEnabledForProbe { get { return _decorTab != null && _decorTab.IsEnabled; } }
+        public bool DecorSectionEnabledForProbe { get { return _decorSection != null && _decorSection.IsEffectivelyEnabled; } }
+        internal Control DecorSectionForProbe { get { return _decorSection; } }
+        internal bool PrintMarksShownForProbe { get { return _bleedBtn != null && _bleedBtn.IsVisible && _baselineStack.IsVisible && _baselineStepCombo.IsVisible; } }
         public bool PageGridEnabledForProbe { get { return _pageGrid != null && _pageGrid.IsEnabled; } }
         public bool TrackingInFormatTabForProbe { get { return _trackingPanel != null && _looseBtn != null && _formatTab != null && IsInside(_trackingPanel, _formatTab) && IsInside(_looseBtn, _formatTab); } }
         public string RibbonTabHeadersForProbe
@@ -1076,6 +1274,17 @@ namespace Marabook.App
             if (_trackingPanel != null) _trackingPanel.IsVisible = loose;
             if (_widowsBtn != null) _widowsBtn.IsVisible = Profiles.Enabled(Profiles.Widows); // le bouton Veuves/Orphelines (29/10)
             ComposedRenderer.ShowWidowMarks = WidowMarksWanted(); // le détecteur de veuves / orphelines
+            // Les repères d'impression (26/12) : fonds perdus, grille de lignes et son pas, « Voir la grille » — cachés
+            // sans la fonction. Un écrit calé sur la grille GARDE sa composition ; seuls les repères dessinés s'effacent.
+            var marks = Profiles.Enabled(Profiles.PrintMarks);
+            if (_bleedBtn != null) _bleedBtn.IsVisible = marks;
+            if (_baselineStack != null) _baselineStack.IsVisible = marks;
+            if (_baselineStepCombo != null) _baselineStepCombo.IsVisible = marks;
+            if (ComposedRenderer.ShowPrintMarks != marks)
+            {
+                ComposedRenderer.ShowPrintMarks = marks;
+                if (_composed != null && ComposedActive && _item != null) _composed.RefreshComposition(); // le fond perdu élargit l'espace entre les pages
+            }
             if (_composed != null) _composed.SetLooseLines(loose && Marabook.Settings.AppSettings.ShowLooseLines); // redessine les pages (marqueurs compris)
             if (_linkBtn != null) _linkBtn.IsVisible = Profiles.Enabled(Profiles.Sheets);
             RefreshPlanButton();
@@ -1106,6 +1315,18 @@ namespace Marabook.App
                 var tab = _ribbonTabs == null ? null : _ribbonTabs.SelectedItem as TabItem;
                 return tab == null ? null : tab.Header as string;
             }
+        }
+
+        internal string WidowsIconForProbe { get { return _widowsIcon; } }
+        private const string _widowsIcon = "paragraph-bold"; // le « ¶ » de ses marqueurs : ce bouton n'alerte de rien (26/12)
+        internal ToggleButton BoldToggleForProbe { get { return _boldBtn; } }
+        internal ToggleButton LineNumbersToggleForProbe { get { return _lineNumbersBtn; } }
+        /// <summary>Sonde : l'onglet choisi par son rang, comme le fait la sélection d'une image.</summary>
+        internal int RibbonIndexForProbe { get { return _ribbonTabs.SelectedIndex; } set { _ribbonTabs.SelectedIndex = value; } }
+
+        internal string SelectedRibbonTabForProbe
+        {
+            get { var tab = _ribbonTabs == null ? null : _ribbonTabs.SelectedItem as TabItem; return tab == null ? null : tab.Header as string; }
         }
 
         public bool SelectRibbonTabForProbe(string header)
@@ -1190,6 +1411,7 @@ namespace Marabook.App
         {
             SyncPageTab();
             if (ComposedActive) _composed.RefreshComposition();
+            SyncBaseline(_pageSetup); // le pas « auto » se relit sur la composition neuve
             var handler = PageSetupChanged;
             if (handler != null) handler();
         }
@@ -1556,34 +1778,26 @@ namespace Marabook.App
             menu.Items.Clear();
             AddColorEntry(menu, isForeground ? "Automatique" : "Aucun", null, isForeground);
 
-            if (_project != null && _project.CustomColors.Count > 0)
+            // La palette de l'auteur (22/11) : ses couleurs personnalisées, sous leur nom.
+            var customs = ColorMenus.Customs(_project);
+            if (customs.Count > 0)
             {
                 menu.Items.Add(new Separator());
-                foreach (var hex in _project.CustomColors)
-                    AddColorEntry(menu, hex, hex, isForeground);
+                foreach (var hex in customs)
+                    AddColorEntry(menu, ColorPalette.Label(hex), hex, isForeground);
             }
             var custom = new MenuItem { Header = "Nouvelle couleur…" };
             custom.Click += async delegate
             {
-                var hex = await ColorDialog.Ask(Ui.OwnerOf(this));
-                if (hex == null || _project == null) return;
-                if (!_project.CustomColors.Contains(hex))
-                {
-                    _project.CustomColors.Insert(0, hex);
-                    NotifyEdited(); // le projet a changé
-                }
+                var hex = await ColorDialog.Ask(Ui.OwnerOf(this)); // elle rejoint la palette
+                if (hex == null) return;
                 ApplyPaletteColor(hex, isForeground);
             };
             menu.Items.Add(custom);
             menu.Items.Add(new Separator());
 
-            var standard = isForeground
-                ? new[] { "#C0392B", "#E67E22", "#C9A227", "#27AE60",
-                    "#16A085", "#2980B9", "#5B67D8", "#8E44AD", "#7F8C8D", "#703C2F" }
-                : new[] { "#FFF3A3", "#FFD9A8", "#D3F8D3", "#D0E8FF",
-                    "#FFD6E7", "#E5D4FF", "#E8E8E8" };
-            foreach (var hex in standard)
-                AddColorEntry(menu, hex, hex, isForeground);
+            foreach (var color in isForeground ? ColorPalette.General : ColorPalette.Highlights)
+                AddColorEntry(menu, color.Name, color.Hex, isForeground);
         }
 
         private void ApplyPaletteColor(string hex, bool isForeground)

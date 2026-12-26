@@ -31,9 +31,20 @@ namespace Marabook.App
         /// <summary>L'élément à poser dans la rangée. Son Tag est le contrôle
         /// à focaliser (la zone de texte d'un éditeur composé), s'il diffère.</summary>
         public static Control Build(string kind, string value, List<string> options,
-            Project project, BinderItem self, Action<string> onChanged, Action<BinderItem> navigate)
+            Project project, BinderItem self, Action<string> onChanged, Action<BinderItem> navigate, Action<string> linkClicked = null)
         {
             value = value ?? "";
+            _linkClicked = linkClicked;
+            try { return BuildCore(kind, value, options, project, self, onChanged, navigate); }
+            finally { _linkClicked = null; }
+        }
+
+        // Le suivi d'un lien pour la construction en cours (fil UI seulement) : évite de le passer à chaque éditeur.
+        [ThreadStatic] private static Action<string> _linkClicked;
+
+        private static Control BuildCore(string kind, string value, List<string> options,
+            Project project, BinderItem self, Action<string> onChanged, Action<BinderItem> navigate)
+        {
             switch (FieldKinds.Normalize(kind))
             {
                 case FieldKinds.Multiline: return TextEditor(value, true, onChanged);
@@ -42,9 +53,76 @@ namespace Marabook.App
                 case FieldKinds.Rating: return RatingEditor(value, onChanged);
                 case FieldKinds.List: return ListEditor(value, onChanged);
                 case FieldKinds.Choice: return ChoiceEditor(value, options, onChanged);
+                case FieldKinds.Multi: return MultiEditor(value, options, onChanged);
+                case FieldKinds.Bool: return BoolEditor(value, onChanged);
+                case FieldKinds.Color: return ColorEditor(value, onChanged);
+                case FieldKinds.Coords: return CoordsEditor(value, onChanged);
                 case FieldKinds.Sheet: return SheetEditor(value, project, self, onChanged, navigate);
-                default: return TextEditor(value, false, onChanged);
+                default: return LinkFace(TextEditor(value, false, onChanged));
             }
+        }
+
+        /// <summary>LE VISAGE LU D'UN CHAMP D'UNE LIGNE (24/12/2026) : un lien posé dans un champ — surtout un lien
+        /// de date, « [[date:Frise@E5.878|12 Mars 878]] » dans « Date de naissance » — s'affichait BRUT, avec ses
+        /// crochets et sa cible. Tant que la zone n'a pas le clavier, elle montre ce que le lecteur voit : le texte
+        /// du lien, souligné, à la teinte des liens (celle du temps pour une date), et le clic le suit. Un clic
+        /// ailleurs dans la zone, ou Tab, rend la notation pour la modifier. La valeur n'est jamais réécrite.</summary>
+        private static Control LinkFace(TextBox box)
+        {
+            var follow = _linkClicked;
+            if (follow == null) return box;
+            var line = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, ClipToBounds = true, Tag = "field-link-face" };
+            var face = new Border { Background = Brushes.Transparent, Child = line, IsVisible = false, Cursor = new Cursor(StandardCursorType.Ibeam) };
+            Action refresh = delegate
+            {
+                var text = box.Text ?? "";
+                var links = box.IsFocused ? null : Links.Find(text);
+                var shown = links != null && links.Count > 0;
+                face.IsVisible = shown;
+                // Le texte de la zone s'efface sous le visage (son cadre et son fond restent) ; il revient avec le clavier.
+                // (ClearValue, pas une teinte gardée : la zone reprend celle de son thème, clair ou sombre.)
+                if (shown) box.Foreground = Brushes.Transparent; else box.ClearValue(TextBox.ForegroundProperty);
+                line.Children.Clear();
+                if (!shown) return;
+                face.Padding = new Thickness(box.Padding.Left + box.BorderThickness.Left, 0, box.Padding.Right + box.BorderThickness.Right, 0);
+                var cursor = 0;
+                foreach (var link in links)
+                {
+                    if (link.Start > cursor) line.Children.Add(new TextBlock { Text = text.Substring(cursor, link.Start - cursor), Foreground = Chrome.Ink, FontSize = box.FontSize });
+                    var target = link.Target;
+                    var time = TimeLinks.IsTimeLink(target);
+                    var chip = new TextBlock
+                    {
+                        Text = link.Text,
+                        Foreground = time ? Chrome.Time : Chrome.Accent,
+                        TextDecorations = TextDecorations.Underline,
+                        FontSize = box.FontSize,
+                        Cursor = new Cursor(StandardCursorType.Hand),
+                        Background = Brushes.Transparent,
+                        Tag = "field-link",
+                        [ToolTip.TipProperty] = time ? "Ouvrir la frise à cette date" : "Ouvrir « " + target + " »"
+                    };
+                    chip.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
+                    {
+                        if (!e.GetCurrentPoint(chip).Properties.IsLeftButtonPressed) return;
+                        e.Handled = true;
+                        follow(target);
+                    };
+                    line.Children.Add(chip);
+                    cursor = link.End;
+                }
+                if (cursor < text.Length) line.Children.Add(new TextBlock { Text = text.Substring(cursor), Foreground = Chrome.Ink, FontSize = box.FontSize });
+            };
+            face.PointerPressed += delegate(object sender, PointerPressedEventArgs e) { if (!e.Handled) { e.Handled = true; box.Focus(); } };
+            box.GotFocus += delegate { refresh(); };
+            box.LostFocus += delegate { refresh(); };
+            box.TextChanged += delegate { refresh(); };
+            box.AttachedToVisualTree += delegate { refresh(); };
+            var grid = new Grid { Tag = box };
+            grid.Children.Add(box);
+            grid.Children.Add(face);
+            refresh();
+            return grid;
         }
 
         /// <summary>Le contrôle à focaliser / sélectionner pour un éditeur (le
@@ -146,7 +224,7 @@ namespace Marabook.App
             }, RoutingStrategies.Tunnel);
             DockPanel.SetDock(pick, Dock.Right);
             row.Children.Add(pick);
-            row.Children.Add(box);
+            row.Children.Add(LinkFace(box)); // un lien de date s'y lit comme un lien (24/12)
             row.Tag = box;
             return row;
         }
@@ -320,6 +398,126 @@ namespace Marabook.App
                 onChanged(combo.SelectedIndex == 0 ? "" : (string)combo.SelectedItem);
             };
             return combo;
+        }
+
+        // --------------------------------------------- choix multiple (21/11)
+
+        /// <summary>Une case par option du modèle ; la valeur est la suite des
+        /// options cochées (« feu, glace »). Une valeur qui n'est plus dans
+        /// les options garde sa case, cochée : rien ne se perd.</summary>
+        private static Control MultiEditor(string value, List<string> options, Action<string> onChanged)
+        {
+            var chosen = FieldKinds.ListItems(value);
+            var all = new List<string>();
+            if (options != null) foreach (var option in options) if (!all.Contains(option)) all.Add(option);
+            foreach (var kept in chosen) if (!all.Contains(kept)) all.Add(kept);
+            var wrap = new WrapPanel { Tag = null };
+            if (all.Count == 0)
+            {
+                wrap.Children.Add(new TextBlock { Text = "Aucune option : le bouton « … » du champ les définit.", FontSize = 12, Foreground = Chrome.SoftText });
+                return wrap;
+            }
+            var boxes = new List<CheckBox>();
+            foreach (var option in all)
+            {
+                var box = new CheckBox { Content = option, IsChecked = chosen.Contains(option), Margin = new Thickness(0, 0, 14, 0), MinHeight = 24, Padding = new Thickness(6, 0, 0, 0), FontSize = 12 };
+                boxes.Add(box);
+                box.IsCheckedChanged += delegate
+                {
+                    var now = new List<string>();
+                    foreach (var other in boxes) if (other.IsChecked == true) now.Add((string)other.Content);
+                    onChanged(FieldKinds.JoinOptions(now));
+                };
+                wrap.Children.Add(box);
+            }
+            return wrap;
+        }
+
+        // --------------------------------------------------- oui / non (21/11)
+
+        /// <summary>Une case : cochée « oui », décochée « non ». Tant qu'on
+        /// n'y a pas touché, le champ reste vide (pas renseigné).</summary>
+        private static Control BoolEditor(string value, Action<string> onChanged)
+        {
+            var state = FieldKinds.BoolOf(value);
+            var box = new CheckBox { IsChecked = state == true, Content = state == null ? "" : state.Value ? "Oui" : "Non", MinHeight = 24, Padding = new Thickness(6, 0, 0, 0), FontSize = 12, [ToolTip.TipProperty] = "Cocher pour oui, décocher pour non" };
+            box.IsCheckedChanged += delegate
+            {
+                var yes = box.IsChecked == true;
+                box.Content = yes ? "Oui" : "Non";
+                onChanged(yes ? FieldKinds.Yes : FieldKinds.No);
+            };
+            return box;
+        }
+
+        // ----------------------------------------------------- couleur (21/11)
+
+        /// <summary>Une pastille qui ouvre le sélecteur de couleur, et le code
+        /// « #RRGGBB » à côté, que l'on peut aussi taper.</summary>
+        private static Control ColorEditor(string value, Action<string> onChanged)
+        {
+            var row = new DockPanel();
+            var swatch = new Button
+            {
+                Width = 28, Height = 24, MinHeight = 24, Padding = new Thickness(0), Margin = new Thickness(0, 0, 6, 0), Focusable = false,
+                [ToolTip.TipProperty] = "Choisir la couleur", Tag = "field-color-swatch"
+            };
+            var box = new TextBox { Text = value, Watermark = "#RRGGBB", [ToolTip.TipProperty] = "Le code de la couleur : « #A1B2C3 »" };
+            var normal = box.Foreground;
+            Action paint = delegate
+            {
+                var hex = FieldKinds.ColorOf(box.Text);
+                swatch.Background = hex == null ? Chrome.BarBgLight : new SolidColorBrush(Ink.Parse(hex).ToColor());
+                box.Foreground = hex == null && (box.Text ?? "").Trim().Length > 0 ? Chrome.Warn : normal;
+            };
+            paint();
+            box.TextChanged += delegate { paint(); onChanged(FieldKinds.ColorOf(box.Text) ?? (box.Text ?? "")); };
+            swatch.Click += async delegate
+            {
+                var owner = Ui.OwnerOf(swatch);
+                if (owner == null) return;
+                var picked = await ColorDialog.Ask(owner);
+                if (picked != null) box.Text = picked;
+            };
+            DockPanel.SetDock(swatch, Dock.Left);
+            row.Children.Add(swatch);
+            row.Children.Add(box);
+            row.Tag = box;
+            return row;
+        }
+
+        // ------------------------------------------------- coordonnées (21/11)
+
+        /// <summary>Latitude et longitude, en degrés : « 48,85 » ou « 48,85 N »,
+        /// « 2,35 » ou « 2,35 O ». Une saisie qui ne se lit pas est gardée
+        /// telle quelle, en avertissement.</summary>
+        private static Control CoordsEditor(string value, Action<string> onChanged)
+        {
+            var fr = CultureInfo.GetCultureInfo("fr-FR");
+            double latitude, longitude;
+            var read = FieldKinds.TryCoords(value, out latitude, out longitude);
+            var parts = (value ?? "").Split(';');
+            var lat = new TextBox { Text = read ? latitude.ToString("0.######", fr) : parts.Length > 0 ? parts[0].Trim() : "", Watermark = "Latitude", [ToolTip.TipProperty] = "La latitude en degrés : de −90 (sud) à 90 (nord), ou « 33,9 S »", Tag = "field-coords-lat" };
+            var lon = new TextBox { Text = read ? longitude.ToString("0.######", fr) : parts.Length > 1 ? parts[1].Trim() : "", Watermark = "Longitude", [ToolTip.TipProperty] = "La longitude en degrés : de −180 (ouest) à 180 (est), ou « 18,4 O »", Tag = "field-coords-lon" };
+            var normal = lat.Foreground;
+            Action changed = delegate
+            {
+                var a = (lat.Text ?? "").Trim();
+                var b = (lon.Text ?? "").Trim();
+                double la, lo;
+                var ok = FieldKinds.TryCoords(a + ";" + b, out la, out lo);
+                var empty = a.Length == 0 && b.Length == 0;
+                lat.Foreground = lon.Foreground = ok || empty ? normal : Chrome.Warn;
+                onChanged(empty ? "" : ok ? FieldKinds.CoordsValue(la, lo) : a + " ; " + b);
+            };
+            lat.TextChanged += delegate { changed(); };
+            lon.TextChanged += delegate { changed(); };
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*") };
+            grid.Children.Add(lat);
+            Grid.SetColumn(lon, 2);
+            grid.Children.Add(lon);
+            grid.Tag = lat;
+            return grid;
         }
 
         // ------------------------------------------------------ fiche liée

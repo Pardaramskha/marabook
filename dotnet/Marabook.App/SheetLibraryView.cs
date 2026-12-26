@@ -34,7 +34,6 @@ namespace Marabook.App
         private readonly StackPanel _rows;
         private readonly ScrollViewer _scroll;
         private readonly Button _back;
-        private readonly TextBlock _scopeLabel;
         // La rangée des PASTILLES (1.0.4) : une par catégorie, avec son compte
         // — un filtre quand elle a des fiches, un raccourci « créer » quand
         // elle est vide ; les catégories vides n'ont plus de rangée. Le tri
@@ -43,7 +42,8 @@ namespace Marabook.App
         private readonly ComboBox _sortBox;
         private string _filterCategoryId; // null = toutes ; UncategorizedKey = les sans-catégorie
         private const string UncategorizedKey = "~sans-categorie";
-        private static int _sortIndex;
+        private bool _syncingSort;
+        private readonly ToggleButton _listToggle;   // la vue en liste compacte (21/11)
         private static readonly string[] SortLabels = { "Nom A → Z", "Nom Z → A", "Couleur", "Portrait d'abord" };
         // Le filtre par TAG (1.1.0) : « Tous les tags », puis chaque tag des
         // fiches du projet ; null = tous.
@@ -80,7 +80,118 @@ namespace Marabook.App
         public event Action<SheetCategory> ExportCategoryRequested; // « Exporter la catégorie… » (Encyclopédie, 31/10)
         public event Action<BinderItem> ExportSheetRequested;       // « Exporter la fiche… » (Encyclopédie, 31/10)
         public event Action Changed;              // structure/projet modifiés
+        public event Action<bool> EpochRequested; // le bouton « Époque » (1.2.0) : vrai = régler la frise et la date
         public event Action<string> AchievementEvent; // succès à événement (12/09)
+
+        // ------------------------------------------------ la sous-catégorie montrée au rail (25/11)
+
+        /// <summary>UNE SOUS-CATÉGORIE CLIQUÉE (25/11, Rémi) : un clic sur sa boîte — son nom ou son
+        /// fond, ouverte ou repliée — la montre dans le Général du rail (nom, couleur, options) :
+        /// plus besoin de passer par les trois points. Null : plus aucune (clic ailleurs, fiche choisie).</summary>
+        public event Action<SheetCategory> CategorySelected;
+        private string _selectedCategoryId;
+        private readonly Dictionary<string, Border> _subBoxes = new Dictionary<string, Border>();
+
+        /// <summary>La sous-catégorie montrée au rail, ou null.</summary>
+        public SheetCategory SelectedCategory { get { return _selectedCategoryId == null || _project == null ? null : _project.FindSheetCategory(_selectedCategoryId); } }
+
+        private bool IsWithinSubBox(Visual source)
+        {
+            while (source != null)
+            {
+                var border = source as Border;
+                if (border != null && _subBoxes.ContainsValue(border)) return true;
+                source = source.GetVisualParent();
+            }
+            return false;
+        }
+
+        private static bool IsWithinButton(Visual source)
+        {
+            while (source != null)
+            {
+                if (source is Button) return true;
+                source = source.GetVisualParent();
+            }
+            return false;
+        }
+
+        /// <summary>Choisit (ou lâche, null) la sous-catégorie que le rail montre.</summary>
+        internal void SelectCategory(SheetCategory category)
+        {
+            var id = category == null ? null : category.Id;
+            if (id != null && _selected.Count > 0)
+            {
+                _selected.Clear();
+                RefreshSelectionVisuals();
+                var changed = SelectionChanged;
+                if (changed != null) changed(SelectedItems());
+            }
+            _selectedCategoryId = id;
+            PaintSubBoxes();
+            var handler = CategorySelected;
+            if (handler != null) handler(category);
+        }
+
+        /// <summary>La sous-catégorie est lâchée sans prévenir : la coquille montre déjà autre chose.</summary>
+        private void DropCategory()
+        {
+            if (_selectedCategoryId == null) return;
+            _selectedCategoryId = null;
+            PaintSubBoxes();
+        }
+
+        /// <summary>Le rail a cessé de la montrer (navigation) : la boîte perd son trait.</summary>
+        public void ClearCategorySelection() { DropCategory(); }
+
+        private void PaintSubBoxes()
+        {
+            foreach (var pair in _subBoxes) pair.Value.BorderThickness = new Thickness(pair.Key == _selectedCategoryId ? 2.6 : 1.4);
+        }
+
+        /// <summary>Le Général du rail renomme la sous-catégorie (annulable).</summary>
+        internal void RenameCategory(SheetCategory category, string name)
+        {
+            var newName = (name ?? "").Trim();
+            if (category == null || newName.Length == 0 || newName == category.Name) return;
+            var oldName = category.Name;
+            var sub = category.IsSub && _project.ParentOf(category) != null;
+            _history.Run(new SheetStructureAction(sub ? "Sous-catégorie renommée" : "Catégorie renommée",
+                delegate { category.Name = newName; }, delegate { category.Name = oldName; }));
+            NotifyChanged();
+            RebuildRows();
+        }
+
+        /// <summary>…change sa couleur (annulable ; null = aucune).</summary>
+        internal void SetCategoryColor(SheetCategory category, string value)
+        {
+            if (category == null) return;
+            var previous = category.Color;
+            _history.Run(new SheetStructureAction("Couleur de la sous-catégorie", delegate { category.Color = value; }, delegate { category.Color = previous; }));
+            NotifyChanged();
+            RebuildRows();
+        }
+
+        /// <summary>…la replie ou la déplie.</summary>
+        internal void ToggleCategoryCollapsed(SheetCategory category)
+        {
+            if (category == null) return;
+            if (!CollapsedCategories.Remove(category.Id)) CollapsedCategories.Add(category.Id);
+            RebuildRows();
+        }
+
+        internal void EditCategoryFields(SheetCategory category) { if (category != null) EditSubFields(category); }
+        internal void NewSheetInCategory(SheetCategory category) { NewSheetIn(category); }
+        internal void RemoveCategory(SheetCategory category) { if (category != null) DeleteCategory(category); }
+        internal void ExportCategory(SheetCategory category) { var handler = ExportCategoryRequested; if (handler != null && category != null) handler(category); }
+        internal int CountInCategory(SheetCategory category)
+        {
+            var count = 0;
+            if (category == null || _project == null) return 0;
+            foreach (var sheet in Source()) if (_project.SheetCategoryOf(sheet) == category) count++;
+            return count;
+        }
+        internal Border SubBoxForProbe(string id) { Border box; return _subBoxes.TryGetValue(id, out box) ? box : null; }
 
         private static bool IsWithinCard(Visual source)
         {
@@ -105,6 +216,7 @@ namespace Marabook.App
 
         private void AnnounceSelection(BinderItem single)
         {
+            if (single != null || _selected.Count > 0) DropCategory(); // une fiche choisie remplace la sous-catégorie au rail (25/11)
             RefreshSelectionVisuals();
             var chosen = CardSelected;
             if (chosen != null) chosen(single);
@@ -122,7 +234,10 @@ namespace Marabook.App
         {
             card.BorderBrush = selected ? (IBrush)Chrome.Accent : Chrome.Border;
             card.BorderThickness = new Thickness(selected ? 2 : 1);
-            card.Margin = selected ? new Thickness(-1, -1, 9, 9) : new Thickness(0, 0, 10, 10);
+            // Une LIGNE de la vue Liste a sa propre marge (0, 0, 8, 3) : lui donner celle des tuiles écartait
+            // toutes les lignes au premier clic (2.0.0, Rémi).
+            if (card.Classes.Contains("library-row")) card.Margin = selected ? new Thickness(-1, -1, 7, 2) : new Thickness(0, 0, 8, 3);
+            else card.Margin = selected ? new Thickness(-1, -1, 9, 9) : new Thickness(0, 0, 10, 10);
         }
 
         public void ClearSelection()
@@ -187,19 +302,22 @@ namespace Marabook.App
 
         public SheetLibraryView()
         {
-            Background = Chrome.WindowBg;
+            Skin.GlowGround(this); // Chrome.WindowBg, ou transparent sur le fond d'un skin (21/11), sa lueur sous « Ascension » (25/11)
             Focusable = true;
             // Un clic dans le vide (ou Échap) désélectionne ; Suppr envoie le
             // lot à la corbeille (1.0.3).
             PointerPressed += delegate(object sender, PointerPressedEventArgs e)
             {
                 Focus();
+                // Un clic hors d'une boîte de sous-catégorie lâche celle que le rail montrait (25/11).
+                if (_selectedCategoryId != null && !IsWithinSubBox(e.Source as Visual)) SelectCategory(null);
                 if (_selected.Count == 0 || IsWithinCard(e.Source as Visual)) return;
                 _selected.Clear();
                 AnnounceSelection(null);
             };
             KeyDown += delegate(object sender, KeyEventArgs e)
             {
+                if (e.Key == Key.Escape && _selectedCategoryId != null && _selected.Count == 0) { SelectCategory(null); e.Handled = true; return; }
                 if (_selected.Count == 0) return;
                 if (e.Key == Key.Escape) { _selected.Clear(); AnnounceSelection(null); e.Handled = true; return; }
                 if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && _selected.Count > 1)
@@ -212,7 +330,8 @@ namespace Marabook.App
             // — La rangée du haut, alignée sur celle d'Écrits (14/09) : pas de
             // barre, les boutons à gauche (« Nouvelle fiche » en principal,
             // puis catégorie et modèles), la recherche contre le bord droit.
-            var toolbar = new DockPanel { Margin = new Thickness(24, TopGap, 24, 0) };
+            // Le bandeau commun des vues d'atterrissage (26/11) : icône, titre (le dossier quand on y est entré), actions à droite.
+            var toolbar = _banner = new ViewBanner();
             SetDock(toolbar, Dock.Top);
             _searchBox = new TextBox();
             _searchBox.TextChanged += delegate
@@ -235,17 +354,28 @@ namespace Marabook.App
                 VerticalAlignment = VerticalAlignment.Center
             };
             foreach (var label in SortLabels) _sortBox.Items.Add(label);
-            _sortBox.SelectedIndex = _sortIndex;
+            _sortBox.SelectedIndex = Marabook.Settings.AppSettings.LibrarySortFor(null);
+            ToolTip.SetTip(_sortBox, "L'ordre des fiches. Choisi pendant qu'une catégorie est filtrée, il est retenu pour cette catégorie seule.");
             _sortBox.SelectionChanged += delegate
             {
-                if (_sortBox.SelectedIndex < 0 || _sortBox.SelectedIndex == _sortIndex) return;
-                _sortIndex = _sortBox.SelectedIndex;
+                if (_syncingSort || _sortBox.SelectedIndex < 0 || _sortBox.SelectedIndex == Marabook.Settings.AppSettings.LibrarySortFor(SortKey)) return;
+                // Sous un filtre de catégorie, le tri est celui de CETTE catégorie ; sinon, le tri d'office.
+                Marabook.Settings.AppSettings.RememberLibrarySort(SortKey ?? "", _sortBox.SelectedIndex);
+                Marabook.Settings.AppSettings.Save();
                 RebuildRows();
+            };
+            _listToggle = Buttons.IconToggle("list-bullets", "Vue en liste : une ligne par fiche, pour les longues bibliothèques", Buttons.Bar, Buttons.Look.Outline);
+            _listToggle.Tag = "library-list";
+            _listToggle.IsChecked = Marabook.Settings.AppSettings.LibraryList;
+            _listToggle.Click += delegate
+            {
+                var list = _listToggle.IsChecked == true;
+                SetListMode(list);
+                ScreenSteps.Record(this, delegate { SetListMode(!list); }, delegate { SetListMode(list); }); // « Précédent » rend l'autre écran (21/11)
             };
 
             var left = _actionsRow = new StackPanel { Orientation = Orientation.Horizontal };
-            _back = Buttons.Icon("arrow-left-bold", "Retour", Buttons.Bar, Buttons.Look.Calm);
-            _back.Margin = new Thickness(0, 0, 6, 0);
+            _back = Buttons.Back("Fiches"); // le bouton de retour commun (26/12) : il porte le nom de la catégorie d'au-dessus
             _back.IsVisible = false;
             _back.Click += delegate
             {
@@ -253,33 +383,20 @@ namespace Marabook.App
                 if (handler != null && _project != null)
                     handler(_scope != null && _scope.Parent != null ? _scope.Parent : _project.Category(Project.KeySheets));
             };
-            left.Children.Add(_back);
-            _scopeLabel = new TextBlock
-            {
-                Foreground = Chrome.Ink,
-                FontSize = 15,
-                FontWeight = FontWeight.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 14, 0),
-                IsVisible = false,
-                MaxWidth = 320,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            };
-            left.Children.Add(_scopeLabel);
+            toolbar.Lead.Children.Add(_back);
             // « Nouvelle fiche » : UN bouton principal (pack du 12/09/2026) —
             // la catégorie se choisit dans le dialogue avec le nom.
-            var newSheet = Buttons.IconText("plus-bold", "Nouvelle fiche",
-                null,
-                Buttons.Bar, Buttons.Look.Primary);
-            newSheet.Click += delegate { NewSheet(); };
+            // UN bouton « Nouveau ▾ » (26/11, Rémi), les autres actions en boutons discrets : cinq boutons de même
+            // poids ne disaient plus lequel sert.
+            _newEntries = new[]
+            {
+                new Buttons.MenuEntry("plus-bold", "Fiche", delegate { NewSheet(); }, "La catégorie se choisit avec le nom"),
+                new Buttons.MenuEntry("folder-bold", "Catégorie", delegate { NewCategory(); }, "Une nouvelle famille de fiches, avec son modèle")
+            };
+            var newSheet = Buttons.NewMenu("Une fiche ou une catégorie de fiches", Buttons.Bar, _newEntries);
             left.Children.Add(newSheet);
-            var newCategory = Buttons.IconText("plus-bold", "Nouvelle catégorie",
-                null, Buttons.Bar, Buttons.Look.Outline);
-            newCategory.Margin = new Thickness(8, 0, 0, 0);
-            newCategory.Click += delegate { NewCategory(); };
-            left.Children.Add(newCategory);
             var templates = _templatesButton = Buttons.IconText("pencil-simple-line", "Éditeur de modèles",
-                null, Buttons.Bar, Buttons.Look.Outline);
+                null, Buttons.Bar, Buttons.Look.Calm);
             templates.Margin = new Thickness(8, 0, 0, 0);
             templates.Click += delegate { EditTemplates(); };
             left.Children.Add(templates);
@@ -287,11 +404,32 @@ namespace Marabook.App
             // des écrits sans fiche, à créer en lot — le pendant des mots inconnus.
             var missing = Buttons.IconText("magnifying-glass-bold", "Fiches manquantes…",
                 null,
-                Buttons.Bar, Buttons.Look.Outline);
+                Buttons.Bar, Buttons.Look.Calm);
             missing.Margin = new Thickness(8, 0, 0, 0);
             missing.Click += delegate { ShowMissingSheets(); };
             left.Children.Add(missing);
-            toolbar.Children.Add(left);
+            // L'ÉPOQUE (1.2.0, Rémi) : placer la bibliothèque à une date d'une frise —
+            // qui est né, mort, et son âge. Le bouton allume et éteint ; la puce
+            // à côté dit la date et la règle.
+            _epochButton = Buttons.IconTextToggle("pile-frises", "Époque",
+                "Placer les fiches à une date d'une frise : qui est né, mort, et son âge", Buttons.Bar, Buttons.Look.Calm);
+            _epochButton.Margin = new Thickness(8, 0, 0, 0);
+            _epochButton.Tag = "library-epoch";
+            _epochButton.Click += delegate { var h = EpochRequested; if (h != null) h(false); };
+            left.Children.Add(_epochButton);
+            _epochChip = Buttons.Text("", "Changer la frise ou la date de l'époque", Buttons.Bar, Buttons.Look.Calm);
+            _epochChip.Margin = new Thickness(4, 0, 0, 0);
+            _epochChip.IsVisible = false;
+            _epochChip.Tag = "library-epoch-date";
+            _epochChip.Click += delegate { var h = EpochRequested; if (h != null) h(true); };
+            left.Children.Add(_epochChip);
+            ViewBanner.Adopt(left);
+            // La puce de la date suit SON bouton « Époque », même une fois la rangée retournée.
+            left.Children.Remove(_epochChip);
+            left.Children.Insert(1, _epochChip);
+            _epochButton.Margin = new Thickness(0);
+            _epochChip.Margin = new Thickness(4, 0, 0, 0);
+            toolbar.Actions.Children.Add(left);
             Children.Add(toolbar);
 
             // La ligne de la RECHERCHE (1.1.0, Rémi) : sous les boutons, sur
@@ -321,6 +459,9 @@ namespace Marabook.App
             searchRow.Children.Add(_tagBox);
             _sortBox.Margin = new Thickness(8, 0, 0, 0);
             searchRow.Children.Add(_sortBox);
+            _listToggle.Margin = new Thickness(8, 0, 0, 0);
+            _listToggle.VerticalAlignment = VerticalAlignment.Center;
+            searchRow.Children.Add(_listToggle);
             Children.Add(searchRow);
 
             // Un filet entre les commandes et les pastilles de filtre (1.1.0).
@@ -357,8 +498,12 @@ namespace Marabook.App
             _history = history;
             _scope = scope != null && scope.Kind == ItemKind.Folder ? scope : null;
             _back.IsVisible = _scope != null ? true : false;
-            _scopeLabel.IsVisible = _back.IsVisible;
-            _scopeLabel.Text = _scope != null ? _scope.Title : "";
+            if (_scope != null)
+            {
+                var above = _scope.Parent ?? (project == null ? null : project.Category(Project.KeySheets));
+                Buttons.SetBack(_back, above == null ? "Fiches" : above.Title);
+            }
+            _banner.SetItem(_scope ?? (project == null ? null : project.Category(Project.KeySheets)));
             _entranceOn = true; // les tuiles entrent en fondu à l'ouverture du panneau (1.0.6)
             RebuildRows();
         }
@@ -578,10 +723,72 @@ namespace Marabook.App
 
         public void Refresh() { RebuildRows(); }
 
+        // ============================================================ l'époque (1.2.0)
+
+        private ToggleButton _epochButton;
+        private Button _epochChip;
+        private TimeSystem _epochSystem;   // l'époque lue une fois par reconstruction
+        private TimePoint _epochAt;
+
+        /// <summary>L'époque a changé (allumée, éteinte, réglée, une date liée) :
+        /// le bouton, la puce et les tuiles suivent.</summary>
+        public void RefreshEpoch()
+        {
+            SyncEpoch();
+            if (_project != null) RebuildRows();
+        }
+
+        private void SyncEpoch()
+        {
+            BinderItem timeline;
+            _epochAt = Epochs.Current(_project, out _epochSystem, out timeline);
+            if (_epochButton == null) return;
+            _epochButton.IsChecked = _epochAt != null;
+            _epochChip.IsVisible = _epochAt != null;
+            if (_epochAt != null) _epochChip.Content = _epochSystem.Format(_epochAt) + "  ·  " + timeline.Title;
+        }
+
+        internal bool EpochOnForProbe { get { return _epochButton != null && _epochButton.IsChecked == true; } }
+        internal string EpochChipForProbe { get { return _epochChip == null || !_epochChip.IsVisible ? null : _epochChip.Content as string; } }
+        internal Border CardForProbe(string sheetId) { Border card; return _cardsById.TryGetValue(sheetId, out card) ? card : null; }
+
+        /// <summary>La tuile à l'époque active : l'âge sous le nom ; grisée pour
+        /// qui n'est pas encore né ou déjà mort ; le crâne sur les morts.</summary>
+        private void DressEpoch(BinderItem sheet, Panel layout, Grid picture, Border nameZone)
+        {
+            if (_epochAt == null) return;
+            var status = Epochs.Evaluate(_project, sheet, _epochSystem, _epochAt);
+            if (status.State == LifeState.Unknown) return;
+            var name = nameZone.Child as Control;
+            nameZone.Child = null;
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            if (name != null) { name.Margin = new Thickness(6, 5, 6, 1); stack.Children.Add(name); }
+            stack.Children.Add(new TextBlock
+            {
+                Text = status.Label.Split(new[] { " · " }, StringSplitOptions.None)[0], FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Chrome.Ink, // encre pleine (12/11, Rémi : le bleu-vert fin ne se lisait pas)
+                TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 0, 4, 6),
+                Tag = "epoch-age", [ToolTip.TipProperty] = status.Label
+            });
+            nameZone.Child = stack;
+            if (status.State == LifeState.Alive) return;
+            layout.Opacity = 0.45; // ni né, ni vivant : en retrait
+            layout.Tag = "epoch-dimmed";
+            if (status.State != LifeState.Dead) return;
+            picture.Children.Add(new Border
+            {
+                Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Chrome.CardBg,
+                BorderBrush = Chrome.Border, BorderThickness = new Thickness(1),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 6, 6),
+                Child = Icons.Make("death-skull", 15, Chrome.Ink), Tag = "epoch-skull",
+                [ToolTip.TipProperty] = status.Label
+            });
+        }
+
         // ---------------------------------------------------------- rangées
 
         private void RebuildRows()
         {
+            SyncEpoch(); // l'époque active, lue une fois (1.2.0)
             var watch = System.Diagnostics.Stopwatch.StartNew();
             _entrances.Clear(); // une reconstruction oublie les enveloppes (elles meurent avec les rangées)
             try { RebuildRowsCore(); }
@@ -599,6 +806,7 @@ namespace Marabook.App
             _rows.Children.Clear();
             _cardsById.Clear();
             _cardOrder.Clear();
+            _subBoxes.Clear();
             if (_project == null) return;
             var needle = Correction.FrenchTokenizer.Fold((_searchBox.Text ?? "").Trim());
             var searching = needle.Length > 0;
@@ -628,6 +836,10 @@ namespace Marabook.App
             if (_filterCategoryId == UncategorizedKey && uncategorized.Count == 0) _filterCategoryId = null;
             RebuildTagChoices();
             BuildChips(byCategory, uncategorized.Count, total);
+            // Le sélecteur de tri montre celui de la catégorie filtrée (ou le tri d'office).
+            _syncingSort = true;
+            _sortBox.SelectedIndex = Marabook.Settings.AppSettings.LibrarySortFor(SortKey);
+            _syncingSort = false;
 
             var first = true;
             // Les DOSSIERS (14/09) : leur propre rangée, en tête — ceux de la
@@ -672,12 +884,12 @@ namespace Marabook.App
                     if (!byCategory.TryGetValue(subCategory.Id, out inside)) inside = new List<BinderItem>();
                     inside = Matching(inside, needle);
                     if (inside.Count == 0 && searching) continue;
-                    SortSheets(inside);
+                    SortSheets(inside, category.Id);
                     boxes.Add(new KeyValuePair<SheetCategory, List<BinderItem>>(subCategory, inside));
                     inBoxes += inside.Count;
                 }
                 if (own.Count == 0 && inBoxes == 0 && (searching || boxes.Count == 0)) continue;
-                SortSheets(own);
+                SortSheets(own, category.Id);
                 AddDivider(first);
                 AddHeader(category.Name, category, own.Count + inBoxes);
                 if (own.Count > 0) AddCards(own, category);
@@ -690,7 +902,7 @@ namespace Marabook.App
                 var sheets = Matching(uncategorized, needle);
                 if (sheets.Count > 0)
                 {
-                    SortSheets(sheets);
+                    SortSheets(sheets, UncategorizedKey);
                     AddDivider(first);
                     AddHeader("Sans catégorie", null, sheets.Count);
                     AddCards(sheets, null);
@@ -765,10 +977,10 @@ namespace Marabook.App
         /// <summary>L'ordre des cartes (1.0.4) : alphabétique à la française
         /// d'abord, puis, stable, la clé du sélecteur — à rebours, par
         /// couleur (les colorées en tête, groupées), ou portrait d'abord.</summary>
-        private static void SortSheets(List<BinderItem> sheets)
+        private static void SortSheets(List<BinderItem> sheets, string categoryKey)
         {
             SortByTitle(sheets);
-            switch (_sortIndex)
+            switch (Marabook.Settings.AppSettings.LibrarySortFor(categoryKey))
             {
                 case 1: sheets.Reverse(); break;
                 case 2: StableOrder(sheets, delegate(BinderItem s) { return s.CardColor == null ? "~" : s.CardColor.ToUpperInvariant(); }); break;
@@ -816,7 +1028,7 @@ namespace Marabook.App
                         _filterCategoryId = selected ? null : categoryRef.Id;
                         RebuildRows();
                     },
-                    delegate(Control anchor) { ShowCategoryMenu(anchor, categoryRef); });
+                    delegate(Control anchor) { ShowCategoryMenu(anchor, categoryRef); }, Skin.FamilyTint(category, _project));
                 MakeDropZone(chip, categoryRef, selected ? Chrome.Accent : (IBrush)Chrome.Border); // une tuile lâchée sur la pastille change de catégorie (1.1.0)
                 _chips.Children.Add(chip);
             }
@@ -839,9 +1051,9 @@ namespace Marabook.App
         /// sur une catégorie vide, qui crée), une astérisque en haut à droite
         /// quand l'icône est un choix de l'utilisateur.</summary>
         private static Border Chip(string icon, string name, int count, bool selected, bool empty, bool custom, string tip,
-            Action click, Action<Control> rightClick)
+            Action click, Action<Control> rightClick, IBrush tint = null)
         {
-            var ink = selected ? Brushes.White : (IBrush)Chrome.Ink;
+            var ink = selected ? Brushes.White : tint ?? Chrome.Ink; // « Gardien du Feu » : la pastille à la teinte de sa famille
             var soft = selected ? Brushes.White : (IBrush)Chrome.SoftText;
             var content = new StackPanel { Orientation = Orientation.Horizontal };
             var made = Icons.Make(icon, 15, empty ? soft : ink) as Control;
@@ -1091,6 +1303,7 @@ namespace Marabook.App
         }
 
         private Button _templatesButton; // le tutoriel le met en valeur (29/10)
+        private ViewBanner _banner;
         private StackPanel _actionsRow;  // Nouvelle fiche / Nouvelle catégorie / Éditeur de modèles / Fiches manquantes
         internal Control TemplatesButtonForTutorial { get { return _templatesButton; } }
         internal Control ActionsRowForTutorial { get { return _actionsRow; } }
@@ -1236,9 +1449,117 @@ namespace Marabook.App
         /// (132 px), net sur un écran Retina.</summary>
         public const int ThumbnailWidth = 264;
 
+        /// <summary>La clé du tri en cours de réglage : la catégorie d'ensemble
+        /// du filtre, « sans catégorie », ou null (aucun filtre : le tri d'office).</summary>
+        private string SortKey
+        {
+            get
+            {
+                if (_filterCategoryId == null || _project == null) return null;
+                if (_filterCategoryId == UncategorizedKey) return UncategorizedKey;
+                var top = _project.TopOf(_project.FindSheetCategory(_filterCategoryId));
+                return top == null ? null : top.Id;
+            }
+        }
+
+        /// <summary>Tuiles ou liste compacte (21/11) : le choix est retenu d'une session à l'autre.</summary>
+        public void SetListMode(bool list)
+        {
+            if (_listToggle.IsChecked != list) _listToggle.IsChecked = list;
+            if (Marabook.Settings.AppSettings.LibraryList == list) return;
+            Marabook.Settings.AppSettings.LibraryList = list;
+            Marabook.Settings.AppSettings.Save();
+            RebuildRows();
+        }
+
+        internal bool ListModeForProbe { get { return Marabook.Settings.AppSettings.LibraryList; } }
+        internal int SortIndexForProbe { get { return _sortBox.SelectedIndex; } }
+        internal void SetSortForProbe(int index) { _sortBox.SelectedIndex = index; }
+        internal void FilterCategoryForProbe(string categoryId) { _filterCategoryId = categoryId; RebuildRows(); }
+        internal List<string> CardTitlesForProbe()
+        {
+            var titles = new List<string>();
+            foreach (var id in _cardOrder) { var sheet = _project == null ? null : _project.FindById(id); if (sheet != null) titles.Add(sheet.Title); }
+            return titles;
+        }
+
+        /// <summary>Le conteneur des fiches d'une rangée : des tuiles qui
+        /// passent à la ligne, ou des lignes empilées.</summary>
+        private static Panel CardsPanel()
+        {
+            return Marabook.Settings.AppSettings.LibraryList ? (Panel)new StackPanel() : new WrapPanel();
+        }
+
+        /// <summary>Une fiche en LIGNE (21/11) : la vignette, le nom, ses tags,
+        /// son état à l'époque active. Mêmes gestes que la tuile.</summary>
+        private Control BuildRow(BinderItem sheet, SheetCategory category)
+        {
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("30,2*,3*,Auto") };
+            var thumb = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = Chrome.BarBgLight, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+            var image = _project.FindImage(sheet.ImageId);
+            var source = image == null ? null : ImageCache.Thumbnail(image, ThumbnailWidth);
+            if (source != null) thumb.Background = new ImageBrush(source) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
+            else thumb.Child = CategoryPlaceholder(category, 13, _project);
+            grid.Children.Add(thumb);
+            var name = new TextBlock { Text = sheet.Title, FontWeight = FontWeight.SemiBold, FontSize = 12.5, Foreground = Chrome.Ink, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            Grid.SetColumn(name, 1);
+            grid.Children.Add(name);
+            var tags = new TextBlock
+            {
+                Text = sheet.Tags == null || sheet.Tags.Count == 0 ? "" : "#" + string.Join("  #", sheet.Tags.ToArray()),
+                FontSize = 12, Foreground = Chrome.SoftText, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0)
+            };
+            // Une fiche VIDE le dit (21/11, Rémi) : rien d'écrit hors de son nom — la photo ne compte pas.
+            var detail = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            if (SheetContent.IsEmpty(sheet))
+                detail.Children.Add(new Border
+                {
+                    Child = new TextBlock { Text = "Vide", FontSize = 11, FontStyle = FontStyle.Italic, Foreground = Chrome.SoftText },
+                    BorderBrush = Chrome.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(7, 0, 7, 1), Margin = new Thickness(0, 0, 10, 0),
+                    VerticalAlignment = VerticalAlignment.Center, Tag = "library-row-empty",
+                    [ToolTip.TipProperty] = "Rien n'est écrit sur cette fiche en dehors de son nom : aucun champ, aucun texte"
+                });
+            detail.Children.Add(tags);
+            Grid.SetColumn(detail, 2);
+            grid.Children.Add(detail);
+            if (_epochAt != null)
+            {
+                var status = Epochs.Evaluate(_project, sheet, _epochSystem, _epochAt);
+                if (status.State != LifeState.Unknown)
+                {
+                    var age = new TextBlock
+                    {
+                        Text = status.Label.Split(new[] { " · " }, StringSplitOptions.None)[0], FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Chrome.Ink,
+                        VerticalAlignment = VerticalAlignment.Center, Tag = "epoch-age", [ToolTip.TipProperty] = status.Label
+                    };
+                    Grid.SetColumn(age, 3);
+                    grid.Children.Add(age);
+                    if (status.State != LifeState.Alive) { grid.Opacity = 0.45; grid.Tag = "epoch-dimmed"; }
+                }
+            }
+            // La couleur de la fiche : un liseré à gauche.
+            var tint = sheet.CardColor == null ? null : (IBrush)new SolidColorBrush(Ink.Parse(sheet.CardColor).ToColor());
+            var row = new Border
+            {
+                Background = Chrome.CardBg, BorderBrush = Chrome.Border, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(0, 0, 8, 3), Padding = new Thickness(0, 0, 10, 0), Cursor = new Cursor(StandardCursorType.Hand), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 420,
+                Child = new DockPanel
+                {
+                    Children =
+                    {
+                        new Border { Width = 4, Background = tint ?? Brushes.Transparent, CornerRadius = new CornerRadius(3, 0, 0, 3), Margin = new Thickness(0, 0, 8, 0), [DockPanel.DockProperty] = Dock.Left },
+                        new Border { Child = grid, Padding = new Thickness(0, 4, 0, 4) }
+                    }
+                }
+            };
+            row.Classes.Add("library-row");
+            Wire(row, sheet, false);
+            return row;
+        }
+
         private void AddCards(List<BinderItem> sheets, SheetCategory category)
         {
-            var wrap = new WrapPanel();
+            var wrap = CardsPanel();
             foreach (var sheet in sheets)
                 wrap.Children.Add(Entrance(BuildCard(sheet, category)));
             if (sheets.Count == 0)
@@ -1349,6 +1670,7 @@ namespace Marabook.App
                 e.Handled = true;
                 MoveIntoFolder(sheets, folderRef);
             });
+            TileFrame.Dress(card); // « Ascension », lot 2 : la double bordure des tuiles
             CardLift.Attach(card);
             return card;
         }
@@ -1358,6 +1680,7 @@ namespace Marabook.App
         /// le modèle diffère du modèle de base de sa catégorie.</summary>
         private Control BuildCard(BinderItem sheet, SheetCategory category)
         {
+            if (Marabook.Settings.AppSettings.LibraryList) return BuildRow(sheet, category);
             var layout = new DockPanel { Width = 132 }; // photo en haut, nom centré dans le reste (29/09)
 
             // — la photo, ou son emplacement réservé. Batch 36 : l'image est
@@ -1411,10 +1734,21 @@ namespace Marabook.App
                         + "de la catégorie"
                 });
             // — la puce d'une fiche de module (DLC, 22/09) : « Fiche FPDM »
+            // « Ascension », lot 2 (25/11 au soir) : elle devient une MÉDAILLE EN LOSANGE, au milieu du
+            // bord haut de la tuile, à cheval — remplie de magie au prorata, d'or à 100 %.
+            FpdmMedal medal = null;
             foreach (var module in Modules.ForSheet(_project, sheet))
                 if (Modules.HasSheet(module, sheet))
                 {
                     var complete = Modules.IsComplete(module, sheet);
+                    if (AscensionArt.On)
+                    {
+                        var filled = Modules.FilledCount(module, sheet);
+                        var total = module.ValueIds().Count;
+                        medal = new FpdmMedal(filled, total, complete);
+                        ToolTip.SetTip(medal, TipText.Titled("Module " + module.Name, "Fiche " + module.Name + (complete ? " — complète (100 %)" : " — " + filled + " / " + total + " champs")));
+                        break;
+                    }
                     grid.Children.Add(new Border
                     {
                         Width = 10,
@@ -1447,7 +1781,7 @@ namespace Marabook.App
                 };
                 fade.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 0.5));
                 fade.GradientStops.Add(new GradientStop(accent, 1.0));
-                nameZone.Background = fade;
+                nameZone.Background = Skin.TileFade(accent) ?? fade; // série « Museum » : une tranche en S (24/11)
             }
             // Le nom CENTRÉ dans la zone qui reste (29/09) : le WrapPanel
             // étire chaque tuile à la hauteur de sa rangée, et le nom d'une
@@ -1470,6 +1804,7 @@ namespace Marabook.App
                 VerticalAlignment = VerticalAlignment.Center
             };
             layout.Children.Add(nameZone);
+            DressEpoch(sheet, layout, grid, nameZone); // né, mort, son âge à l'époque choisie (1.2.0)
 
             var card = new Border
             {
@@ -1481,6 +1816,20 @@ namespace Marabook.App
                 Cursor = new Cursor(StandardCursorType.Hand),
                 Child = layout
             };
+            // « Ascension », lot 2 : la double bordure, et la médaille du module épinglée sur le bord haut.
+            var layers = TileFrame.Dress(card);
+            if (medal != null) TileFrame.PinTop(layers, medal, 4);
+            Wire(card, sheet, true);
+            return card;
+        }
+
+        /// <summary>Les gestes d'une fiche de la bibliothèque, tuile ou ligne :
+        /// choisir, étendre la sélection, ouvrir, glisser, le menu.</summary>
+        private Buttons.MenuEntry[] _newEntries;
+        internal List<string> NewLabelsForProbe { get { return Buttons.NewMenuLabelsForProbe(_newEntries); } }
+
+        private void Wire(Border card, BinderItem sheet, bool lift)
+        {
             var sheetRef = sheet;
             card.Tag = sheet;
             _cardsById[sheet.Id] = card;
@@ -1529,8 +1878,7 @@ namespace Marabook.App
             };
             card.PointerEntered += delegate { card.BorderBrush = Chrome.Accent; };
             card.PointerExited += delegate { card.BorderBrush = _selected.Contains(sheetRef.Id) ? (IBrush)Chrome.Accent : Chrome.Border; };
-            CardLift.Attach(card); // soulèvement au survol (b35)
-            return card;
+            if (lift) CardLift.Attach(card); // soulèvement au survol (b35)
         }
 
         /// <summary>Le symbole d'une fiche sans image (29/09) : l'icône de sa
@@ -1542,19 +1890,19 @@ namespace Marabook.App
             var icon = CategoryIcon(category, project);
             if (icon != null)
             {
-                var made = Icons.Make(icon, size, Chrome.SoftText);
+                var made = Icons.Make(icon, size, Skin.FamilyTint(category, project) ?? Chrome.SoftText); // « Gardien du Feu » : la teinte de sa famille
                 made.HorizontalAlignment = HorizontalAlignment.Center;
                 made.VerticalAlignment = VerticalAlignment.Center;
-                return made;
+                return Rosace.Behind(made, size); // « Ascension », lot 2 : la rosace derrière l'icône
             }
-            return new TextBlock
+            return Rosace.Behind(new TextBlock
             {
                 Text = "🖼",
                 FontSize = size * 0.7,
                 Foreground = Chrome.SoftText,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
-            };
+            }, size);
         }
 
         /// <summary>« fiche-personnage », « fiche-pays »… d'après le premier mot
@@ -1613,9 +1961,12 @@ namespace Marabook.App
                 if (handler != null) handler(sheet);
             };
             menu.Items.Add(open);
-            var export = new MenuItem { Header = "Exporter la fiche…" }; // l'Encyclopédie (31/10)
-            export.Click += delegate { var handler = ExportSheetRequested; if (handler != null) handler(sheet); };
-            menu.Items.Add(export);
+            if (MenuProvider == null) // le menu commun a « Exporter… » et « Exporter l'Encyclopédie… » (22/11)
+            {
+                var export = new MenuItem { Header = "Exporter la fiche…" }; // l'Encyclopédie (31/10)
+                export.Click += delegate { var handler = ExportSheetRequested; if (handler != null) handler(sheet); };
+                menu.Items.Add(export);
+            }
 
             var move = new MenuItem { Header = "Changer de catégorie" };
             foreach (var category in _project.OrderedCategories()) // catégories puis leurs sous-catégories (1.0.5)
@@ -1689,12 +2040,7 @@ namespace Marabook.App
                 var name = await InputDialog.Ask(Ui.OwnerOf(this),
                     "Renommer " + kindLabel, "Nom de " + kindLabel + " :", category.Name);
                 if (name == null || name.Trim().Length == 0) return;
-                var newName = name.Trim();
-                var oldName = category.Name;
-                _history.Run(new SheetStructureAction(sub ? "Sous-catégorie renommée" : "Catégorie renommée",
-                    delegate { category.Name = newName; }, delegate { category.Name = oldName; }));
-                NotifyChanged();
-                RebuildRows();
+                RenameCategory(category, name);
             };
             menu.Items.Add(rename);
 
@@ -1719,13 +2065,7 @@ namespace Marabook.App
                 menu.Items.Add(fields);
                 // La couleur (1.0.5-a) : le nuancier des dossiers, annulable.
                 var colour = new MenuItem { Header = "Couleur", Icon = ColorMenus.Dot(category.Color, 1, Chrome.Border) };
-                ColorMenus.Fill(colour, Ui.OwnerOf(this), _project, category.Color, delegate(string value)
-                {
-                    var previous = category.Color;
-                    _history.Run(new SheetStructureAction("Couleur de la sous-catégorie", delegate { category.Color = value; }, delegate { category.Color = previous; }));
-                    NotifyChanged();
-                    RebuildRows();
-                });
+                ColorMenus.Fill(colour, Ui.OwnerOf(this), _project, category.Color, delegate(string value) { SetCategoryColor(category, value); });
                 menu.Items.Add(colour);
                 menu.Items.Add(new Separator());
                 var removeSub = new MenuItem { Header = "Supprimer la sous-catégorie" };
@@ -2012,6 +2352,8 @@ namespace Marabook.App
                 if (e.InitialPressMouseButton != MouseButton.Left) return;
                 if (!CollapsedCategories.Remove(subRef.Id)) CollapsedCategories.Add(subRef.Id);
                 RebuildRows();
+                // Montrée au rail : son option « Replier / Déplier » suit (25/11).
+                if (_selectedCategoryId == subRef.Id) { var shown = CategorySelected; if (shown != null) shown(subRef); }
             };
             var icon = Icons.Make("folder-bold", 13, accent.HasValue ? (IBrush)new SolidColorBrush(accent.Value) : Chrome.SoftText) as Control;
             if (icon != null) { icon.VerticalAlignment = VerticalAlignment.Center; icon.Margin = new Thickness(0, 0, 6, 0); title.Children.Add(icon); }
@@ -2044,7 +2386,9 @@ namespace Marabook.App
             head.Children.Add(title);
             DockPanel.SetDock(head, Dock.Top);
             dock.Children.Add(head);
-            var wrap = new WrapPanel { Margin = new Thickness(2, 0, 2, 0), IsVisible = !collapsed };
+            var wrap = CardsPanel();
+            wrap.Margin = new Thickness(2, 0, 2, 0);
+            wrap.IsVisible = !collapsed;
             foreach (var sheet in sheets) wrap.Children.Add(Entrance(BuildCard(sheet, sub)));
             if (sheets.Count == 0)
                 wrap.Children.Add(new TextBlock
@@ -2068,6 +2412,17 @@ namespace Marabook.App
                 Tag = sub.Id // sonde
             };
             MakeDropZone(box, sub, rest); // une tuile lâchée dans la boîte bascule dans la sous-catégorie (1.1.0)
+            // Un clic sur la boîte — son nom, son fond, ouverte ou repliée — la montre au rail (25/11).
+            // Pas sur une tuile (elle se choisit elle-même), ni sur ses boutons (« + », trois points).
+            _subBoxes[sub.Id] = box;
+            if (sub.Id == _selectedCategoryId) box.BorderThickness = new Thickness(2.6);
+            box.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
+            {
+                if (!e.GetCurrentPoint(box).Properties.IsLeftButtonPressed) return;
+                var source = e.Source as Visual;
+                if (IsWithinCard(source) || IsWithinButton(source)) return;
+                SelectCategory(subRef);
+            };
             _rows.Children.Add(box);
         }
 

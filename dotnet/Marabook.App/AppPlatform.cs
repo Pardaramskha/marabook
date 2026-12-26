@@ -21,6 +21,9 @@ namespace Marabook.App
         {
             if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
                 System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + path + "\"");
+            else if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX))
+                System.Diagnostics.Process.Start("open", new[] { "-R", path }); // le Finder sélectionne le fichier (21/11)
+            // Linux : le gestionnaire de fichiers par défaut de la distribution ouvre le dossier (xdg-open ne sélectionne pas).
             else OpenWithShell(System.IO.Path.GetDirectoryName(path) ?? path);
         }
 
@@ -44,6 +47,8 @@ namespace Marabook.App
             Platform.Init();
             Platform.Current = new AppPlatform();
             Platform.Images = new AvaloniaImageCodec();
+            // Les cartes de l'Encyclopédie (20/11) : le cœur demande l'image, l'interface la dessine.
+            Marabook.Exchange.Encyclopedia.MapRenderer = MapImages.Png;
             Encyclopedia.ShrinkImage = ShrinkForWeb; // les images de l'Encyclopédie HTML, réduites et en JPEG pour les photos (31/10, 1/11)
             Settings.AppSettings.MacKeys = IsMac; // les raccourcis s'écrivent « ⇧⌘S » (02/10)
         }
@@ -188,7 +193,7 @@ namespace Marabook.App
                 int headerWidth, headerHeight;
                 var known = TryGetSize(bytes, out headerWidth, out headerHeight);
                 var target = maxWidthPx > 0 && known && headerWidth > maxWidthPx ? (int)Math.Round(maxWidthPx) : 0;
-                using (var stream = new MemoryStream(bytes))
+                using (var stream = new MemoryStream(ImageImport.ScreenBytes(bytes)))
                 using (var bitmap = target > 0 ? Bitmap.DecodeToWidth(stream, target) : new Bitmap(stream))
                     return AvaloniaFontEngine.Rgb24OverWhite(bitmap, out width, out height);
             }
@@ -202,9 +207,74 @@ namespace Marabook.App
             return result.Bytes;
         }
 
+        /// <summary>L'image d'un écrit : telle quelle (lot A des images, 05/12).
+        /// Null = un TIFF que Marabook ne lit pas.</summary>
+        public byte[] Faithful(byte[] bytes, string extension, out string newExtension)
+        {
+            var result = ImageImport.Keep(bytes, extension);
+            newExtension = result == null ? extension : result.Extension;
+            return result == null ? null : result.Bytes;
+        }
+
+        /// <summary>Les pixels RVB24 et l'alpha à part (la transparence vraie
+        /// du PDF), ramenés en sRVB quand l'image porte un autre profil
+        /// (Adobe RVB, Display P3) ; réduite à maxWidthPx si elle est plus large.</summary>
+        public byte[] ToRgb24Alpha(byte[] bytes, double maxWidthPx, out int width, out int height, out byte[] alpha)
+        {
+            width = 0;
+            height = 0;
+            alpha = null;
+            if (bytes == null) return null;
+            try
+            {
+                // Un SVG n'a pas de pixels : il est DESSINÉ à la largeur demandée, plus grand ou plus petit (A5 bis, 06/12).
+                var vector = maxWidthPx > 0 && VectorImage.IsSvg(bytes);
+                using (var decoded = vector ? SvgImage.Render(bytes, (int)Math.Round(maxWidthPx)) : ImageImport.DecodeAny(bytes))
+                {
+                    if (decoded == null || decoded.Width <= 0 || decoded.Height <= 0) return null;
+                    var source = decoded;
+                    var target = maxWidthPx > 0 ? (int)Math.Round(maxWidthPx) : 0;
+                    if (target > 0 && decoded.Width > target) source = ImageImport.ResizeToWidth(decoded, target);
+                    try
+                    {
+                        width = source.Width;
+                        height = source.Height;
+                        var info = new SkiaSharp.SKImageInfo(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul, SkiaSharp.SKColorSpace.CreateSrgb());
+                        var rgba = new byte[width * height * 4];
+                        var pin = GCHandle.Alloc(rgba, GCHandleType.Pinned);
+                        try
+                        {
+                            using (var pixmap = source.PeekPixels())
+                                if (pixmap == null || !pixmap.ReadPixels(info, pin.AddrOfPinnedObject(), width * 4)) return null;
+                        }
+                        finally { pin.Free(); }
+                        var count = width * height;
+                        var rgb = new byte[count * 3];
+                        var opaque = true;
+                        for (int i = 0, o = 0; i < count; i++)
+                        {
+                            rgb[o++] = rgba[i * 4];
+                            rgb[o++] = rgba[i * 4 + 1];
+                            rgb[o++] = rgba[i * 4 + 2];
+                            if (rgba[i * 4 + 3] != 255) opaque = false;
+                        }
+                        if (!opaque)
+                        {
+                            alpha = new byte[count];
+                            for (var i = 0; i < count; i++) alpha[i] = rgba[i * 4 + 3];
+                        }
+                        return rgb;
+                    }
+                    finally { if (!ReferenceEquals(source, decoded)) source.Dispose(); }
+                }
+            }
+            catch { width = 0; height = 0; alpha = null; return null; }
+        }
+
         public byte[] ToPng(byte[] bytes)
         {
             if (bytes == null) return null;
+            if (VectorImage.IsSvg(bytes)) return SvgImage.ScreenPng(bytes);
             try
             {
                 using (var stream = new MemoryStream(bytes))

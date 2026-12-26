@@ -60,10 +60,10 @@ namespace Marabook.Tests
             book.ImageId = project.AddImage(Pixel, ".png");
 
             var titlePage = Text("Page de titre", "Le marabout & la rivière");
-            titlePage.IsExtraPage = true; titlePage.ExtraSection = ExtraPages.SectionFront; titlePage.ExtraKind = ExtraPages.KindTitle;
+            Chaptering.Legacy(null).ApplyTo(titlePage); titlePage.ExtraSection = ExtraPages.SectionFront; titlePage.ExtraKind = ExtraPages.KindTitle;
             book.Children.Add(titlePage);
             toc = Text("Table des matières", "");
-            toc.IsExtraPage = true; toc.IsToc = true; toc.ExtraSection = ExtraPages.SectionFront; toc.ExtraKind = ExtraPages.KindToc;
+            Chaptering.Legacy(null).ApplyTo(toc); toc.IsToc = true; toc.ExtraSection = ExtraPages.SectionFront; toc.ExtraKind = ExtraPages.KindToc;
             book.Children.Add(toc);
 
             chapter1 = Text("Chapitre 1", "Fish & Chips <3 \"guillemets\".");
@@ -85,6 +85,10 @@ namespace Marabook.Tests
             chapter1.Document.Paragraphs.Add(image);
             var after = new TextParagraph { AlignOverride = "center" }; after.Runs.Add(new TextRun { Text = "Centré à la main" });
             chapter1.Document.Paragraphs.Add(after);
+            // Une image décrite (lot B des images, 05/12) : son texte alternatif doit passer dans le fichier.
+            var described = new TextParagraph();
+            described.Runs.Add(new TextRun { ImageId = project.AddImage(Pixel, ".png"), Image = new ImageLayout { Alt = "Un chat \"noir\" & blanc" } });
+            chapter1.Document.Paragraphs.Add(described);
             book.Children.Add(chapter1);
 
             var chapter2 = Text("Chapitre 2", "Interligne large.");
@@ -95,10 +99,10 @@ namespace Marabook.Tests
             part.Children.Add(chapter3);
             book.Children.Add(part);
             var thanks = Text("Remerciements", "Merci.");
-            thanks.IsExtraPage = true; thanks.ExtraSection = ExtraPages.SectionBack; thanks.ExtraKind = ExtraPages.KindThanks;
+            Chaptering.Legacy(null).ApplyTo(thanks); thanks.ExtraSection = ExtraPages.SectionBack; thanks.ExtraKind = ExtraPages.KindThanks;
             book.Children.Add(thanks);
             var index = Text("Index", "INDEX");
-            index.IsExtraPage = true; index.ExtraSection = ExtraPages.SectionAnnex; index.ExtraKind = ExtraPages.KindIndex;
+            Chaptering.Legacy(null).ApplyTo(index); index.ExtraSection = ExtraPages.SectionAnnex; index.ExtraKind = ExtraPages.KindIndex;
             book.Children.Add(index);
             writings.Children.Add(book);
             project.RelinkParents();
@@ -181,7 +185,9 @@ namespace Marabook.Tests
                     "la note de bas de page : renvoi et note EPUB 3");
                 t.Check(ch1.Contains("<ul>\n<li class=\"s-body\">Premier point</li>\n<li class=\"s-body\">Second point</li>\n</ul>"), "la liste à puces");
                 t.Check(ch1.Contains("<hr class=\"rule\"/>") && ch1.Contains("<p class=\"s-separator\">***</p>"), "le filet et le séparateur de scène (paragraphe stylé)");
-                t.Check(ch1.Contains("<p class=\"figure\"><img src=\"images/img1.png\" alt=\"\"/></p>"), "l'image en figure");
+                t.Check(ch1.Contains("<figure class=\"fig\" style=\"width: ") && ch1.Contains("<img src=\"images/img1.png\" alt=\"\"/></figure>") && !ch1.Contains("<p class=\"figure\">"),
+                    "l'image en figure, hors de tout paragraphe (lot F des images, 07/12)");
+                t.Check(ch1.Contains("<img src=\"images/img1.png\" alt=\"Un chat &quot;noir&quot; &amp; blanc\"/>"), "le texte alternatif d'une image passe dans l'EPUB, échappé (lot B des images, 05/12)");
                 t.Check(ch1.Contains("<p class=\"s-body\" style=\"text-align: center;\">Centré à la main</p>"), "l'alignement posé à la main passe en style inline");
                 t.Check(ch1.Contains("epub:type=\"chapter\""), "un chapitre du récit est un chapter");
                 var title = Read(zip.GetEntry("OEBPS/chapter-001.xhtml"));

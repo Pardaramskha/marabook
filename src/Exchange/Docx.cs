@@ -18,6 +18,37 @@ namespace Marabook.Exchange
     /// l'import quand un projet est fourni (word/media via les relations,
     /// dessins inline ou ancrés, et les vieux w:pict) ; l'export ne les
     /// écrit pas encore.</summary>
+    /// <summary>Une section d'un document Word exporté : à partir de ce
+    /// paragraphe, cette mise en page (18/11).</summary>
+    public class DocxSection
+    {
+        public int StartParagraph;
+        public PageSetup Setup;
+    }
+
+    /// <summary>Ce que le gestionnaire d'export ajoute à un export Word.</summary>
+    public class DocxExtras
+    {
+        public List<DocxSection> Sections = new List<DocxSection>();
+        public string Title = "", Author = "";
+        public bool Comments = true;
+        public bool HasCore { get { return !string.IsNullOrEmpty(Title) || !string.IsNullOrEmpty(Author); } }
+
+        /// <summary>Les sections utiles, dans l'ordre : la première part du
+        /// paragraphe 0, aucune n'est vide.</summary>
+        internal List<DocxSection> Ordered(int paragraphCount)
+        {
+            var list = new List<DocxSection>();
+            foreach (var section in Sections)
+                if (section != null && section.Setup != null && section.StartParagraph >= 0 && section.StartParagraph < paragraphCount) list.Add(section);
+            list.Sort(delegate(DocxSection a, DocxSection b) { return a.StartParagraph.CompareTo(b.StartParagraph); });
+            for (var i = list.Count - 1; i > 0; i--)
+                if (list[i].StartParagraph == list[i - 1].StartParagraph) list.RemoveAt(i - 1);
+            if (list.Count > 0) list[0] = new DocxSection { StartParagraph = 0, Setup = list[0].Setup };
+            return list;
+        }
+    }
+
     public static class Docx
     {
         public const string Filter = "Document Word (*.docx)|*.docx";
@@ -41,40 +72,66 @@ namespace Marabook.Exchange
         public static void Export(TextDocument document, StyleSheet styles, string path,
             PageSetup setup = null, string commentsAuthor = null, Project project = null)
         {
+            Export(document, styles, path, setup, commentsAuthor, project, null);
+        }
+
+        /// <summary>extras (gestionnaire d'export, 18/11) : les SECTIONS (une
+        /// mise en page par suite d'écrits), le titre et l'auteur du fichier,
+        /// les commentaires à laisser de côté.</summary>
+        public static void Export(TextDocument document, StyleSheet styles, string path,
+            PageSetup setup, string commentsAuthor, Project project, DocxExtras extras)
+        {
+            extras = extras ?? new DocxExtras();
+            document = TextBlocks.Flatten(document); // les blocs de texte rejoignent le texte (lot D)
+            var sections = extras.Ordered(document.Paragraphs.Count);
+            if (sections.Count > 0) setup = sections[sections.Count - 1].Setup ?? setup; // la dernière section clôt le corps
             var hasLists = false;
             foreach (var paragraph in document.Paragraphs)
                 if (paragraph.ListKind != null) { hasLists = true; break; }
             var hasFooter = setup != null && setup.FooterPageNumbers;
+            var footerSetup = hasFooter ? setup : null;
+            foreach (var section in sections)
+                if (section.Setup.FooterPageNumbers) { hasFooter = true; if (footerSetup == null) footerSetup = section.Setup; }
             var hasSettings = styles != null && styles.Body != null && styles.Body.HyphenationEnabled; // la césure par style (09/10)
-            var comments = CollectComments(document);
+            var comments = extras.Comments ? CollectComments(document) : new List<ExportComment>();
             var images = CollectImages(document, project);
+            // Les légendes d'image (lot F, 07/12) partent au style « Légendes
+            // d'image » : la feuille le reçoit le temps de l'export si elle ne l'a pas.
+            if (images.Count > 0 && HasCaptions(document) && styles != null)
+            {
+                var hasCaption = false;
+                foreach (var style in styles.Styles) if (style.Id == StyleSheet.CaptionId) { hasCaption = true; break; }
+                if (!hasCaption) { styles = styles.Clone(); styles.EnsureCaptionStyle(); }
+            }
 
             using (var stream = new FileStream(path, FileMode.Create))
             using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {
                 WriteEntry(zip, "[Content_Types].xml",
-                    ContentTypes(document.Footnotes.Count > 0, hasLists, hasFooter, hasSettings, comments.Count > 0, images));
+                    ContentTypes(document.Footnotes.Count > 0, hasLists, hasFooter, hasSettings, comments.Count > 0, images, extras.HasCore));
                 WriteEntry(zip, "_rels/.rels",
                     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
                     "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
                     "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>" +
+                    (extras.HasCore ? "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/>" : "") +
                     "</Relationships>");
+                if (extras.HasCore) WriteEntry(zip, "docProps/core.xml", CoreXml(extras));
                 WriteEntry(zip, "word/_rels/document.xml.rels",
                     DocumentRels(document.Footnotes.Count > 0, hasLists, hasFooter, hasSettings, comments.Count > 0, images));
-                WriteEntry(zip, "word/styles.xml", StylesXml(styles));
+                WriteEntry(zip, "word/styles.xml", StylesXml(styles, document));
                 if (comments.Count > 0)
                     WriteEntry(zip, "word/comments.xml", CommentsXml(comments, commentsAuthor));
                 if (document.Footnotes.Count > 0)
                     WriteEntry(zip, "word/footnotes.xml", FootnotesXml(document));
                 if (hasLists) WriteEntry(zip, "word/numbering.xml", NumberingXml());
-                if (hasFooter) WriteEntry(zip, "word/footer1.xml", FooterXml(setup));
+                if (hasFooter) WriteEntry(zip, "word/footer1.xml", FooterXml(footerSetup));
                 if (hasSettings) WriteEntry(zip, "word/settings.xml", SettingsXml(styles));
                 foreach (var image in images.Values)
                 {
                     var entry = zip.CreateEntry("word/media/" + image.FileName, CompressionLevel.NoCompression);
                     using (var mediaStream = entry.Open()) mediaStream.Write(image.Bytes, 0, image.Bytes.Length);
                 }
-                WriteEntry(zip, "word/document.xml", DocumentXml(document, styles, setup, hasFooter, comments, images, project));
+                WriteEntry(zip, "word/document.xml", DocumentXml(document, styles, setup, hasFooter, comments, images, project, sections));
             }
         }
 
@@ -104,13 +161,21 @@ namespace Marabook.Exchange
                     if (stored == null || stored.Bytes == null || stored.Bytes.Length == 0) continue;
                     var extension = (stored.Extension ?? ".png").TrimStart('.').ToLowerInvariant();
                     if (extension == "jpg") extension = "jpeg";
+                    var bytes = stored.Bytes;
+                    // Word ne lit ni le SVG ni le WebP : ils partent en PNG (A5 bis, 06/12).
+                    if (extension == "svg" || extension == "webp")
+                    {
+                        byte[] png = null;
+                        try { png = Platform.Images.ToPng(bytes); } catch (Exception) { png = null; }
+                        if (png != null) { bytes = png; extension = "png"; } // sans décodeur (essais), le fichier part tel quel
+                    }
                     var number = images.Count + 1;
                     images[run.ImageId] = new ExportImage
                     {
                         RelId = "rIdImg" + number,
                         FileName = "image" + number + "." + extension,
                         Extension = extension,
-                        Bytes = stored.Bytes,
+                        Bytes = bytes,
                         Number = number
                     };
                 }
@@ -146,37 +211,153 @@ namespace Marabook.Exchange
             ExportSize(run, project, setup, out width, out height);
             var cx = (long)Math.Round(Math.Max(1, width) * EmuPerPx);
             var cy = (long)Math.Round(Math.Max(1, height) * EmuPerPx);
-            var gap = (long)Math.Round(Print.CompositionEngine.ImageGap * EmuPerPx);
+            var usual = Print.CompositionEngine.ImageGap;
+            var gap = (long)Math.Round(usual * EmuPerPx);
             var name = Esc(string.IsNullOrEmpty(layout.Name) ? image.FileName : layout.Name);
+            // LE CADRE (lot F, 07/12) : Word garde l'image d'origine et reçoit les
+            // réglages — rognage, rotation, miroirs, bordure, coins, ombre,
+            // opacité, retouches — qu'on peut y reprendre, et que l'import relit.
+            var frame = ImageExport.FrameOf(run, project, width, height);
+            var framed = frame.Framed;
+            // Ce qui déborde du rectangle posé : l'emprise du cadre tourné, l'ombre.
+            double extraX = 0, extraY = 0, extraBottom = 0;
+            if (framed)
+            {
+                extraX = Math.Max(0, (frame.Bounds.Width - width) / 2);
+                extraY = Math.Max(0, (frame.Bounds.Height - height) / 2);
+                if (frame.Shadow >= 0.001) { extraX += ImageFrame.ShadowBlur; extraY += ImageFrame.ShadowBlur; extraBottom = ImageFrame.ShadowOffsetY; }
+            }
+            var effect = "<wp:effectExtent l=\"" + Emu(extraX) + "\" t=\"" + Emu(extraY) + "\" r=\"" + Emu(extraX) + "\" b=\"" + Emu(extraY + extraBottom) + "\"/>";
+            var docPr = "<wp:docPr id=\"" + image.Number + "\" name=\"" + name + "\""
+                // Le texte alternatif (lot B, 05/12) : « descr », ce que Word lit aux lecteurs d'écran.
+                + (string.IsNullOrEmpty(layout.Alt) ? "" : " descr=\"" + Esc(layout.Alt) + "\"") + "/>";
             var sb = new StringBuilder();
-            sb.Append("<w:r><w:drawing><wp:anchor distT=\"").Append(gap).Append("\" distB=\"").Append(gap)
-              .Append("\" distL=\"").Append(gap).Append("\" distR=\"").Append(gap)
+            if (layout.IsInline)
+            {
+                // « Dans la ligne » : un caractère de sa ligne — le wp:inline de Word.
+                sb.Append("<w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\">")
+                  .Append("<wp:extent cx=\"").Append(cx).Append("\" cy=\"").Append(cy).Append("\"/>")
+                  .Append(effect).Append(docPr).Append("<wp:cNvGraphicFramePr/>")
+                  .Append(GraphicXml(image, name, frame, cx, cy, width, height))
+                  .Append("</wp:inline></w:drawing></w:r>");
+                return sb.ToString();
+            }
+            sb.Append("<w:r><w:drawing><wp:anchor distT=\"").Append(Emu(layout.GapOf(1, usual))).Append("\" distB=\"").Append(Emu(layout.GapOf(3, usual)))
+              .Append("\" distL=\"").Append(Emu(layout.GapOf(0, usual))).Append("\" distR=\"").Append(Emu(layout.GapOf(2, usual)))
               .Append("\" simplePos=\"0\" relativeHeight=\"").Append(251658240 + image.Number)
-              .Append("\" behindDoc=\"0\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\">")
+              .Append("\" behindDoc=\"").Append(layout.IsThrough && !layout.IsFront ? "1" : "0")
+              .Append("\" locked=\"").Append(layout.IsLocked ? "1" : "0").Append("\" layoutInCell=\"1\" allowOverlap=\"1\">")
               .Append("<wp:simplePos x=\"0\" y=\"0\"/>");
-            if (layout.X.HasValue)
+            // L'ancrage en miroir (lot C) : « outside » / « inside » de Word suivent la page, comme ici.
+            var pinH = layout.ActivePinH;
+            if (pinH == ImageLayout.PinOuter)
+                sb.Append("<wp:positionH relativeFrom=\"margin\"><wp:align>outside</wp:align></wp:positionH>");
+            else if (pinH == ImageLayout.PinInner)
+                sb.Append("<wp:positionH relativeFrom=\"margin\"><wp:align>inside</wp:align></wp:positionH>");
+            else if (pinH == ImageLayout.PinMargin)
+                sb.Append("<wp:positionH relativeFrom=\"outsideMargin\"><wp:align>center</wp:align></wp:positionH>");
+            else if (layout.X.HasValue)
                 sb.Append("<wp:positionH relativeFrom=\"margin\"><wp:posOffset>")
                   .Append((long)Math.Round(layout.X.Value * EmuPerPx)).Append("</wp:posOffset></wp:positionH>");
             else
                 sb.Append("<wp:positionH relativeFrom=\"margin\"><wp:align>center</wp:align></wp:positionH>");
-            if (layout.Y.HasValue)
+            var pinV = layout.ActivePinV;
+            if (pinV == ImageLayout.PinTop || pinV == ImageLayout.PinBottom)
+                sb.Append("<wp:positionV relativeFrom=\"margin\"><wp:align>").Append(pinV == ImageLayout.PinTop ? "top" : "bottom").Append("</wp:align></wp:positionV>");
+            else if (layout.Y.HasValue)
                 sb.Append("<wp:positionV relativeFrom=\"margin\"><wp:posOffset>")
                   .Append((long)Math.Round(layout.Y.Value * EmuPerPx)).Append("</wp:posOffset></wp:positionV>");
             else
                 sb.Append("<wp:positionV relativeFrom=\"line\"><wp:posOffset>").Append(gap).Append("</wp:posOffset></wp:positionV>");
             sb.Append("<wp:extent cx=\"").Append(cx).Append("\" cy=\"").Append(cy).Append("\"/>")
-              .Append("<wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>")
-              .Append(layout.IsWrap ? "<wp:wrapSquare wrapText=\"bothSides\"/>" : "<wp:wrapTopAndBottom/>")
-              .Append("<wp:docPr id=\"").Append(image.Number).Append("\" name=\"").Append(name).Append("\"/>")
+              .Append(effect)
+              .Append(layout.IsThrough ? "<wp:wrapNone/>" : layout.IsWrap ? "<wp:wrapSquare wrapText=\"bothSides\"/>" : "<wp:wrapTopAndBottom/>")
+              .Append(docPr)
               .Append("<wp:cNvGraphicFramePr/>")
-              .Append("<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">")
+              .Append(GraphicXml(image, name, frame, cx, cy, width, height))
+              .Append("</wp:anchor></w:drawing></w:r>");
+            return sb.ToString();
+        }
+
+        private static long Emu(double px) { return (long)Math.Round(px * EmuPerPx); }
+
+        /// <summary>Les millièmes de pour cent de DrawingML (100 000 = 100 %).</summary>
+        private static long Per100k(double fraction) { return (long)Math.Round(fraction * 100000); }
+
+        /// <summary>Ce que Word appelle 100 % de contraste, rapporté au nôtre :
+        /// notre curseur va d'une pente d'un tiers à une pente de 3, soit ± 2/3 chez Word.</summary>
+        private const double WordContrastReach = 2.0 / 3.0;
+
+        /// <summary>L'image elle-même (a:graphic) : le fichier, et — pour un
+        /// cadre — ce qu'on en montre (a:srcRect), comment (retouches,
+        /// opacité : dans a:blip) et sous quelle forme (rotation, miroirs,
+        /// coins, bordure, ombre : dans pic:spPr).</summary>
+        private static string GraphicXml(ExportImage image, string name, ImageFrame frame, long cx, long cy, double width, double height)
+        {
+            var sb = new StringBuilder();
+            sb.Append("<a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">")
               .Append("<a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">")
               .Append("<pic:pic xmlns:pic=\"http://schemas.openxmlformats.org/drawingml/2006/picture\">")
               .Append("<pic:nvPicPr><pic:cNvPr id=\"0\" name=\"").Append(name).Append("\"/><pic:cNvPicPr/></pic:nvPicPr>")
-              .Append("<pic:blipFill><a:blip r:embed=\"").Append(image.RelId).Append("\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
-              .Append("<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(cx).Append("\" cy=\"").Append(cy).Append("\"/></a:xfrm>")
-              .Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>")
-              .Append("</wp:anchor></w:drawing></w:r>");
+              .Append("<pic:blipFill><a:blip r:embed=\"").Append(image.RelId).Append("\"");
+            var blip = new StringBuilder();
+            if (frame.Framed)
+            {
+                if (frame.Opacity <= 0.999) blip.Append("<a:alphaModFix amt=\"").Append(Per100k(frame.Opacity)).Append("\"/>");
+                if (frame.Retouch != null)
+                {
+                    if (frame.Retouch.Gray) blip.Append("<a:grayscl/>");
+                    var bright = ImageRetouch.Clamp(frame.Retouch.Brightness) / ImageRetouch.Limit * ImageRetouch.BrightnessReach;
+                    var contrast = ImageRetouch.Clamp(frame.Retouch.Contrast) / ImageRetouch.Limit * WordContrastReach;
+                    if (Math.Abs(bright) >= 0.0005 || Math.Abs(contrast) >= 0.0005)
+                    {
+                        blip.Append("<a:lum");
+                        if (Math.Abs(bright) >= 0.0005) blip.Append(" bright=\"").Append(Per100k(bright)).Append("\"");
+                        if (Math.Abs(contrast) >= 0.0005) blip.Append(" contrast=\"").Append(Per100k(contrast)).Append("\"");
+                        blip.Append("/>");
+                    }
+                }
+            }
+            if (blip.Length > 0) sb.Append(">").Append(blip).Append("</a:blip>");
+            else sb.Append("/>");
+            // Le rognage : ce que le cadre cache de chaque bord de l'image, en
+            // parts de l'image (négatif = l'image flotte dans son cadre). Les
+            // miroirs retournent la forme entière : les bords s'échangent.
+            if (frame.Framed && frame.Content.Width > 0 && frame.Content.Height > 0)
+            {
+                var left = (frame.Frame.X - frame.Content.X) / frame.Content.Width;
+                var right = (frame.Content.Right - frame.Frame.Right) / frame.Content.Width;
+                var top = (frame.Frame.Y - frame.Content.Y) / frame.Content.Height;
+                var bottom = (frame.Content.Bottom - frame.Frame.Bottom) / frame.Content.Height;
+                if (frame.FlipH) { var swap = left; left = right; right = swap; }
+                if (frame.FlipV) { var swap = top; top = bottom; bottom = swap; }
+                if (Math.Abs(left) >= 0.00001 || Math.Abs(right) >= 0.00001 || Math.Abs(top) >= 0.00001 || Math.Abs(bottom) >= 0.00001)
+                    sb.Append("<a:srcRect l=\"").Append(Per100k(left)).Append("\" t=\"").Append(Per100k(top))
+                      .Append("\" r=\"").Append(Per100k(right)).Append("\" b=\"").Append(Per100k(bottom)).Append("\"/>");
+            }
+            sb.Append("<a:stretch><a:fillRect/></a:stretch></pic:blipFill>")
+              .Append("<pic:spPr><a:xfrm");
+            if (frame.Framed)
+            {
+                if (Math.Abs(frame.Rotation) >= 0.01)
+                    sb.Append(" rot=\"").Append((long)Math.Round((frame.Rotation < 0 ? frame.Rotation + 360 : frame.Rotation) * 60000)).Append("\"");
+                if (frame.FlipH) sb.Append(" flipH=\"1\"");
+                if (frame.FlipV) sb.Append(" flipV=\"1\"");
+            }
+            sb.Append("><a:off x=\"0\" y=\"0\"/><a:ext cx=\"").Append(cx).Append("\" cy=\"").Append(cy).Append("\"/></a:xfrm>");
+            if (frame.Framed && frame.Corner >= 0.01)
+                sb.Append("<a:prstGeom prst=\"roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val ")
+                  .Append(Math.Min(50000, Per100k(frame.Corner / Math.Max(1, Math.Min(width, height))))).Append("\"/></a:avLst></a:prstGeom>");
+            else
+                sb.Append("<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>");
+            if (frame.Framed && frame.BorderWidth >= 0.01)
+                sb.Append("<a:ln w=\"").Append(Emu(frame.BorderWidth)).Append("\"><a:solidFill><a:srgbClr val=\"")
+                  .Append(ImageExport.Hex(frame.BorderColor)).Append("\"/></a:solidFill></a:ln>");
+            if (frame.Framed && frame.Shadow >= 0.001)
+                sb.Append("<a:effectLst><a:outerShdw blurRad=\"").Append(Emu(ImageFrame.ShadowBlur)).Append("\" dist=\"").Append(Emu(ImageFrame.ShadowOffsetY))
+                  .Append("\" dir=\"5400000\" algn=\"t\" rotWithShape=\"0\"><a:srgbClr val=\"000000\"><a:alpha val=\"")
+                  .Append(Per100k(frame.Shadow * ImageFrame.ShadowDarkness)).Append("\"/></a:srgbClr></a:outerShdw></a:effectLst>");
+            sb.Append("</pic:spPr></pic:pic></a:graphicData></a:graphic>");
             return sb.ToString();
         }
 
@@ -326,7 +507,7 @@ namespace Marabook.Exchange
         }
 
         private static string ContentTypes(bool footnotes, bool lists, bool footer, bool settings, bool comments = false,
-            Dictionary<string, ExportImage> images = null)
+            Dictionary<string, ExportImage> images = null, bool core = false)
         {
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
@@ -354,6 +535,8 @@ namespace Marabook.Exchange
                 sb.Append("<Override PartName=\"/word/settings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml\"/>");
             if (comments)
                 sb.Append("<Override PartName=\"/word/comments.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml\"/>");
+            if (core)
+                sb.Append("<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/>");
             sb.Append("</Types>");
             return sb.ToString();
         }
@@ -450,9 +633,112 @@ namespace Marabook.Exchange
             return sb.ToString();
         }
 
-        private static string StylesXml(StyleSheet styles)
+        /// <summary>Le nom Word de chaque style écrit (18/11). Word FUSIONNE deux
+        /// styles de même nom — un « Titre 1 » global et le « Titre 1 » d'un
+        /// livre, ou celui qu'un import a ajouté — et l'un des deux y perd sa
+        /// police : les styles employés par le document gardent leur nom (le
+        /// second du nom prend un rang), un style inemployé de même nom n'est
+        /// pas écrit.</summary>
+        internal static Dictionary<string, string> StyleNames(StyleSheet styles, TextDocument document)
+        {
+            var used = new HashSet<string>();
+            used.Add(styles.Body.Id);
+            if (document != null)
+            {
+                foreach (var paragraph in document.Paragraphs) used.Add(styles.Find(paragraph.StyleId).Id);
+                if (document.Footnotes.Count > 0) used.Add(StyleSheet.FootnoteId);
+                if (HasCaptions(document)) used.Add(StyleSheet.CaptionId); // les légendes d'image (lot F)
+            }
+            var names = new Dictionary<string, string>();
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var style in styles.Styles)
+            {
+                if (!used.Contains(style.Id) || names.ContainsKey(style.Id)) continue;
+                var name = string.IsNullOrEmpty(style.Name) ? "Style" : style.Name;
+                var unique = name;
+                for (var n = 2; taken.Contains(unique); n++) unique = name + " (" + n + ")";
+                taken.Add(unique);
+                names[style.Id] = unique;
+            }
+            foreach (var style in styles.Styles)
+            {
+                if (names.ContainsKey(style.Id)) continue;
+                var name = string.IsNullOrEmpty(style.Name) ? "Style" : style.Name;
+                if (taken.Contains(name)) continue;
+                taken.Add(name);
+                names[style.Id] = name;
+            }
+            return names;
+        }
+
+        /// <summary>Le NIVEAU DE TITRE d'un style (25/12/2026) : 1 à 9, 0 si ce n'est pas un
+        /// titre. Les titres de la maison (« title1 », « title2 »…), les styles de niveau de
+        /// l'export (ceux que l'export Markdown écrit en « # » et « ## »), puis tout style nommé
+        /// « Titre n » — ou « heading n », resté d'un import d'avant.</summary>
+        internal static int HeadingLevel(ParagraphStyle style)
+        {
+            if (style == null || style.IsSeparator) return 0;
+            var id = style.Id ?? "";
+            int level;
+            if (id.StartsWith("title", StringComparison.Ordinal)
+                && int.TryParse(id.Substring(5), NumberStyles.None, CultureInfo.InvariantCulture, out level))
+                return level >= 1 && level <= 9 ? level : 0;
+            if (id == ExportLevels.StyleSubfolder || id == ExportFlow.StyleSheetTitle) return 2;
+            if (ExportLevels.IsLevelStyle(id) || id == ExportFlow.StyleSection) return 1;
+            return NamedHeadingLevel(style.Name);
+        }
+
+        /// <summary>« Titre 3 », « Titre3 », « heading 3 », « Heading3 » → 3 ; sinon 0.</summary>
+        internal static int NamedHeadingLevel(string name)
+        {
+            name = (name ?? "").Trim();
+            foreach (var prefix in new[] { "titre", "heading" })
+            {
+                if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                var rest = name.Substring(prefix.Length).Trim();
+                int level;
+                if (rest.Length == 1 && int.TryParse(rest, NumberStyles.None, CultureInfo.InvariantCulture, out level) && level >= 1)
+                    return level;
+            }
+            return 0;
+        }
+
+        /// <summary>LES TITRES NATIFS DE WORD (25/12/2026). Word ne tient un paragraphe pour un
+        /// titre — volet de navigation, sommaire, « Titre 1 » du ruban — que si son style porte
+        /// le nom natif « heading n » (le même dans toutes les langues ; l'identifiant, lui,
+        /// est libre) ; nos « Titre 1 » partaient sous leur nom français, donc en styles
+        /// quelconques. Un seul style par niveau peut porter ce nom : celui de la maison
+        /// (« title n ») d'abord, sinon le premier écrit. Les autres gardent leur nom et
+        /// reçoivent quand même le niveau de plan (w:outlineLvl), que Word suit aussi.
+        /// Rend : identifiant du style → nom natif.</summary>
+        private static Dictionary<string, string> NativeHeadings(StyleSheet styles, Dictionary<string, string> names)
+        {
+            var byLevel = new Dictionary<int, ParagraphStyle>();
+            foreach (var style in styles.Styles)
+            {
+                if (!names.ContainsKey(style.Id)) continue;
+                var level = HeadingLevel(style);
+                if (level == 0) continue;
+                ParagraphStyle holder;
+                if (!byLevel.TryGetValue(level, out holder) || (style.Id == "title" + level && holder.Id != style.Id))
+                    byLevel[level] = style;
+            }
+            var native = new Dictionary<string, string>();
+            foreach (var pair in byLevel) native[pair.Value.Id] = "heading " + pair.Key;
+            // La citation de la maison part sous le nom natif « Quote » : Word et LibreOffice
+            // (qui en fait son « Quotations ») la reconnaissent, comme les titres.
+            if (names.ContainsKey("quote")) native["quote"] = "Quote";
+            return native;
+        }
+
+        private static string StylesXml(StyleSheet styles, TextDocument document = null)
         {
             var body = styles.Body;
+            var names = StyleNames(styles, document);
+            var native = NativeHeadings(styles, names);
+            // Un style resté nommé « heading 1 » (import d'avant le 25/12) à côté du titre qui
+            // prend ce nom natif : Word fusionnerait les deux (voir StyleNames). Il prend un rang.
+            var nativeNames = new HashSet<string>(native.Values, StringComparer.OrdinalIgnoreCase);
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
               .Append("<w:styles ").Append(W).Append(">")
@@ -463,8 +749,20 @@ namespace Marabook.Exchange
               .Append("</w:rPr></w:rPrDefault></w:docDefaults>");
             foreach (var style in styles.Styles)
             {
+                string styleName;
+                if (!names.TryGetValue(style.Id, out styleName)) continue; // un homonyme inemployé
+                string nativeName;
+                if (native.TryGetValue(style.Id, out nativeName)) styleName = nativeName;
+                else if (nativeNames.Contains(styleName))
+                {
+                    var taken = new HashSet<string>(names.Values, StringComparer.OrdinalIgnoreCase);
+                    var rank = 2;
+                    while (taken.Contains(styleName + " (" + rank + ")")) rank++;
+                    styleName = styleName + " (" + rank + ")";
+                }
+                var headingLevel = HeadingLevel(style);
                 sb.Append("<w:style w:type=\"paragraph\" w:styleId=\"").Append(Esc(style.Id)).Append("\">")
-                  .Append("<w:name w:val=\"").Append(Esc(style.Name)).Append("\"/>")
+                  .Append("<w:name w:val=\"").Append(Esc(styleName)).Append("\"/>")
                   .Append("<w:pPr>");
                 if (style.SpaceBefore > 0 || style.SpaceAfter > 0 || style.LineHeight > 1)
                 {
@@ -483,8 +781,9 @@ namespace Marabook.Exchange
                     sb.Append("<w:suppressAutoHyphens/>");
                 if (style.KeepLinesTogether) sb.Append("<w:keepLines/>");
                 if (style.KeepNextLines > 0) sb.Append("<w:keepNext/>");
-                sb.Append("<w:jc w:val=\"").Append(Jc(style.Align)).Append("\"/>")
-                  .Append("</w:pPr><w:rPr>")
+                sb.Append("<w:jc w:val=\"").Append(Jc(style.Align)).Append("\"/>");
+                if (headingLevel > 0) sb.Append("<w:outlineLvl w:val=\"").Append(headingLevel - 1).Append("\"/>"); // le niveau de plan (25/12)
+                sb.Append("</w:pPr><w:rPr>")
                   .Append("<w:rFonts w:ascii=\"").Append(Esc(style.FontFamily))
                   .Append("\" w:hAnsi=\"").Append(Esc(style.FontFamily)).Append("\"/>");
                 if (style.EffectiveWeight() >= 600) sb.Append("<w:b/>"); // la variante de police (01/10) : demi-gras et plus = gras Word
@@ -524,13 +823,21 @@ namespace Marabook.Exchange
 
         private static string DocumentXml(TextDocument document, StyleSheet styles,
             PageSetup setup, bool footer, List<ExportComment> comments,
-            Dictionary<string, ExportImage> images = null, Project project = null)
+            Dictionary<string, ExportImage> images = null, Project project = null, List<DocxSection> sections = null)
         {
+            // La fin d'une section (18/11) : ses propriétés voyagent dans le
+            // DERNIER paragraphe qu'elle couvre ; la dernière clôt le corps.
+            var sectionEnds = new Dictionary<int, PageSetup>();
+            if (sections != null)
+                for (var s = 0; s + 1 < sections.Count; s++)
+                    sectionEnds[sections[s + 1].StartParagraph - 1] = sections[s].Setup;
+
             // Footnote id by note id (docx numbers them 2+).
             var noteIds = new Dictionary<string, int>();
             for (var i = 0; i < document.Footnotes.Count; i++)
                 noteIds[document.Footnotes[i].Id] = i + 2;
 
+            var figures = ImageExport.Figures(document);
             var sb = new StringBuilder();
             sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
               .Append("<w:document ").Append(W).Append(" ").Append(R).Append(" ").Append(WP).Append("><w:body>");
@@ -564,6 +871,13 @@ namespace Marabook.Exchange
                     else sb.Append("\" w:hanging=\"").Append(Twips(left - first));
                     sb.Append("\"/>");
                 }
+                // Les légendes (lot F, 07/12) : un paragraphe « Légende » sous le
+                // paragraphe de l'image, le crédit à droite sous elle. La fin de
+                // section, s'il y en a une ici, passe alors au dernier d'entre eux.
+                var captions = isRule || images == null ? null : CaptionsXml(paragraph, images, figures);
+                PageSetup sectionEnd;
+                var endsSection = sectionEnds.TryGetValue(pIndex, out sectionEnd);
+                if (endsSection && captions == null) sb.Append(SectionXml(sectionEnd, footer));
                 sb.Append("</w:pPr>");
                 if (isRule) { sb.Append("</w:p>"); continue; } // the border IS the rule
                 for (var r = 0; r < paragraph.Runs.Count; r++)
@@ -580,13 +894,62 @@ namespace Marabook.Exchange
                               .Append("<w:r><w:commentReference w:id=\"").Append(comment.Number).Append("\"/></w:r>");
                 }
                 sb.Append("</w:p>");
+                if (captions != null)
+                    for (var c = 0; c < captions.Count; c++)
+                        sb.Append(captions[c].Replace(SectionMark, endsSection && c == captions.Count - 1 ? SectionXml(sectionEnd, footer) : ""));
             }
 
             // Section: page size, margins, columns and line numbers follow the
             // project's page setup (defaults: A4, 2.5 cm).
+            sb.Append(SectionXml(setup, footer))
+              .Append("</w:body></w:document>");
+            return sb.ToString();
+        }
+
+        /// <summary>Où tombent, dans un paragraphe de légende, les propriétés de section qu'il porte peut-être.</summary>
+        private const string SectionMark = "<!--section-->";
+
+        /// <summary>Les paragraphes de légende des images d'un paragraphe
+        /// (lot F, 07/12) : « Figure 2 — … » au style des légendes, puis le
+        /// crédit, aligné à droite. null = aucune image légendée ici.</summary>
+        private static List<string> CaptionsXml(TextParagraph paragraph, Dictionary<string, ExportImage> images,
+            Dictionary<TextRun, int> figures)
+        {
+            List<string> list = null;
+            foreach (var run in paragraph.Runs)
+            {
+                if (!ImageExport.IsPicture(run) || run.Image == null || !images.ContainsKey(run.ImageId)) continue;
+                var texts = new[] { ImageExport.CaptionOf(run, figures), ImageExport.CreditOf(run) };
+                for (var part = 0; part < 2; part++)
+                {
+                    if (texts[part].Length == 0) continue;
+                    if (list == null) list = new List<string>();
+                    list.Add("<w:p><w:pPr><w:pStyle w:val=\"" + Esc(StyleSheet.CaptionId) + "\"/>"
+                        + (part == 1 ? "<w:jc w:val=\"right\"/>" : "") + SectionMark + "</w:pPr>"
+                        + "<w:r><w:t xml:space=\"preserve\">" + Esc(texts[part]) + "</w:t></w:r></w:p>");
+                }
+            }
+            return list;
+        }
+
+        /// <summary>Un document porte-t-il une image légendée ? (Le style des légendes part alors avec lui.)</summary>
+        private static bool HasCaptions(TextDocument document)
+        {
+            if (document == null) return false;
+            foreach (var paragraph in document.Paragraphs)
+                foreach (var run in paragraph.Runs)
+                    if (ImageExport.IsPicture(run) && run.Image != null && run.Image.HasCaption) return true;
+            return false;
+        }
+
+        /// <summary>Les propriétés d'une section : format, marges, colonnes,
+        /// numéros de ligne — et le pied à folio si sa mise en page en veut.</summary>
+        private static string SectionXml(PageSetup setup, bool footerPart)
+        {
             var page = setup ?? new PageSetup();
+            var sb = new StringBuilder();
             sb.Append("<w:sectPr>");
-            if (footer) sb.Append("<w:footerReference w:type=\"default\" r:id=\"rId4\"/>");
+            if (footerPart && (setup == null || setup.FooterPageNumbers)) sb.Append("<w:footerReference w:type=\"default\" r:id=\"rId4\"/>");
             sb.Append("<w:pgSz w:w=\"").Append(TwipsFromMm(page.PageWidthMm))
               .Append("\" w:h=\"").Append(TwipsFromMm(page.PageHeightMm)).Append("\"/>")
               .Append("<w:pgMar w:top=\"").Append(TwipsFromMm(page.MarginTopMm))
@@ -596,11 +959,23 @@ namespace Marabook.Exchange
               .Append("\" w:footer=\"").Append(TwipsFromMm(Math.Max(5, page.MarginBottomMm / 2)))
               .Append("\"/>");
             if (page.Columns > 1)
-                sb.Append("<w:cols w:num=\"").Append(page.Columns).Append("\" w:space=\"708\"/>");
+                sb.Append("<w:cols w:num=\"").Append(page.ColumnCount).Append("\" w:space=\"")
+                    .Append(TwipsFromMm(page.ColumnGapPx / PageSetup.PxPerMm)).Append("\"/>"); // la gouttière du document (lot D)
             if (page.LineNumbers)
                 sb.Append("<w:lnNumType w:countBy=\"1\" w:restart=\"continuous\"/>");
-            sb.Append("</w:sectPr>")
-              .Append("</w:body></w:document>");
+            sb.Append("</w:sectPr>");
+            return sb.ToString();
+        }
+
+        /// <summary>Titre et auteur du fichier (Fichier › Informations de Word).</summary>
+        private static string CoreXml(DocxExtras extras)
+        {
+            var sb = new StringBuilder();
+            sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>")
+              .Append("<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\">");
+            if (!string.IsNullOrEmpty(extras.Title)) sb.Append("<dc:title>").Append(Esc(extras.Title)).Append("</dc:title>");
+            if (!string.IsNullOrEmpty(extras.Author)) sb.Append("<dc:creator>").Append(Esc(extras.Author)).Append("</dc:creator>");
+            sb.Append("</cp:coreProperties>");
             return sb.ToString();
         }
 
@@ -678,6 +1053,7 @@ namespace Marabook.Exchange
             public TextDocument Document;
             public ImportedImages Images;
             public Dictionary<string, string> ImageRels = new Dictionary<string, string>(); // rId → entrée de l'archive
+            public Project Project; // pour lire les pixels d'une image rognée (lot F)
 
             /// <summary>L'id d'image du projet pour une relation (r:embed,
             /// r:id), ou null.</summary>
@@ -732,11 +1108,15 @@ namespace Marabook.Exchange
                 if (project != null)
                 {
                     ctx.Images = new ImportedImages(project, zip);
+                    ctx.Project = project;
                     ctx.ImageRels = ReadImageRels(zip);
                 }
 
                 var body = xml.SelectSingleNode("//w:body", ns);
                 if (body != null) ReadBlock(body, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
+                // Les légendes (lot F, 07/12) : le paragraphe « Légende » qui suit une image redevient SA légende.
+                if (project != null)
+                    ImageExport.AbsorbCaptions(document, delegate(TextParagraph candidate) { return candidate.StyleId == StyleSheet.CaptionId; });
                 if (document.Paragraphs.Count == 0) document.Paragraphs.Add(new TextParagraph());
 
                 comments = new List<DocxComment>();
@@ -806,6 +1186,39 @@ namespace Marabook.Exchange
                         || string.Equals(existing.Name, name, StringComparison.CurrentCultureIgnoreCase))
                     { target = existing; break; }
 
+                // LES TITRES NATIFS (25/12/2026) : Word, Pandoc et LibreOffice écrivent leurs
+                // titres au style natif — nom « heading n » dans toutes les langues, identifiant
+                // « Heading1 » (« Titre1 » dans un Word français) — et le nôtre repart désormais
+                // sous ce nom. Ils entraient en styles neufs nommés « heading 1 », que rien ici
+                // ne prenait pour un titre. Le niveau se lit au nom, à l'identifiant, sinon au
+                // niveau de plan du style (0 à 8 ; 9 = corps de texte) ; il mène à notre
+                // « Titre n », ou à un style neuf nommé ainsi.
+                var headingLevel = target != null ? 0 : NamedHeadingLevel(name);
+                if (target == null && headingLevel == 0) headingLevel = NamedHeadingLevel(docxId);
+                if (target == null && headingLevel == 0)
+                {
+                    int outline;
+                    var outlineNode = styleNode.SelectSingleNode("w:pPr/w:outlineLvl", ns);
+                    if (outlineNode != null && int.TryParse(Attr(outlineNode, "w:val") ?? "", NumberStyles.None, CultureInfo.InvariantCulture, out outline)
+                        && outline >= 0 && outline <= 8)
+                        headingLevel = outline + 1;
+                }
+                if (headingLevel > 0)
+                {
+                    foreach (var existing in projectStyles.Styles)
+                        if (existing.Id == "title" + headingLevel) { target = existing; break; }
+                    if (target == null)
+                        foreach (var existing in projectStyles.Styles)
+                            if (!existing.IsSeparator && NamedHeadingLevel(existing.Name) == headingLevel) { target = existing; break; }
+                    if (target == null) name = "Titre " + headingLevel; // le style neuf, créé plus bas
+                }
+                // La citation native (« Quote », « Block Text », « Block Quotation ») est la nôtre.
+                if (target == null && headingLevel == 0 && (ImportStyles.IsQuoteName(docxId) || ImportStyles.IsQuoteName(name)))
+                    target = ImportStyles.Quote(projectStyles);
+
+                // Le style des légendes de Word (« Caption », « Légende ») est le
+                // nôtre (lot F, 07/12) : c'est à lui qu'on reconnaît la légende d'une image.
+                if (target == null && IsCaptionStyle(docxId, name)) target = projectStyles.EnsureCaptionStyle();
                 if (target == null && !name.StartsWith("TOC") && docxId != "Normal")
                 {
                     target = new ParagraphStyle { Name = name };
@@ -844,6 +1257,14 @@ namespace Marabook.Exchange
                 map[docxId] = target == null ? "body" : target.Id;
             }
             return map;
+        }
+
+        private static bool IsCaptionStyle(string docxId, string name)
+        {
+            foreach (var known in new[] { "caption", "légende", "lgende", "legende" })
+                if (string.Equals(docxId, known, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, known, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         /// <summary>word/comments.xml (b49) : id → auteur, date, texte (les
@@ -939,7 +1360,9 @@ namespace Marabook.Exchange
                     var id = Attr(abstractNode, "w:abstractNumId");
                     if (id == null) continue;
                     var format = Attr(abstractNode.SelectSingleNode("w:lvl/w:numFmt", ns), "w:val");
-                    abstractKinds[id] = format == "bullet" ? "bullet" : "number";
+                    // « none » (25/12/2026) : une numérotation sans marque — celle que LibreOffice
+                    // attache au plan de ses titres. Pas une liste : null.
+                    abstractKinds[id] = format == "bullet" ? "bullet" : format == "none" ? null : "number";
                 }
                 foreach (XmlNode numNode in xml.SelectNodes("//w:num", ns))
                 {
@@ -964,10 +1387,48 @@ namespace Marabook.Exchange
             {
                 if (child.LocalName == "p")
                     document.Paragraphs.Add(ReadParagraph(child, ns, projectStyles, styleMap, footnotes, numbering, ctx));
+                else if (child.LocalName == "tr")
+                    ReadRow(child, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
                 else if (child.LocalName == "tbl" || child.LocalName == "tc"
-                    || child.LocalName == "tr" || child.LocalName == "sdt"
-                    || child.LocalName == "sdtContent")
+                    || child.LocalName == "sdt" || child.LocalName == "sdtContent")
                     ReadBlock(child, ns, document, projectStyles, styleMap, footnotes, numbering, ctx); // flatten
+            }
+        }
+
+        /// <summary>UNE RANGÉE DE TABLEAU (25/12/2026) : un seul paragraphe, les cellules
+        /// séparées par une tabulation (ImportStyles.Row). Avant, chaque cellule faisait son
+        /// paragraphe et la rangée n'existait plus. Le contenu d'une cellule est lu comme le
+        /// reste (un tableau imbriqué y rend ses propres rangées), puis repris au document.</summary>
+        private static void ReadRow(XmlNode row, XmlNamespaceManager ns,
+            TextDocument document, StyleSheet projectStyles,
+            Dictionary<string, string> styleMap, Dictionary<string, Footnote> footnotes,
+            Dictionary<string, string> numbering, ImportContext ctx)
+        {
+            var cells = new List<List<TextParagraph>>();
+            CollectCells(row, cells, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
+            var paragraph = ImportStyles.Row(cells);
+            if (paragraph != null) document.Paragraphs.Add(paragraph);
+        }
+
+        private static void CollectCells(XmlNode container, List<List<TextParagraph>> cells, XmlNamespaceManager ns,
+            TextDocument document, StyleSheet projectStyles,
+            Dictionary<string, string> styleMap, Dictionary<string, Footnote> footnotes,
+            Dictionary<string, string> numbering, ImportContext ctx)
+        {
+            foreach (XmlNode child in container.ChildNodes)
+            {
+                if (child.LocalName == "sdt" || child.LocalName == "sdtContent")
+                {
+                    CollectCells(child, cells, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
+                    continue;
+                }
+                if (child.LocalName != "tc") continue;
+                var start = document.Paragraphs.Count;
+                ReadBlock(child, ns, document, projectStyles, styleMap, footnotes, numbering, ctx);
+                var content = document.Paragraphs.GetRange(start, document.Paragraphs.Count - start);
+                document.Paragraphs.RemoveRange(start, content.Count);
+                foreach (var paragraph in content) { paragraph.ListKind = null; paragraph.ListLevel = 0; }
+                cells.Add(content);
             }
         }
 
@@ -1022,7 +1483,7 @@ namespace Marabook.Exchange
                 paragraph.ListKind = numbering.TryGetValue(numId, out kind) ? kind : "bullet";
                 var ilvl = Attr(pPr.SelectSingleNode("w:numPr/w:ilvl", ns), "w:val"); // le niveau (15/10)
                 int level;
-                if (ilvl != null && int.TryParse(ilvl, out level))
+                if (paragraph.ListKind != null && ilvl != null && int.TryParse(ilvl, out level))
                     paragraph.ListLevel = Math.Max(0, Math.Min(TextParagraph.MaxListLevel, level));
             }
 
@@ -1150,6 +1611,10 @@ namespace Marabook.Exchange
                         }
                     }
                     ReadAnchor(node, layout);
+                    ReadFrame(node, layout, id, ctx);
+                    // Le texte alternatif (lot F, 07/12) : « descr » du dessin, ce que Word lit aux lecteurs d'écran.
+                    var described = LocalAttr(ChildOf(DrawingOf(node), "docPr"), "descr");
+                    if (!string.IsNullOrWhiteSpace(described)) layout.Alt = described.Trim();
                     runs.Add(new TextRun { ImageId = id, Image = layout });
                 }
             }
@@ -1194,6 +1659,195 @@ namespace Marabook.Exchange
             foreach (XmlNode child in drawing.ChildNodes)
                 if (child.LocalName == "wrapSquare" || child.LocalName == "wrapTight" || child.LocalName == "wrapThrough")
                     layout.Wrap = ImageLayout.WrapAround;
+
+            // Lot F (07/12) : ce qui fait de l'image un CADRE — le texte qui la
+            // traverse, l'ancrage qui tient, les marges d'habillage à la main.
+            var behind = LocalAttr(drawing, "behindDoc") == "1";
+            foreach (XmlNode child in drawing.ChildNodes)
+                if (child.LocalName == "wrapNone")
+                {
+                    layout.Wrap = behind ? ImageLayout.WrapBehind : ImageLayout.WrapFront;
+                    layout.Framed = true;
+                }
+            var alignH = AlignOf(positionH);
+            var fromH = positionH == null ? null : LocalAttr(positionH, "relativeFrom");
+            if (fromH == "outsideMargin") { layout.PinH = ImageLayout.PinMargin; layout.Framed = true; }
+            else if (alignH == "outside" || alignH == "inside")
+            {
+                layout.PinH = alignH == "outside" ? ImageLayout.PinOuter : ImageLayout.PinInner;
+                layout.Framed = true;
+            }
+            var alignV = AlignOf(positionV);
+            if (positionV != null && LocalAttr(positionV, "relativeFrom") == "margin" && (alignV == "top" || alignV == "bottom"))
+            {
+                layout.PinV = alignV == "top" ? ImageLayout.PinTop : ImageLayout.PinBottom;
+                layout.Framed = true;
+            }
+            if (LocalAttr(drawing, "locked") == "1") layout.Locked = true;
+            // Les marges d'habillage : gardées quand elles ne sont pas celles de toujours, autour d'une image habillée.
+            var usual = Print.CompositionEngine.ImageGap;
+            var gaps = new double?[4];
+            var any = false;
+            var names = new[] { "distL", "distT", "distR", "distB" };
+            for (var side = 0; side < 4; side++)
+            {
+                double emu;
+                if (!double.TryParse(LocalAttr(drawing, names[side]) ?? "", NumberStyles.Float, CultureInfo.InvariantCulture, out emu)) continue;
+                var px = emu / EmuPerPx;
+                if (Math.Abs(px - usual) > 0.5) { gaps[side] = Math.Round(px, 2); any = true; }
+            }
+            if (any && layout.Wrap == ImageLayout.WrapAround)
+            {
+                layout.GapLeft = gaps[0] ?? usual;
+                layout.GapTop = gaps[1] ?? usual;
+                layout.GapRight = gaps[2] ?? usual;
+                layout.GapBottom = gaps[3] ?? usual;
+                layout.Framed = true;
+            }
+        }
+
+        private static string AlignOf(XmlNode position)
+        {
+            if (position == null) return null;
+            var node = position.SelectSingleNode("*[local-name()='align']");
+            return node == null ? null : node.InnerText.Trim();
+        }
+
+        private static bool TryAttr(XmlNode node, string name, out double value)
+        {
+            value = 0;
+            var text = LocalAttr(node, name);
+            return text != null && double.TryParse(text.Trim().TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+        }
+
+        private static XmlNode ChildOf(XmlNode node, string localName)
+        {
+            if (node == null) return null;
+            foreach (XmlNode child in node.ChildNodes)
+                if (child.LocalName == localName) return child;
+            return null;
+        }
+
+        /// <summary>LE CADRE AU RETOUR (lot F, 07/12) : ce que Word dit de
+        /// l'image — rognage (a:srcRect), rotation et miroirs (a:xfrm), coins
+        /// (roundRect), bordure (a:ln), ombre (a:outerShdw), opacité et
+        /// retouches (dans a:blip) — redevient un cadre. Une image que Word
+        /// n'a ni rognée ni décorée reste une image simple.</summary>
+        private static void ReadFrame(XmlNode blip, ImageLayout layout, string imageId, ImportContext ctx)
+        {
+            if (blip == null || blip.LocalName != "blip") return; // un vieux dessin VML
+            var framed = false;
+            double value;
+
+            // Dans a:blip : l'opacité, le gris, la luminosité et le contraste.
+            var alpha = ChildOf(blip, "alphaModFix");
+            if (alpha != null && TryAttr(alpha, "amt", out value) && value < 99900)
+            {
+                layout.Opacity = Math.Max(0, Math.Min(1, value / 100000));
+                framed = true;
+            }
+            if (ChildOf(blip, "grayscl") != null) { layout.Gray = true; framed = true; }
+            var lum = ChildOf(blip, "lum");
+            if (lum != null)
+            {
+                if (TryAttr(lum, "bright", out value) && Math.Abs(value) >= 50)
+                {
+                    layout.Brightness = ImageRetouch.Clamp(Math.Round(value / 100000 / ImageRetouch.BrightnessReach * ImageRetouch.Limit, 1));
+                    framed = true;
+                }
+                if (TryAttr(lum, "contrast", out value) && Math.Abs(value) >= 50)
+                {
+                    layout.Contrast = ImageRetouch.Clamp(Math.Round(value / 100000 / WordContrastReach * ImageRetouch.Limit, 1));
+                    framed = true;
+                }
+            }
+
+            var fill = blip.ParentNode;
+            var picture = fill == null ? null : fill.ParentNode;
+            var shape = ChildOf(picture, "spPr");
+            var xfrm = ChildOf(shape, "xfrm");
+            var flipH = LocalAttr(xfrm, "flipH");
+            var flipV = LocalAttr(xfrm, "flipV");
+            if (flipH == "1" || flipH == "true") { layout.FlipH = true; framed = true; }
+            if (flipV == "1" || flipV == "true") { layout.FlipV = true; framed = true; }
+            if (TryAttr(xfrm, "rot", out value))
+            {
+                var degrees = ImageFrame.Normalize(value / 60000);
+                if (Math.Abs(degrees) >= 0.01) { layout.Rotation = Math.Round(degrees, 2); framed = true; }
+            }
+            var geometry = ChildOf(shape, "prstGeom");
+            if (geometry != null && LocalAttr(geometry, "prst") == "roundRect" && layout.Width > 0 && layout.Height > 0)
+            {
+                var adjust = 16667.0; // le rayon d'office de Word
+                var guide = ChildOf(ChildOf(geometry, "avLst"), "gd");
+                var formula = LocalAttr(guide, "fmla");
+                double read;
+                if (formula != null && formula.StartsWith("val ")
+                    && double.TryParse(formula.Substring(4).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out read)) adjust = read;
+                layout.Corner = Math.Round(Math.Max(0, Math.Min(50000, adjust)) / 100000 * Math.Min(layout.Width, layout.Height), 2);
+                if (layout.Corner >= 0.01) framed = true;
+            }
+            var line = ChildOf(shape, "ln");
+            if (line != null && ChildOf(line, "noFill") == null)
+            {
+                var solid = ChildOf(line, "solidFill");
+                var widthEmu = 9525.0; // l'épaisseur d'office d'un trait
+                var hasWidth = TryAttr(line, "w", out value);
+                if (hasWidth) widthEmu = value;
+                if ((solid != null || hasWidth) && widthEmu > 0)
+                {
+                    layout.BorderWidth = Math.Round(widthEmu / EmuPerPx, 2);
+                    var color = LocalAttr(ChildOf(solid, "srgbClr"), "val");
+                    if (color != null && color.Length == 6) layout.BorderColor = "#" + color.ToUpperInvariant();
+                    framed = true;
+                }
+            }
+            var shadow = ChildOf(ChildOf(shape, "effectLst"), "outerShdw");
+            if (shadow != null)
+            {
+                var strength = 0.4; // une ombre de Word sans opacité écrite
+                XmlNode color = null;
+                foreach (XmlNode child in shadow.ChildNodes) if (child.NodeType == XmlNodeType.Element) { color = child; break; }
+                if (TryAttr(ChildOf(color, "alpha"), "val", out value)) strength = value / 100000;
+                layout.Shadow = Math.Round(Math.Max(0.05, Math.Min(1, strength / ImageFrame.ShadowDarkness)), 2);
+                framed = true;
+            }
+
+            // Le rognage : les parts cachées de chaque bord → ajustement, grossissement, position.
+            var crop = ChildOf(fill, "srcRect");
+            if (crop != null && layout.Width > 0 && layout.Height > 0)
+            {
+                double left = 0, top = 0, right = 0, bottom = 0;
+                if (TryAttr(crop, "l", out value)) left = value / 100000;
+                if (TryAttr(crop, "t", out value)) top = value / 100000;
+                if (TryAttr(crop, "r", out value)) right = value / 100000;
+                if (TryAttr(crop, "b", out value)) bottom = value / 100000;
+                var cropped = Math.Abs(left) >= 0.0005 || Math.Abs(top) >= 0.0005 || Math.Abs(right) >= 0.0005 || Math.Abs(bottom) >= 0.0005;
+                int pixelWidth = 0, pixelHeight = 0;
+                var stored = ctx == null || ctx.Project == null ? null : ctx.Project.FindImage(imageId);
+                var readable = stored != null && stored.Bytes != null && Platform.Images.TryGetSize(stored.Bytes, out pixelWidth, out pixelHeight)
+                    && pixelWidth > 0 && pixelHeight > 0;
+                if (cropped && readable && left + right < 0.999 && top + bottom < 0.999)
+                {
+                    // Les miroirs retournent la forme : à l'écran, les bords s'échangent.
+                    if (layout.FlipH) { var swap = left; left = right; right = swap; }
+                    if (layout.FlipV) { var swap = top; top = bottom; bottom = swap; }
+                    var contentWidth = layout.Width / (1 - left - right);
+                    var contentHeight = layout.Height / (1 - top - bottom);
+                    var scale = (contentWidth / pixelWidth + contentHeight / pixelHeight) / 2;
+                    var filling = Math.Max(layout.Width / pixelWidth, layout.Height / pixelHeight);
+                    var whole = Math.Min(layout.Width / pixelWidth, layout.Height / pixelHeight);
+                    if (scale >= filling * 0.999) { layout.Fit = ImageLayout.FitFill; layout.Zoom = Math.Max(1, Math.Min(ImageFrame.MaxZoom, scale / filling)); }
+                    else { layout.Fit = ImageLayout.FitWhole; layout.Zoom = Math.Max(1, Math.Min(ImageFrame.MaxZoom, scale / whole)); }
+                    if (layout.Zoom < 1.0005) layout.Zoom = 1;
+                    var slackX = layout.Width - contentWidth;
+                    var slackY = layout.Height - contentHeight;
+                    layout.PanX = Math.Abs(slackX) < 0.5 ? 0.5 : Math.Max(0, Math.Min(1, -left * contentWidth / slackX));
+                    layout.PanY = Math.Abs(slackY) < 0.5 ? 0.5 : Math.Max(0, Math.Min(1, -top * contentHeight / slackY));
+                    framed = true;
+                }
+            }
+            if (framed) layout.Framed = true;
         }
 
         private static bool TryOffset(XmlNode position, out double value)
