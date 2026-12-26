@@ -285,16 +285,22 @@ namespace Marabook.App
                 var after = shell.Editor.DeferredPassesForProbe - passes;
                 Check(after == 1, "…la molette posée, UNE passe les prend tous (" + after + ")");
                 Perf.Reset();
+                var burst = Stopwatch.StartNew();
                 for (var i = 0; i < 10; i++)
                 {
                     shell.Editor.DeferredArrivedForProbe();
                     await Task.Delay(60);
                     await Dispatcher.UIThread.InvokeAsync(delegate { }, DispatcherPriority.Background);
                 }
+                burst.Stop();
                 await Task.Delay(700);
                 await Settle();
                 var spaced = shell.Editor.DeferredPassesForProbe - passes - after;
-                Check(spaced >= 1 && spaced <= 3 && Perf.Milliseconds("annotations : bulles") == 0, "sans défiler, dix lots en 600 ms : " + spaced + " passe(s), espacées — et les bulles ne sont pas reposées pour une réponse qui ne déplace aucune ligne");
+                // Le plafond suit la durée réelle de la rafale (26/12) : une machine lente l'étire, et une passe de
+                // plus y est normale tant qu'elles restent espacées d'un battement (3 pour les 600 ms prévues).
+                var allowed = Math.Max(3, (int)(burst.ElapsedMilliseconds / EditorView.DeferredPassMsForProbe) + 2);
+                Console.WriteLine("    (rafale : " + burst.ElapsedMilliseconds + " ms, " + allowed + " passes au plus)");
+                Check(spaced >= 1 && spaced <= allowed && Perf.Milliseconds("annotations : bulles") == 0, "sans défiler, dix lots en 600 ms : " + spaced + " passe(s), espacées — et les bulles ne sont pas reposées pour une réponse qui ne déplace aucune ligne");
             }
             finally
             {

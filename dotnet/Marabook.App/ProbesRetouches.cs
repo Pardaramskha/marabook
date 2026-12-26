@@ -322,8 +322,12 @@ namespace Marabook.App
                 Check(bar.ShineRunsForProbe && !bar.ShineForProbe.IsVisible, "son reflet attend son tour, minuteur armé");
                 Shot(bar, "retouches-barre-repos.png");
                 bar.PlaceShineForProbe(0.5);
+                // Relevé AVANT de rendre la main (26/12) : sur une machine lente, le minuteur du reflet battait
+                // pendant l'attente et le ramenait à son départ (−42 px sur le Mac Intel de GitHub).
+                var shineShown = bar.ShineForProbe.IsVisible;
+                var shineX = bar.ShineXForProbe;
                 await Settle();
-                Check(bar.ShineForProbe.IsVisible && bar.ShineXForProbe > 0 && bar.ShineXForProbe < done.Bounds.Width, "à mi-course, le reflet est au milieu de la part terminée (" + Math.Round(bar.ShineXForProbe) + " px)");
+                Check(shineShown && shineX > 0 && shineX < done.Bounds.Width, "à mi-course, le reflet est au milieu de la part terminée (" + Math.Round(shineX) + " px)");
                 Shot(bar, "retouches-barre-reflet.png");
                 bar.PlaceShineForProbe(0);
                 Check(bar.ShineXForProbe < 0, "il entre par le bord gauche, hors de vue");

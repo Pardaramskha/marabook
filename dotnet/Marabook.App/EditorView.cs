@@ -1084,6 +1084,7 @@ namespace Marabook.App
             if (!_deferredTimer.IsEnabled) _deferredTimer.Start();
         }
         internal int DeferredPassesForProbe { get { return _deferredPasses; } }
+        internal const int DeferredPassMsForProbe = DeferredPassMs;
 
         // ============================================================ correction
 
