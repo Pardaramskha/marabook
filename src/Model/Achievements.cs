@@ -13,6 +13,9 @@ namespace Marabook.Model
         public string Id, Name, Description;
         public string ModuleId; // succès apporté par un module (DLC) : son image vit dans son dossier
         public bool Secret;     // un succès SECRET (31/10) : le nom se voit, la description seulement une fois obtenu
+        /// <summary>Ce que le succès DÉBLOQUE (25/11/2026, Rémi) : une ligne en gras sous sa description
+        /// (« Vous avez débloqué un skin Marabook ! »), et le skin qu'il ouvre (Skins.UnlockedBy).</summary>
+        public string Reward, UnlocksSkin;
 
         public Achievement(string id, string name, string description)
         {
@@ -49,6 +52,13 @@ namespace Marabook.Model
         public int MaxGenealogy;       // fiches liées dans un arbre
         public bool FullSheet;         // une fiche de plus de 50 champs, tous remplis
         public bool GodComplex;        // une fiche personnage au nom de l'auteur
+        public int TimeSystems;        // les temporalités du projet (2.0.0, 21/12)
+        public int TimelineCount;      // les frises, hors corbeille
+        public int OwnEvents;          // les événements posés à la main sur les frises : ni naissances ni décès
+        public bool CustomWeekDays;    // une temporalité aux jours de la semaine renommés ou recomptés
+        public bool LongOriginalTimeline; // une frise d'une temporalité originale, sur plus de dix mille ans
+        public bool PlanMatchesBook;      // un plan relié à un livre : autant de colonnes que de chapitres prévus
+        public bool FinishedBookWithoutTen; // un livre fini où dix personnages fichés n'apparaissent pas
         public int PermanentlyDeleted; // compteur global (corbeille vidée)
         public int MaxFolderDepth;     // dossiers imbriqués, livres exclus
         public int ShortcutsChanged;   // raccourcis réattribués
@@ -89,11 +99,128 @@ namespace Marabook.Model
         // hors du compte et des paliers (All ne les contient pas).
         public const string Curious = "il-suffit-d-etre-curieux"; // se gagne OU se perd au clic sur sa ligne
         public const string GodComplex = "complexe-de-dieu"; // le nom d'auteur des Préférences est celui de l'auteur de Marabook (1/11 — merci Orteil)
+        // « Doppelgänger » (01/12/2026, Rémi) : le succès CLASSIQUE d'une fiche au nom de l'auteur portait le nom ET
+        // l'identifiant du secret — l'un débloquait l'autre. Il a désormais les siens ; AppSettings trie les anciens.
+        public const string Doppelganger = "doppleganger";
         public static readonly Achievement[] Secrets =
         {
             new Achievement(Curious, "Il suffit d'être curieux", "Cliquez sur ce succès. C'est pas si difficile, hein ?") { Secret = true },
-            new Achievement(GodComplex, "Complexe de Dieu", "Ah, vous vous croyez malins, hein ?") { Secret = true }
+            new Achievement(GodComplex, "Complexe de Dieu", "Ah, vous vous croyez malins, hein ?") { Secret = true },
+            // Passé chez les secrets (26/11/2026, Rémi) : il est facile de le rater — il ne compte donc plus dans le total ni les paliers.
+            new Achievement(Cretin, "Crétin des alpes", "Recherchez une fiche alors que vous n'en avez pas encore créée.") { Secret = true },
+            // Les trois succès qui DÉBLOQUENT un skin de la série « Museum » (25/11/2026, Rémi).
+            new Achievement(FireKeeper, "Gardien du Feu", "Créez une frise avec une temporalité originale s'étendant sur plus de dix mille ans.") { Secret = true, Reward = SkinReward, UnlocksSkin = Skins.MuseumFire },
+            new Achievement(WhiteWood, "Faiseur de Bois Blanc", "Vous avez créé un plan lié à un livre comprenant autant de colonnes que votre livre a de chapitres prévus.") { Secret = true, Reward = SkinReward, UnlocksSkin = Skins.MuseumWood },
+            new Achievement(Sworn, "Assermenté", "Vous venez de terminer un livre, et au moins dix personnages déjà fichés n'y sont pas apparus. Ce n'est que le début.") { Secret = true, Reward = SkinReward, UnlocksSkin = Skins.MuseumOath },
+            // LE DERNIER (26/11/2026, Rémi) : il débloque « Ascension ». Il ne se mesure pas au fil de l'eau : la
+            // fenêtre le donne à l'export du livre qui remplit toutes ses conditions (WorldMissing).
+            new Achievement(World, "S'offrir un monde", "Vous avez réussi à aller plus loin que bien des gens") { Secret = true, Reward = SkinReward, UnlocksSkin = Skins.MuseumAscent }
         };
+
+        public const string World = "s-offrir-un-monde";
+        /// <summary>Les seuils de « S'offrir un monde » : pages du livre (strictement plus), personnages nommés, entrées du dictionnaire.</summary>
+        public const int WorldPages = 150, WorldCharacters = 15, WorldLexicon = 30;
+
+        /// <summary>Ce que la fenêtre mesure pour « S'offrir un monde », et que le modèle ne sait pas mesurer seul.</summary>
+        public sealed class WorldCheck
+        {
+            public bool Everything;       // le profil « Cinglé·e »
+            public int Pages;             // les pages du livre entier
+            public int ChecklistProblems; // les lignes de la check-list d'édition qui ne sont pas au vert
+            public int SpellingLeft;      // les mots encore inconnus dans tout le livre (ni corrigés, ni appris, ni ignorés)
+            public int LexiconEntries;    // les entrées personnalisées du dictionnaire (projet et global)
+        }
+
+        /// <summary>« S'OFFRIR UN MONDE » : ce qui MANQUE encore à ce livre, en clair (liste vide = toutes les
+        /// conditions sont remplies). Onze conditions, qui prennent toute l'application :
+        /// le profil Cinglé·e ; tout le livre terminé ; ses informations d'édition et commerciales remplies ;
+        /// une couverture ; la check-list d'édition au vert ; des pages liminaires et plus de 150 pages ;
+        /// au moins 15 personnages fichés nommés dans le livre ; au moins 30 entrées au dictionnaire ; plus une
+        /// faute d'orthographe ; une temporalité, un monde et une frise ; et, sur une frise, la durée du livre.</summary>
+        public static List<string> WorldMissing(Project project, BinderItem book, WorldCheck check)
+        {
+            var missing = new List<string>();
+            if (project == null || book == null || book.Kind != ItemKind.Book || book.Book == null || check == null) { missing.Add("un livre"); return missing; }
+            if (!check.Everything) missing.Add("être en mode Cinglé·e");
+            int texts = 0, notDone = 0, extras = 0;
+            foreach (var item in Descendants(book))
+            {
+                if (item.Kind != ItemKind.Text) continue;
+                if (!item.IsStory) { extras++; continue; }
+                texts++;
+                if (item.Status != "done") notDone++;
+            }
+            if (texts == 0 || notDone > 0) missing.Add("tout le contenu du livre marqué comme terminé");
+            var info = book.Book;
+            var author = Filled(info.AuthorOverride) || Filled(project.Author);
+            if (!(author && Filled(info.Isbn) && Filled(info.Publisher) && Filled(info.Year) && Filled(info.Genre) && Filled(info.Audience)
+                && info.Themes.Count > 0 && Filled(info.Pitch) && Filled(info.BackCover)))
+                missing.Add("toutes les informations d'édition et commerciales du livre");
+            if (book.ImageId == null || project.FindImage(book.ImageId) == null) missing.Add("une couverture importée pour le livre");
+            if (check.ChecklistProblems > 0) missing.Add("toute la check-list d'édition au vert");
+            if (extras == 0 || check.Pages <= WorldPages) missing.Add("des pages liminaires et plus de " + WorldPages + " pages");
+            if (CharactersNamedIn(project, book) < WorldCharacters) missing.Add("au moins " + WorldCharacters + " personnages fichés nommés dans le livre");
+            if (check.LexiconEntries < WorldLexicon) missing.Add("au moins " + WorldLexicon + " entrées personnalisées au dictionnaire");
+            if (check.SpellingLeft > 0) missing.Add("plus aucune erreur d'orthographe dans tout le livre");
+            if (project.TimeSystems.Count == 0 || project.Worlds.Count == 0 || Timelines.All(project).Count == 0) missing.Add("une temporalité, un monde et une frise");
+            if (!BookSpanOnTimeline(project, book)) missing.Add("la durée du livre posée sur une frise, liée au livre");
+            return missing;
+        }
+
+        /// <summary>Les personnages fichés (hors Corbeille) dont un nom apparaît dans les écrits du livre.</summary>
+        public static int CharactersNamedIn(Project project, BinderItem book)
+        {
+            if (project == null || book == null) return 0;
+            var text = new System.Text.StringBuilder();
+            foreach (var item in Descendants(book))
+                if (item.Kind == ItemKind.Text && item.Document != null) text.Append(item.Document.ToPlainText()).Append('\n');
+            var whole = text.ToString();
+            var named = 0;
+            foreach (var sheet in project.AllItems())
+            {
+                if (sheet.Kind != ItemKind.Sheet || sheet.IsCategory) continue;
+                var root = sheet.RootCategory();
+                if (root != null && root.CategoryKey == Project.KeyTrash) continue;
+                var category = project.TopSheetCategoryOf(sheet);
+                if (category == null || !IsCharacterCategory(category.Name)) continue;
+                var names = Presence.NamesOf(sheet, project.TemplateOf(sheet));
+                if (names.Count > 0 && Presence.CountIn(whole, names) > 0) named++;
+            }
+            return named;
+        }
+
+        /// <summary>Vrai quand une frise porte une brique SUR LA DURÉE (un début et une fin) liée à ce livre.</summary>
+        public static bool BookSpanOnTimeline(Project project, BinderItem book)
+        {
+            if (project == null || book == null) return false;
+            foreach (var timeline in Timelines.All(project))
+            {
+                if (timeline.Timeline == null) continue;
+                foreach (var entry in timeline.Timeline.Events)
+                {
+                    if (entry == null || !entry.IsSpan || entry.IsPending) continue;
+                    foreach (var link in Timelines.LinksOf(entry)) if (link.Id == book.Id) return true;
+                }
+            }
+            return false;
+        }
+
+        public const string FireKeeper = "gardien-du-feu", WhiteWood = "faiseur-de-bois-blanc", Sworn = "assermente";
+        public const string SkinReward = "Vous avez débloqué un skin Marabook !";
+        /// <summary>Une frise « s'étend sur plus de dix mille ans » au-delà de ce nombre d'années.</summary>
+        public const long FireKeeperYears = 10000;
+        /// <summary>…et « Assermenté » veut au moins ce nombre de personnages fichés absents du livre fini.</summary>
+        public const int SwornAbsent = 10;
+
+        /// <summary>Les succès SECRETS à condition mesurable (les trois qui débloquent un skin) dont la
+        /// condition tient et qui manquent encore. Les autres secrets se gagnent par un geste.</summary>
+        public static List<string> SecretsEarned(AchievementFacts facts, ICollection<string> unlocked)
+        {
+            var earned = new List<string>();
+            foreach (var id in new[] { FireKeeper, WhiteWood, Sworn })
+                if (!unlocked.Contains(id) && Holds(id, facts)) earned.Add(id);
+            return earned;
+        }
 
         /// <summary>« Complexe de Dieu » : ce nom d'auteur, accents et casse pliés.</summary>
         public static bool IsGodName(string author)
@@ -184,6 +311,13 @@ namespace Marabook.Model
             new Achievement("cartographieur", "Cartographieur", "Créez votre premier plan."),
             new Achievement("psychorigide", "Psychorigide", "Créez un plan avec au moins 30 colonnes ou 100 briques."),
 
+            // Les frises et les temporalités (2.0.0, 21/12, Rémi).
+            new Achievement("reste-bien-propre", "Reste bien propre", "Créez un système temporel et une frise chronologique."),
+            new Achievement("archeos", "Les archéo n'ont qu'à bien se tenir", "Créez plus de vingt événements chronologiques qui ne soient pas des naissances ou des décès."),
+            new Achievement("multiverse-of-madness", "Multiverse of madness", "Créez cinq systèmes temporels différents."),
+            new Achievement("mister-frises", "Mister frises", "Créez cinq frises."),
+            new Achievement("weekend-man", "Weekend-man", "Créez des jours personnalisés pour votre système temporel."),
+
             new Achievement("page-blanche", "Page blanche", "Créez un document et gardez-le vierge pendant au moins sept jours consécutifs."),
             new Achievement("fouille-merde", "Fouille-merde", "Créez plus de 100 annotations sur un seul document."),
             new Achievement("probleme-de-worldbuilding", "Peut-être un problème de worldbuilding", "Ayez plus de vingt notes de bas de page sur un seul document."),
@@ -204,7 +338,7 @@ namespace Marabook.Model
             new Achievement("genealogiste", "Généalogiste", "Dans les fiches de personnages, atteignez un arbre généalogique à plus de vingt personnages ayant chacun·e leur fiche."),
             new Achievement("jamais-content", "Jamais content", "Créez dix catégories de fiches."),
             new Achievement("toujours-plus", "Toujours plus !", "Remplissez intégralement une fiche qui contient plus de 50 champs au total."),
-            new Achievement("complexe-de-dieu", "Complexe de dieu", "Créez une fiche personnage qui porte le même nom que l'auteur d'un document ou d'un livre."),
+            new Achievement(Doppelganger, "Doppelgänger", "Créez une fiche personnage qui porte le même nom que l'auteur d'un document ou d'un livre."),
 
             new Achievement("terre-brulee", "Terre brûlée", "Supprimez définitivement un élément."),
             new Achievement("masochiste", "Masochiste", "Supprimez définitivement votre vingtième élément."),
@@ -236,7 +370,6 @@ namespace Marabook.Model
             new Achievement("besoin-de-lunettes", "Besoin de lunettes ?", "Écrivez cent mots avec un zoom de 300 %."),
             new Achievement(Minimalist, "Minimaliste", "Exportez un livre sans avoir utilisé de couleur personnalisée pour les fichiers, d'objectif de chapitre ni d'état de finition des documents."),
             new Achievement("pensez-a-vous-etirer", "Pensez à vous étirer", "Gardez l'application ouverte pendant plus de 8 heures consécutives."),
-            new Achievement(Cretin, "Crétin des alpes", "Recherchez une fiche alors que vous n'en avez pas encore créée."),
             new Achievement(About, "Enfin quelqu'un qui en a quelque chose à faire !", "Cliquez sur « À propos de Marabook »."),
             new Achievement("inner-peace", "Inner peace", "Écrivez 5 000 mots en mode calme."),
             new Achievement(OldSchool, "À l'ancienne", "Imprimez un document depuis Marabook."),
@@ -294,6 +427,11 @@ namespace Marabook.Model
                 case "c-est-simple": return f.ResearchItems >= 30;
                 case "cartographieur": return f.Plans >= 1;
                 case "psychorigide": return f.MaxPlanColumns >= 30 || f.MaxPlanBricks >= 100;
+                case "reste-bien-propre": return f.TimeSystems >= 1 && f.TimelineCount >= 1;
+                case "archeos": return f.OwnEvents > 20;
+                case "multiverse-of-madness": return f.TimeSystems >= 5;
+                case "mister-frises": return f.TimelineCount >= 5;
+                case "weekend-man": return f.CustomWeekDays;
                 case "page-blanche": return f.BlankSevenDays;
                 case "fouille-merde": return f.MaxAnnotations > 100;
                 case "probleme-de-worldbuilding": return f.MaxFootnotes > 20;
@@ -311,7 +449,10 @@ namespace Marabook.Model
                 case "genealogiste": return f.MaxGenealogy > 20;
                 case "jamais-content": return f.SheetCategories >= 10;
                 case "toujours-plus": return f.FullSheet;
-                case "complexe-de-dieu": return f.GodComplex;
+                case Doppelganger: return f.GodComplex;
+                case FireKeeper: return f.LongOriginalTimeline;
+                case WhiteWood: return f.PlanMatchesBook;
+                case Sworn: return f.FinishedBookWithoutTen;
                 case "terre-brulee": return f.PermanentlyDeleted >= 1;
                 case "masochiste": return f.PermanentlyDeleted >= 20;
                 case "chirurgien": return f.MaxFolderDepth >= 3;
@@ -392,7 +533,7 @@ namespace Marabook.Model
                 if (item.Kind == ItemKind.PageTemplate) { templates++; continue; }
                 if (item.Kind != ItemKind.Text) continue;
                 if (item.IsToc) { toc = true; continue; }
-                if (item.IsExtraPage) { extras++; continue; }
+                if (!item.IsStory) { extras++; continue; }
                 texts++;
                 if (item.Status != "done") return false;
             }
@@ -428,7 +569,7 @@ namespace Marabook.Model
         {
             var count = 0;
             foreach (var item in Descendants(book))
-                if (item.Kind == ItemKind.Text && !item.IsExtraPage && !item.IsToc) count++;
+                if (item.IsChapter) count++;
             return count;
         }
 
@@ -454,7 +595,7 @@ namespace Marabook.Model
         /// <paramref name="blankSince"/> (id → « yyyy-MM-dd ») mémorise depuis
         /// quand chaque écrit est vierge et se met à jour ici.</summary>
         public static AchievementFacts Gather(Project project, Func<BinderItem, int> docPages,
-            Func<BinderItem, int> bookPages, Dictionary<string, string> blankSince, DateTime now)
+            Func<BinderItem, int> bookPages, Dictionary<string, string> blankSince, DateTime now, ICollection<string> unlocked = null)
         {
             var f = new AchievementFacts { FinishedBookParts = -1 };
             if (project == null) return f;
@@ -489,7 +630,7 @@ namespace Marabook.Model
                         if (Filled(item.Book.AuthorOverride)) authors.Add(Correction.FrenchTokenizer.Fold(item.Book.AuthorOverride.Trim()));
                         break;
                     case ItemKind.Text:
-                        if (item.Status == "done" && !item.IsExtraPage && !item.IsToc) f.DoneTexts++;
+                        if (item.Status == "done" && item.IsStory) f.DoneTexts++;
                         if (item.Document != null)
                         {
                             f.MaxAnnotations = Math.Max(f.MaxAnnotations, item.Document.Annotations.Count);
@@ -497,7 +638,7 @@ namespace Marabook.Model
                         }
                         if (docPages != null) f.MaxDocPages = Math.Max(f.MaxDocPages, docPages(item));
                         f.MaxSnapshots = Math.Max(f.MaxSnapshots, SnapshotStore.Of(project, item.Id).Count);
-                        if (blankSince != null && !item.IsExtraPage && !item.IsToc)
+                        if (blankSince != null && item.IsStory)
                         {
                             var blank = item.Document == null || item.Document.ToPlainText().Trim().Length == 0;
                             if (!blank) blankSince.Remove(item.Id);
@@ -512,6 +653,7 @@ namespace Marabook.Model
                         break;
                     case ItemKind.Plan:
                         f.Plans++;
+                        if (item.Plan != null && PlanMatchesBook(project, item.Plan)) f.PlanMatchesBook = true;
                         if (item.Plan != null)
                         {
                             f.MaxPlanColumns = Math.Max(f.MaxPlanColumns, item.Plan.Columns.Count);
@@ -540,6 +682,22 @@ namespace Marabook.Model
                         break;
                 }
             }
+            // Les trois succès qui débloquent un skin (25/11). Le dernier relit tout un livre : seulement
+            // tant qu'il n'est pas obtenu.
+            foreach (var timeline in Timelines.All(project))
+                if (IsLongOriginalTimeline(project, timeline)) { f.LongOriginalTimeline = true; break; }
+            // Les frises et les temporalités (2.0.0, 21/12). Les naissances et les décès naissent des fiches :
+            // ils ne sont pas enregistrés sur la frise, et un événement rangé à la main sous ces types ne compte pas non plus.
+            f.TimeSystems = project.TimeSystems.Count;
+            foreach (var system in project.TimeSystems) if (HasCustomWeekDays(system)) { f.CustomWeekDays = true; break; }
+            foreach (var timeline in Timelines.All(project))
+            {
+                f.TimelineCount++;
+                if (timeline.Timeline == null) continue;
+                foreach (var entry in timeline.Timeline.Events)
+                    if (entry != null && !entry.Derived && entry.TypeId != TimelineInfo.BirthTypeId && entry.TypeId != TimelineInfo.DeathTypeId) f.OwnEvents++;
+            }
+            if (unlocked == null || !unlocked.Contains(Sworn)) f.FinishedBookWithoutTen = AnyFinishedBookWithoutTen(project);
             // Les écrits disparus (corbeille, autre projet) sortent du suivi.
             if (blankSince != null)
             {
@@ -548,6 +706,113 @@ namespace Marabook.Model
                 foreach (var id in stale) blankSince.Remove(id);
             }
             return f;
+        }
+
+        /// <summary>Une temporalité ORIGINALE : pas le calendrier de notre monde — des ères, ou d'autres mois.</summary>
+        public static bool IsOriginalSystem(TimeSystem system)
+        {
+            if (system == null) return false;
+            if (system.HasSegments) return true;
+            var ours = TimeSystem.Gregorian();
+            if (system.Months.Count != ours.Months.Count) return true;
+            for (var i = 0; i < ours.Months.Count; i++)
+                if (system.Months[i].Days != ours.Months[i].Days || !string.Equals((system.Months[i].Name ?? "").Trim(), ours.Months[i].Name, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        /// <summary>L'étendue d'une frise, en années : le plus grand de son fragment (De… à…), de l'écart
+        /// entre sa première et sa dernière brique, et de la durée de ses ères.</summary>
+        public static long TimelineYears(Project project, BinderItem timeline)
+        {
+            if (timeline == null || timeline.Timeline == null) return 0;
+            var info = timeline.Timeline;
+            long span = 0;
+            if (info.HasFragment) span = Math.Max(span, Math.Abs(info.To.Year - info.From.Year));
+            long first = long.MaxValue, last = long.MinValue;
+            foreach (var entry in info.Events)
+            {
+                if (entry == null || entry.IsPending || entry.Start == null) continue;
+                first = Math.Min(first, entry.Start.Year);
+                last = Math.Max(last, entry.End != null ? entry.End.Year : entry.Start.Year);
+            }
+            if (first != long.MaxValue) span = Math.Max(span, last - first);
+            var system = Timelines.SystemOf(project, timeline);
+            if (!info.HasFragment && system != null && system.HasSegments)
+            {
+                long eras = 0;
+                foreach (var segment in system.Segments) eras += Math.Max(0, segment.Length);
+                span = Math.Max(span, eras);
+            }
+            return span;
+        }
+
+        /// <summary>« Weekend-man » : la semaine de cette temporalité n'est pas celle de notre monde — un jour
+        /// renommé, ajouté ou retiré (une semaine vidée de ses jours ne compte pas).</summary>
+        public static bool HasCustomWeekDays(TimeSystem system)
+        {
+            if (system == null || system.WeekDays.Count == 0) return false;
+            var ours = TimeSystem.Gregorian().WeekDays;
+            if (system.WeekDays.Count != ours.Count) return true;
+            for (var i = 0; i < ours.Count; i++)
+                if (!string.Equals((system.WeekDays[i] ?? "").Trim(), ours[i], StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        /// <summary>« Gardien du Feu » : une frise d'une temporalité originale, sur PLUS de dix mille ans.</summary>
+        public static bool IsLongOriginalTimeline(Project project, BinderItem timeline)
+        {
+            if (timeline == null || timeline.Timeline == null || project == null) return false;
+            if (project.FindTimeSystem(timeline.Timeline.SystemId) == null) return false; // une frise sans temporalité à elle
+            return IsOriginalSystem(Timelines.SystemOf(project, timeline)) && TimelineYears(project, timeline) > FireKeeperYears;
+        }
+
+        /// <summary>« Faiseur de Bois Blanc » : le plan est relié à un LIVRE qui a un nombre de chapitres
+        /// prévus, et compte exactement autant de colonnes.</summary>
+        public static bool PlanMatchesBook(Project project, PlanInfo plan)
+        {
+            if (project == null || plan == null || plan.LinkedItemId == null) return false;
+            var book = project.FindById(plan.LinkedItemId);
+            if (book == null || book.Kind != ItemKind.Book || book.Book == null || book.Book.ChapterGoal <= 0) return false;
+            var root = book.RootCategory();
+            if (root != null && root.CategoryKey == Project.KeyTrash) return false;
+            return plan.Columns.Count == book.Book.ChapterGoal;
+        }
+
+        /// <summary>Les personnages fichés (hors Corbeille) dont aucun nom n'apparaît dans les écrits du livre.</summary>
+        public static int CharactersAbsentFrom(Project project, BinderItem book)
+        {
+            if (project == null || book == null) return 0;
+            var text = new System.Text.StringBuilder();
+            foreach (var item in Descendants(book))
+                if (item.Kind == ItemKind.Text && item.Document != null) text.Append(item.Document.ToPlainText()).Append('\n');
+            var whole = text.ToString();
+            var absent = 0;
+            foreach (var sheet in project.AllItems())
+            {
+                if (sheet.Kind != ItemKind.Sheet || sheet.IsCategory) continue;
+                var root = sheet.RootCategory();
+                if (root != null && root.CategoryKey == Project.KeyTrash) continue;
+                var category = project.TopSheetCategoryOf(sheet);
+                if (category == null || !IsCharacterCategory(category.Name)) continue;
+                var names = Presence.NamesOf(sheet, project.TemplateOf(sheet));
+                if (names.Count == 0 || Presence.CountIn(whole, names) == 0) absent++;
+            }
+            return absent;
+        }
+
+        /// <summary>« Assermenté » : un livre FINI (le même « fini » que « Le début de la fin ») où au moins
+        /// dix personnages déjà fichés n'apparaissent pas.</summary>
+        public static bool AnyFinishedBookWithoutTen(Project project)
+        {
+            if (project == null) return false;
+            foreach (var item in project.AllItems())
+            {
+                if (item.Kind != ItemKind.Book || item.IsCategory) continue;
+                var root = item.RootCategory();
+                if (root != null && root.CategoryKey == Project.KeyTrash) continue;
+                if (IsFinished(item) && CharactersAbsentFrom(project, item) >= SwornAbsent) return true;
+            }
+            return false;
         }
 
         public static bool IsCharacterCategory(string name)
@@ -605,7 +870,7 @@ namespace Marabook.Model
             var signs = 0;
             foreach (var item in Descendants(book))
             {
-                if (item.Kind != ItemKind.Text || item.IsExtraPage || item.IsToc) continue;
+                if (!item.IsStory) continue;
                 texts++;
                 if (item.Status != "done") return false;
                 if (item.Document != null) signs += item.Document.ToPlainText().Length;
@@ -630,7 +895,7 @@ namespace Marabook.Model
             var chapters = 0;
             foreach (var item in Descendants(book))
             {
-                if (item.Kind != ItemKind.Text || item.IsExtraPage || item.IsToc) continue;
+                if (!item.IsStory) continue;
                 if (item.Status != "beta") return false;
                 chapters++;
             }

@@ -32,6 +32,8 @@ namespace Marabook.History
         /// <summary>La prochaine action qu'Undo défera, sans la défaire (29/09 :
         /// la coquille demande confirmation quand elle détruit du contenu).</summary>
         public IUndoableAction PeekUndo { get { return _undoStack.Count == 0 ? null : _undoStack.Last.Value; } }
+        /// <summary>La prochaine action que Redo refera (30/11 : la notification dit sa nature).</summary>
+        public IUndoableAction PeekRedo { get { return _redoStack.Count == 0 ? null : _redoStack.Peek(); } }
 
         public void Run(IUndoableAction action)
         {

@@ -148,9 +148,19 @@ namespace Marabook.App
 
         /// <summary>Télécharge le paquet publié et l'installe, en fond ;
         /// « done » reçoit null ou le message d'échec, sur le Dispatcher.</summary>
-        public static void Install(ModuleState state, Dispatcher dispatcher, Action<string> done)
+        public static async void Install(ModuleState state, Dispatcher dispatcher, Action<string> done)
         {
             if (state == null || !state.IsAvailable || state.Busy) return;
+            // L'empreinte du paquet (24/12) : GitHub la publie avec chaque
+            // fichier d'une release. Absente (vieille release), on ne peut rien
+            // comparer : on le dit, et on demande.
+            var digest = state.Latest.Digest ?? "";
+            if (digest.Length == 0)
+            {
+                var ask = AskUnverified;
+                if (ask != null && !await ask(state)) return;
+            }
+            if (state.Busy) return;
             state.Busy = true;
             state.Message = "Téléchargement de " + state.Source.Name + " " + state.Latest.Version + "…";
             RaiseChanged();
@@ -164,6 +174,12 @@ namespace Marabook.App
             Task.Factory.StartNew(delegate
             {
                 Download(url, apiUrl, temp);
+                var problem = DigestProblem(temp, digest);
+                if (problem != null)
+                {
+                    try { File.Delete(temp); } catch (IOException) { }
+                    throw new Exception(problem);
+                }
             }).ContinueWith(delegate(Task task)
             {
                 var failure = task.Exception == null ? null : task.Exception.GetBaseException().Message;
@@ -184,7 +200,45 @@ namespace Marabook.App
             });
         }
 
-        /// <summary>Installe un paquet .mdlc du disque (synchrone) : le module lu.</summary>
+        /// <summary>Demande s'il faut installer un paquet dont GitHub ne donne pas
+        /// l'empreinte. Vrai = oui. La sonde le remplace.</summary>
+        public static Func<ModuleState, Task<bool>> AskUnverified = DefaultAskUnverified;
+
+        public const string UnverifiedWarning = "GitHub ne donne pas d'empreinte pour ce paquet : Marabook ne peut pas vérifier que le fichier reçu est bien celui qui a été publié.";
+
+        private static async Task<bool> DefaultAskUnverified(ModuleState state)
+        {
+            var answer = await MessageDialog.Show(ActiveWindow(), UnverifiedWarning + "\n\nInstaller " + state.Source.Name + " quand même ?",
+                "DLC", MessageButtons.YesNo, MessageIcon.Warning);
+            return answer == MessageResult.Yes;
+        }
+
+        /// <summary>La fenêtre au premier plan (un dialogue de Préférences, sinon la principale).</summary>
+        private static Avalonia.Controls.Window ActiveWindow()
+        {
+            var desktop = Avalonia.Application.Current == null ? null : Avalonia.Application.Current.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
+            if (desktop == null) return null;
+            foreach (var window in desktop.Windows) if (window.IsActive) return window;
+            return desktop.MainWindow;
+        }
+
+        /// <summary>Compare le fichier reçu à l'empreinte publiée (« sha256:… »).
+        /// Null si elle correspond ou s'il n'y en a pas ; sinon ce qu'on dit.</summary>
+        internal static string DigestProblem(string file, string digest)
+        {
+            if (string.IsNullOrEmpty(digest)) return null;
+            const string prefix = "sha256:";
+            if (!digest.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null; // un autre algorithme : rien à comparer
+            string actual;
+            using (var stream = File.OpenRead(file))
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+            return string.Equals(actual, digest.Substring(prefix.Length).Trim(), StringComparison.OrdinalIgnoreCase)
+                ? null : "le paquet reçu n'est pas celui qui a été publié (son empreinte diffère). Rien n'a été installé : réessayez plus tard.";
+        }
+
+        /// <summary>Installe un paquet .mdlc du disque (synchrone) : le module lu.
+        /// Un fichier local n'a pas d'empreinte à comparer : rien ne le bloque.</summary>
         public static ModuleInfo InstallFromFile(string path)
         {
             var module = Modules.Install(path);

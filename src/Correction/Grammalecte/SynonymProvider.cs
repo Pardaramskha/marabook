@@ -16,6 +16,12 @@ namespace Marabook.Correction.Grammalecte
         public List<string> Words;
         public string Notice = "";
 
+        /// <summary>Les mêmes mots rangés par NATURE (30/11) — « Nom »,
+        /// « Verbe »… — quand le mot peut en avoir plusieurs (« répondant » :
+        /// le répondant, et « répondre ») : le menu fait alors un sous-menu
+        /// par nature. Une seule nature : une seule entrée.</summary>
+        public List<SynonymGroup> Groups = new List<SynonymGroup>();
+
         public bool Pending { get { return Words == null; } }
     }
 
@@ -105,6 +111,41 @@ namespace Marabook.Correction.Grammalecte
             return flat;
         }
 
+        /// <summary>Les synonymes par nature (30/11) : les groupes de même
+        /// nature fondus en un seul (« Verbe » sens 1 et sens 2), sans
+        /// doublon, chaque nature plafonnée — dans l'ordre du thésaurus.</summary>
+        public List<SynonymGroup> ByNature(string word, int capPerNature)
+        {
+            var result = new List<SynonymGroup>();
+            var groups = Cached(word);
+            if (groups == null) return result;
+            foreach (var group in groups)
+            {
+                var nature = NatureLabel(group.Pos);
+                SynonymGroup target = null;
+                foreach (var known in result) if (known.Pos == nature) { target = known; break; }
+                if (target == null)
+                {
+                    target = new SynonymGroup { Pos = nature, Lemma = group.Lemma };
+                    result.Add(target);
+                }
+                foreach (var candidate in group.Words)
+                    if (target.Words.Count < capPerNature && !target.Words.Contains(candidate)) target.Words.Add(candidate);
+            }
+            result.RemoveAll(delegate(SynonymGroup g) { return g.Words.Count == 0; });
+            return result;
+        }
+
+        /// <summary>La nature telle qu'on la lit dans un menu : « Nom »,
+        /// « Verbe », « Adjectif »… — le thésaurus l'écrit de plusieurs façons
+        /// (« (Nom) », « nom », « Verbe »). Vide : « Autres sens ».</summary>
+        public static string NatureLabel(string pos)
+        {
+            var text = (pos ?? "").Trim().Trim('(', ')', '[', ']', ':', ' ');
+            if (text.Length == 0) return "Autres sens";
+            return char.ToUpperInvariant(text[0]) + text.Substring(1).ToLowerInvariant();
+        }
+
         /// <summary>LA réponse pour l'interface : prête, en attente, ou une
         /// notice. requestIfUnknown faux : on ne déclenche rien (le pont
         /// n'est pas en service, on n'allume pas Python pour un bouton du
@@ -116,6 +157,7 @@ namespace Marabook.Correction.Grammalecte
             {
                 case LookupState.Ready:
                     answer.Words = Flat(word, cap);
+                    answer.Groups = ByNature(word, cap);
                     if (answer.Words.Count == 0) answer.Notice = "Aucun synonyme connu";
                     return answer;
                 case LookupState.Failed:

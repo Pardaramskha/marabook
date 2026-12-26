@@ -8,6 +8,17 @@ namespace Marabook.Model
     /// offsets: each text character counts 1, and each element run (footnote
     /// marker, image, rule, line break) counts 1. This is the model half of
     /// the home-grown editing engine — the composed view drives it.</summary>
+    /// <summary>La nature de ce qu'un cran d'annulation change (30/11).</summary>
+    public enum DocumentChangeKind { None, Text, Format, ParagraphFormat, Annotation, Image, Footnote }
+
+    public sealed class DocumentChange
+    {
+        public DocumentChangeKind Kind = DocumentChangeKind.None;
+        public int FirstParagraph = -1;
+        /// <summary>Le premier caractère qui diffère dans ce paragraphe.</summary>
+        public int FirstOffset;
+    }
+
     public static class PivotEdit
     {
         public static bool IsElement(TextRun run)
@@ -169,6 +180,14 @@ namespace Marabook.Model
                 StartOnRecto = paragraph.StartOnRecto,
                 Decor = paragraph.Decor
             };
+        }
+
+        /// <summary>Deux paragraphes ont-ils la même coquille (tout sauf leurs runs) ?</summary>
+        public static bool SameShell(TextParagraph a, TextParagraph b)
+        {
+            return a.StyleId == b.StyleId && a.AlignOverride == b.AlignOverride && a.ListKind == b.ListKind && a.ListLevel == b.ListLevel
+                && a.Indent == b.Indent && a.FirstIndent == b.FirstIndent && a.PageBreakBefore == b.PageBreakBefore && a.AllowWidows == b.AllowWidows
+                && a.StartOnRecto == b.StartOnRecto && ReferenceEquals(a.Decor, b.Decor);
         }
 
         public static TextRun CloneFormat(TextRun source)
@@ -426,6 +445,23 @@ namespace Marabook.Model
             return any;
         }
 
+        /// <summary>La plage porte-t-elle du TEXTE (30/11) ? Un paragraphe vide
+        /// pris dans une sélection, ou la tête du paragraphe suivant, n'en
+        /// porte pas : les bascules (gras, italique…) ne doivent pas le
+        /// compter comme « pas en italique » — sinon on ne peut plus jamais
+        /// RETIRER l'italique d'une sélection qui enjambe une ligne vide.</summary>
+        public static bool RangeHasText(TextParagraph paragraph, int start, int end)
+        {
+            var cursor = 0;
+            foreach (var run in paragraph.Runs)
+            {
+                var length = IsElement(run) ? 1 : run.Text.Length;
+                if (cursor + length > start && cursor < end && !IsElement(run)) return true;
+                cursor += length;
+            }
+            return false;
+        }
+
         /// <summary>Drops footnotes whose marker no longer exists.</summary>
         public static void PurgeFootnotes(TextDocument document)
         {
@@ -471,19 +507,254 @@ namespace Marabook.Model
             }
             foreach (var note in document.Footnotes)
                 copy.Footnotes.Add(note.Clone()); // runs compris (0.50.0)
-            // Les annotations sont clonées pour l'exhaustivité, mais
-            // RestoreSnapshot ne restaure QUE Paragraphs et Footnotes : les
-            // commentaires de révision vivent hors du flux d'annulation
-            // (annuler du texte ne doit pas ravaler un commentaire tapé après).
-            foreach (var annotation in document.Annotations)
-                copy.Annotations.Add(new Annotation
-                {
-                    Id = annotation.Id,
-                    Text = annotation.Text,
-                    Created = annotation.Created,
-                    Resolved = annotation.Resolved
-                });
+            // Les annotations sont dans le flux d'annulation depuis le 21/11 : chaque geste
+            // sur un commentaire (créer, écrire, résoudre, supprimer) pose son propre cran,
+            // si bien qu'annuler du texte ne ravale jamais un commentaire tapé APRÈS lui —
+            // Ctrl+Z défait d'abord le commentaire.
+            foreach (var annotation in document.Annotations) copy.Annotations.Add(CloneAnnotation(annotation));
+            copy.LineSpacing = document.LineSpacing;
             return copy;
+        }
+
+        public static Annotation CloneAnnotation(Annotation annotation)
+        {
+            return new Annotation
+            {
+                Id = annotation.Id, Text = annotation.Text, Created = annotation.Created, Resolved = annotation.Resolved,
+                Author = annotation.Author, Kind = annotation.Kind, Source = annotation.Source
+            };
+        }
+
+        public static TextParagraph CloneParagraph(TextParagraph paragraph)
+        {
+            var copy = CloneParagraphShell(paragraph);
+            foreach (var run in paragraph.Runs) copy.Runs.Add(CloneRun(run));
+            return copy;
+        }
+
+        /// <summary>Deux runs disent-ils exactement la même chose — texte,
+        /// mise en forme, nature ? Un run qui porte un placement d'image est
+        /// toujours tenu pour différent (on le recopie : c'est rare, et sûr).</summary>
+        public static bool SameRun(TextRun a, TextRun b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a.Image != null || b.Image != null) return false;
+            return (ReferenceEquals(a.Text, b.Text) || a.Text == b.Text)
+                && a.Bold == b.Bold && a.Italic == b.Italic && a.Underline == b.Underline && a.Strike == b.Strike && a.SmallCaps == b.SmallCaps
+                && a.Weight == b.Weight && a.Tracking == b.Tracking && a.FontFamily == b.FontFamily && a.FontSize == b.FontSize
+                && a.Color == b.Color && a.Highlight == b.Highlight && a.FootnoteId == b.FootnoteId && a.AnnotationId == b.AnnotationId
+                && a.NoProof == b.NoProof && a.IsLineBreak == b.IsLineBreak && a.ImageId == b.ImageId && a.IsRule == b.IsRule;
+        }
+
+        /// <summary>Deux paragraphes identiques : même coquille, mêmes runs.</summary>
+        public static bool SameParagraph(TextParagraph a, TextParagraph b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null || a.Runs.Count != b.Runs.Count || !SameShell(a, b)) return false;
+            for (var i = 0; i < a.Runs.Count; i++) if (!SameRun(a.Runs[i], b.Runs[i])) return false;
+            return true;
+        }
+
+        /// <summary>UN POINT D'ANNULATION PAR DIFFÉRENCE (21/11). Une copie du
+        /// document qui PARTAGE avec le point précédent tous les paragraphes
+        /// restés identiques : seuls ceux qui ont changé sont recopiés. Avant,
+        /// chaque point d'annulation recopiait le document entier — cent
+        /// points d'un chapitre de 300 000 signes, c'était cent chapitres en
+        /// mémoire, et une copie complète à chaque salve de frappe.
+        ///
+        /// Un paragraphe inchangé se reconnaît vite : ses runs portent les
+        /// MÊMES chaînes (une copie reprend la référence), la comparaison
+        /// s'arrête donc à la référence. Un paragraphe est cherché à sa place,
+        /// puis à sa place décalée du nombre de paragraphes ajoutés ou ôtés.
+        ///
+        /// Les paragraphes d'un point d'annulation sont donc PARTAGÉS et ne
+        /// doivent jamais être modifiés ni remis tels quels dans un document
+        /// vivant : RestoreFrom les recopie.</summary>
+        public static TextDocument CloneSharing(TextDocument document, TextDocument previous, out int shared)
+        {
+            shared = 0;
+            if (previous == null) return Clone(document);
+            var copy = new TextDocument { LineSpacing = document.LineSpacing };
+            var shift = previous.Paragraphs.Count - document.Paragraphs.Count;
+            for (var i = 0; i < document.Paragraphs.Count; i++)
+            {
+                var paragraph = document.Paragraphs[i];
+                TextParagraph same = null;
+                if (i < previous.Paragraphs.Count && SameParagraph(paragraph, previous.Paragraphs[i])) same = previous.Paragraphs[i];
+                else if (shift != 0 && i + shift >= 0 && i + shift < previous.Paragraphs.Count && SameParagraph(paragraph, previous.Paragraphs[i + shift])) same = previous.Paragraphs[i + shift];
+                if (same != null) { copy.Paragraphs.Add(same); shared++; }
+                else copy.Paragraphs.Add(CloneParagraph(paragraph));
+            }
+            foreach (var note in document.Footnotes) copy.Footnotes.Add(note.Clone());
+            foreach (var annotation in document.Annotations) copy.Annotations.Add(CloneAnnotation(annotation));
+            return copy;
+        }
+
+        /// <summary>CE QU'UN CRAN D'ANNULATION CHANGE (30/11) : du texte, ou
+        /// autre chose — pour dire à l'auteur ce qu'un Ctrl+Z vient de rendre
+        /// quand ce n'est pas du texte, et pour ramener la vue au passage
+        /// quand c'en est. FirstParagraph : le premier paragraphe qui diffère,
+        /// dans <paramref name="after"/> (-1 : aucun).</summary>
+        public static DocumentChange Compare(TextDocument before, TextDocument after)
+        {
+            var change = new DocumentChange();
+            var count = Math.Min(before.Paragraphs.Count, after.Paragraphs.Count);
+            var first = -1;
+            for (var i = 0; i < count; i++)
+                if (!SameParagraph(before.Paragraphs[i], after.Paragraphs[i])) { first = i; break; }
+            if (first < 0 && before.Paragraphs.Count != after.Paragraphs.Count) first = Math.Max(0, Math.Min(count, after.Paragraphs.Count - 1));
+            change.FirstParagraph = first;
+            if (first >= 0 && first < count)
+            {
+                var x = FlatText(before.Paragraphs[first]);
+                var y = FlatText(after.Paragraphs[first]);
+                var common = 0;
+                while (common < x.Length && common < y.Length && x[common] == y[common]) common++;
+                change.FirstOffset = common < x.Length || common < y.Length ? common : 0;
+            }
+
+            // Le texte : le nombre de paragraphes, ou les caractères de l'un d'eux.
+            var textChanged = before.Paragraphs.Count != after.Paragraphs.Count;
+            for (var i = Math.Max(0, first); !textChanged && first >= 0 && i < count; i++)
+                if (!SameFlatText(before.Paragraphs[i], after.Paragraphs[i])) textChanged = true;
+            if (textChanged)
+            {
+                // Un élément posé ou ôté (image, appel de note) se dit par son nom ; le reste est du texte.
+                if (CountRuns(before, true) != CountRuns(after, true)) change.Kind = DocumentChangeKind.Image;
+                else if (CountRuns(before, false) != CountRuns(after, false)) change.Kind = DocumentChangeKind.Footnote;
+                else change.Kind = DocumentChangeKind.Text;
+                return change;
+            }
+            if (!SameAnnotations(before, after)) { change.Kind = DocumentChangeKind.Annotation; return change; }
+            if (!SameFootnotes(before, after))
+            {
+                change.Kind = DocumentChangeKind.Text; // le texte d'une note est du texte
+                change.FirstParagraph = first >= 0 ? first : FootnoteParagraph(before, after);
+                return change;
+            }
+            if (first < 0) return change; // rien dans le document : une feuille de styles, un réglage
+            for (var i = first; i < count; i++)
+            {
+                var a = before.Paragraphs[i];
+                var b = after.Paragraphs[i];
+                if (SameParagraph(a, b)) continue;
+                if (!SameShell(a, b)) { change.Kind = DocumentChangeKind.ParagraphFormat; return change; }
+                foreach (var run in a.Runs) if (run.ImageId != null || run.Image != null) { change.Kind = DocumentChangeKind.Image; return change; }
+            }
+            change.Kind = DocumentChangeKind.Format;
+            return change;
+        }
+
+        private static bool SameFlatText(TextParagraph a, TextParagraph b)
+        {
+            int ia = 0, ib = 0, ca = 0, cb = 0;
+            while (true)
+            {
+                while (ia < a.Runs.Count && ca >= RunLength(a.Runs[ia])) { ia++; ca = 0; }
+                while (ib < b.Runs.Count && cb >= RunLength(b.Runs[ib])) { ib++; cb = 0; }
+                var enda = ia >= a.Runs.Count;
+                var endb = ib >= b.Runs.Count;
+                if (enda || endb) return enda && endb;
+                var ra = a.Runs[ia];
+                var rb = b.Runs[ib];
+                var ea = IsElement(ra);
+                var eb = IsElement(rb);
+                if (ea != eb) return false;
+                if (ea)
+                {
+                    if (ra.FootnoteId != rb.FootnoteId || ra.ImageId != rb.ImageId || ra.IsRule != rb.IsRule || ra.IsLineBreak != rb.IsLineBreak) return false;
+                    ca = cb = 1;
+                    continue;
+                }
+                var take = Math.Min(ra.Text.Length - ca, rb.Text.Length - cb);
+                if (string.CompareOrdinal(ra.Text, ca, rb.Text, cb, take) != 0) return false;
+                ca += take;
+                cb += take;
+            }
+        }
+
+        private static int RunLength(TextRun run)
+        {
+            return IsElement(run) ? 1 : run.Text.Length;
+        }
+
+        private static int CountRuns(TextDocument document, bool images)
+        {
+            var total = 0;
+            foreach (var paragraph in document.Paragraphs)
+                foreach (var run in paragraph.Runs)
+                    if (images ? run.ImageId != null : run.FootnoteId != null) total++;
+            return total;
+        }
+
+        private static bool SameAnnotations(TextDocument a, TextDocument b)
+        {
+            if (a.Annotations.Count != b.Annotations.Count) return false;
+            for (var i = 0; i < a.Annotations.Count; i++)
+            {
+                var x = a.Annotations[i];
+                var y = b.Annotations[i];
+                if (x.Id != y.Id || x.Text != y.Text || x.Resolved != y.Resolved || x.Kind != y.Kind || x.Author != y.Author) return false;
+            }
+            return AnnotatedLengths(a) == AnnotatedLengths(b);
+        }
+
+        /// <summary>Ce que les annotations couvrent, en une chaîne comparable.</summary>
+        private static string AnnotatedLengths(TextDocument document)
+        {
+            var lengths = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            foreach (var paragraph in document.Paragraphs)
+                foreach (var run in paragraph.Runs)
+                {
+                    if (run.AnnotationId == null) continue;
+                    int known;
+                    lengths.TryGetValue(run.AnnotationId, out known);
+                    lengths[run.AnnotationId] = known + RunLength(run);
+                }
+            var sb = new StringBuilder();
+            foreach (var pair in lengths) sb.Append(pair.Key).Append(':').Append(pair.Value).Append(';');
+            return sb.ToString();
+        }
+
+        private static bool SameFootnoteRuns(Footnote x, Footnote y)
+        {
+            if (x == null || y == null || x.Id != y.Id || x.Runs.Count != y.Runs.Count) return false;
+            for (var r = 0; r < x.Runs.Count; r++) if (!SameRun(x.Runs[r], y.Runs[r])) return false;
+            return true;
+        }
+
+        private static bool SameFootnotes(TextDocument a, TextDocument b)
+        {
+            if (a.Footnotes.Count != b.Footnotes.Count) return false;
+            for (var i = 0; i < a.Footnotes.Count; i++)
+                if (!SameFootnoteRuns(a.Footnotes[i], b.Footnotes[i])) return false;
+            return true;
+        }
+
+        /// <summary>Le paragraphe qui porte l'appel de la première note changée.</summary>
+        private static int FootnoteParagraph(TextDocument before, TextDocument after)
+        {
+            string id = null;
+            for (var i = 0; i < after.Footnotes.Count && id == null; i++)
+                if (!SameFootnoteRuns(i < before.Footnotes.Count ? before.Footnotes[i] : null, after.Footnotes[i])) id = after.Footnotes[i].Id;
+            if (id == null) return -1;
+            for (var p = 0; p < after.Paragraphs.Count; p++)
+                foreach (var run in after.Paragraphs[p].Runs)
+                    if (run.FootnoteId == id) return p;
+            return -1;
+        }
+
+        /// <summary>Remet dans le document vivant l'état d'un point
+        /// d'annulation : ses paragraphes RECOPIÉS (ils sont partagés), ses
+        /// notes, ses annotations.</summary>
+        public static void RestoreFrom(TextDocument document, TextDocument snapshot)
+        {
+            document.Paragraphs.Clear();
+            foreach (var paragraph in snapshot.Paragraphs) document.Paragraphs.Add(CloneParagraph(paragraph));
+            document.Footnotes.Clear();
+            foreach (var note in snapshot.Footnotes) document.Footnotes.Add(note.Clone());
+            document.Annotations.Clear();
+            foreach (var annotation in snapshot.Annotations) document.Annotations.Add(CloneAnnotation(annotation));
         }
     }
 }

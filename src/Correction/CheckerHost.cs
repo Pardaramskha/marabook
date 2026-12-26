@@ -34,7 +34,8 @@ namespace Marabook.Correction
         public List<string> ItemIgnored = new List<string>();
         public const string RulePrefix = "règle:";
 
-        // « Ignorer ici » : clé règle|paragraphe|début|mot, session seulement.
+        // « Ignorer ici » : clé règle|paragraphe|début|mot, pour la session ; ce qui
+        // dure d'une session à l'autre est dans ItemHere (ProofSpot).
         private readonly HashSet<string> _here = new HashSet<string>();
 
         public List<IChecker> Checkers { get { return _checkers; } }
@@ -362,7 +363,134 @@ namespace Marabook.Correction
         /// réapparaître le signalement — limite assumée, testée en C5.</summary>
         public void IgnoreHere(Finding finding)
         {
-            _here.Add(HereKey(finding));
+            IgnoreHere(finding, null, null);
+        }
+
+        /// <summary>Le même, en retenant DE QUI et DE QUOI il s'agit (01/12/2026,
+        /// Rémi : la « Liste des ignorés ») : l'écrit où le signalement a été
+        /// tu et le passage visé — de quoi le montrer et le réactiver.</summary>
+        public void IgnoreHere(Finding finding, object owner, string excerpt)
+        {
+            var key = HereKey(finding);
+            _here.Add(key);
+            _hereInfo[key] = new IgnoredHere { Finding = finding, Owner = owner, Excerpt = excerpt ?? "" };
+        }
+
+        /// <summary>Un « Ignorer ici » de la session.</summary>
+        public sealed class IgnoredHere
+        {
+            public Finding Finding;
+            public object Owner;
+            public string Excerpt = "";
+        }
+
+        private readonly Dictionary<string, IgnoredHere> _hereInfo = new Dictionary<string, IgnoredHere>();
+
+        /// <summary>Les « Ignorer ici » posés dans cet écrit pendant la session, dans l'ordre du texte.</summary>
+        public List<IgnoredHere> HereOf(object owner)
+        {
+            var list = new List<IgnoredHere>();
+            foreach (var entry in _hereInfo.Values)
+                if (ReferenceEquals(entry.Owner, owner)) list.Add(entry);
+            list.Sort(delegate(IgnoredHere a, IgnoredHere b)
+            {
+                var byParagraph = a.Finding.ParagraphIndex.CompareTo(b.Finding.ParagraphIndex);
+                return byParagraph != 0 ? byParagraph : a.Finding.Start.CompareTo(b.Finding.Start);
+            });
+            return list;
+        }
+
+        /// <summary>Les « Ignorer ici » ENREGISTRÉS de l'écrit ouvert (01/12/2026, Rémi) — brancher
+        /// BinderItem.ProofHere. Ancrés au texte de leur paragraphe : voir ProofSpot.</summary>
+        public List<ProofSpot> ItemHere = new List<ProofSpot>();
+
+        /// <summary>« Ignorer ici », enregistré : la session le tait aussitôt (clé de position), et le
+        /// point entre dans ItemHere, ancré au texte du paragraphe, pour la prochaine ouverture.</summary>
+        public ProofSpot IgnoreHere(Finding finding, object owner, string excerpt, string paragraphText)
+        {
+            IgnoreHere(finding, owner, excerpt);
+            if (paragraphText == null) return null;
+            var spot = new ProofSpot
+            {
+                Rule = finding.RuleId ?? "",
+                Word = finding.Word ?? "",
+                Start = finding.Start,
+                Anchor = ProofSpot.AnchorOf(paragraphText),
+                Excerpt = excerpt ?? "",
+                Message = finding.Message ?? "",
+                SessionKey = HereKey(finding)
+            };
+            foreach (var known in ItemHere)
+                if (known.Same(spot)) { known.SessionKey = spot.SessionKey; return known; }
+            ItemHere.Add(spot);
+            return spot;
+        }
+
+        /// <summary>Réactive un point enregistré (la « Liste des ignorés »).</summary>
+        public void UnignoreSpot(ProofSpot spot)
+        {
+            if (spot == null) return;
+            ItemHere.RemoveAll(delegate(ProofSpot known) { return ReferenceEquals(known, spot) || known.Same(spot); });
+            if (spot.SessionKey != null)
+            {
+                _here.Remove(spot.SessionKey);
+                _hereInfo.Remove(spot.SessionKey);
+            }
+        }
+
+        private bool MatchesSpot(TextDocument document, Finding finding)
+        {
+            if (ItemHere.Count == 0 || document == null) return false;
+            string anchor = null;
+            foreach (var spot in ItemHere)
+            {
+                if (spot.Start != finding.Start || spot.Rule != finding.RuleId || spot.Word != finding.Word) continue;
+                if (anchor == null)
+                {
+                    if (finding.ParagraphIndex < 0 || finding.ParagraphIndex >= document.Paragraphs.Count) return false;
+                    anchor = ProofSpot.AnchorOf(PivotEdit.FlatText(document.Paragraphs[finding.ParagraphIndex]));
+                }
+                if (spot.Anchor == anchor) return true;
+            }
+            return false;
+        }
+
+        // — Les « ignorer » SE DÉFONT (30/11, Rémi) : un Ctrl+Z les retire.
+        public void UnignoreHere(Finding finding)
+        {
+            var key = HereKey(finding);
+            _here.Remove(key);
+            _hereInfo.Remove(key);
+            ItemHere.RemoveAll(delegate(ProofSpot spot) { return spot.SessionKey == key; });
+        }
+
+        /// <summary>« Ignorer partout » (tous les projets) se défait aussi.</summary>
+        public void UnignoreEverywhere(string word)
+        {
+            RemoveWord(GlobalIgnored, word);
+        }
+
+        public void UnignoreInProject(string word)
+        {
+            RemoveWord(ProjectIgnored, word);
+        }
+
+        public void UnignoreInItem(string key)
+        {
+            if (key == null) return;
+            if (key.StartsWith(RulePrefix, StringComparison.Ordinal)) ItemIgnored.Remove(key);
+            else RemoveWord(ItemIgnored, key);
+        }
+
+        public void UnignoreRule(string ruleId)
+        {
+            if (!string.IsNullOrEmpty(ruleId)) IgnoredRules.Remove(ruleId);
+        }
+
+        private static void RemoveWord(List<string> list, string word)
+        {
+            for (var i = list.Count - 1; i >= 0; i--)
+                if (string.Equals(list[i], word, StringComparison.OrdinalIgnoreCase)) list.RemoveAt(i);
         }
 
         /// <summary>« Ignorer dans ce projet » : le mot, insensible à la
@@ -405,6 +533,7 @@ namespace Marabook.Correction
         private bool IsFiltered(TextDocument document, Finding finding)
         {
             if (_here.Contains(HereKey(finding))) return true;
+            if (MatchesSpot(document, finding)) return true;
             if (finding.Word.Length > 0
                 && (ContainsWord(ProjectIgnored, finding.Word)
                     || ContainsWord(GlobalIgnored, finding.Word)

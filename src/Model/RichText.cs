@@ -37,6 +37,12 @@ namespace Marabook.Model
                                     // au-dessus et en dessous)
         public bool IsRule;         // horizontal rule (its paragraph holds nothing else)
 
+        /// <summary>Un bloc de texte — exergue, encadré, chapô (lot D, 05/12).</summary>
+        public bool IsTextBlock { get { return ImageId == ImageLayout.BlockId; } }
+
+        /// <summary>Un emplacement d'image encore vide (lot D, 05/12).</summary>
+        public bool IsImageSlot { get { return ImageId == ImageLayout.SlotId; } }
+
         /// <summary>Le placement de l'image, créé au besoin (run image seulement).</summary>
         public ImageLayout EnsureImage()
         {
@@ -326,6 +332,12 @@ namespace Marabook.Model
         public string Text = "";
         public string Created = ""; // "yyyy-MM-dd HH:mm"
         public bool Resolved;
+        // LES RELECTURES (2.0.0, .plot v47) : qui l'a écrite (le nom du
+        // relecteur ; "" = l'auteur du projet), sa nature (ReviewKinds, "" =
+        // un commentaire ordinaire) et l'envoi dont elle revient ("" = née ici).
+        public string Author = "";
+        public string Kind = "";
+        public string Source = "";
     }
 
     public class TextDocument

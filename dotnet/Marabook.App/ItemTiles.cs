@@ -27,6 +27,8 @@ namespace Marabook.App
                 case ItemKind.Plan: return "plan";
                 case ItemKind.Folder: return "dossier";
                 case ItemKind.MindMap: return "carte";
+                case ItemKind.Timeline: return "frise";
+                case ItemKind.Map: return "carte du monde";
                 case ItemKind.PageTemplate: return "gabarit";
                 default: return "texte";
             }
@@ -87,7 +89,7 @@ namespace Marabook.App
                 };
                 fade.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent.R, accent.G, accent.B), 0.5));
                 fade.GradientStops.Add(new GradientStop(accent, 1.0));
-                titleBar.Background = fade;
+                titleBar.Background = Skin.TileFade(accent) ?? fade; // série « Museum » : une tranche en S (24/11)
             }
             var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             titleRow.Children.Add(ItemIcons.Render(item, 11, Chrome.SoftText));
@@ -148,6 +150,18 @@ namespace Marabook.App
                 if (item.Plan != null) foreach (var column in item.Plan.Columns) bricks += column.Entries.Count;
                 text = columns == 0 ? "Plan vide"
                     : columns + (columns > 1 ? " colonnes" : " colonne") + " · " + bricks + (bricks > 1 ? " briques" : " brique");
+            }
+            if (item.Kind == ItemKind.Timeline)
+            {
+                var system = Timelines.SystemOf(project, item);
+                var stats = Timelines.Stats(system, item.Timeline);
+                text = TimeSystem.Count(stats.Events, "événement", "événements") + " · " + TimeSystem.YearsLabel(stats.TotalYears) + " · " + system.Name;
+            }
+            if (item.Kind == ItemKind.Map && item.Map != null)
+            {
+                text = item.Map.HasImage
+                    ? item.Map.Width + " × " + item.Map.Height + " px · " + Maps.SizeLabel(Maps.Bytes(item.Map)) + " · " + TimeSystem.Count(item.Map.Zones.Count, "zone", "zones")
+                    : "Carte sans image";
             }
             if (item.Kind == ItemKind.MindMap)
             {

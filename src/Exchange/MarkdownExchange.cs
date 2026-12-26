@@ -27,6 +27,68 @@ namespace Marabook.Exchange
 
         public static string Export(TextDocument document)
         {
+            return Export(document, null);
+        }
+
+        /// <summary>Les images d'un export Markdown (lot F des images, 07/12) :
+        /// Markdown ne porte pas d'image, il la CITE — chaque image part donc
+        /// dans un dossier posé à côté du .md, et le texte y renvoie par
+        /// « ![texte alternatif](dossier/image1.png "légende") ».</summary>
+        public sealed class Images
+        {
+            public Project Project;
+            /// <summary>Le nom du dossier des images, tel que le texte le cite (relatif au .md).</summary>
+            public string Folder = "images";
+            /// <summary>La largeur de la colonne, pour la taille d'une image rendue.</summary>
+            public double Column = new PageSetup().ContentWidthPx;
+            /// <summary>Rempli par l'export : nom de fichier → octets, à écrire dans le dossier.</summary>
+            public readonly List<KeyValuePair<string, byte[]>> Files = new List<KeyValuePair<string, byte[]>>();
+            internal readonly Dictionary<string, string> Names = new Dictionary<string, string>();
+
+            /// <summary>Écrit les fichiers à côté du .md ; rien si l'export n'a cité aucune image.</summary>
+            public void WriteBeside(string markdownPath)
+            {
+                if (Files.Count == 0) return;
+                var folder = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(markdownPath)) ?? "", Folder);
+                System.IO.Directory.CreateDirectory(folder);
+                foreach (var file in Files) System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, file.Key), file.Value);
+            }
+        }
+
+        /// <summary>Ce qu'un lecteur de Markdown montre sans conversion ; le reste part en PNG.</summary>
+        private static readonly string[] MarkdownFormats = { ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp" };
+
+        /// <summary>La citation Markdown d'un run image, ou une chaîne vide.</summary>
+        private static string ImageMark(TextRun run, Images images, Dictionary<TextRun, int> figures)
+        {
+            if (images == null || images.Project == null) return "";
+            var exported = ImageExport.For(run, images.Project, images.Column, MarkdownFormats);
+            if (exported == null) return "";
+            string name;
+            if (!images.Names.TryGetValue(exported.Key, out name))
+            {
+                name = "image" + (images.Files.Count + 1) + exported.Extension;
+                images.Names[exported.Key] = name;
+                images.Files.Add(new KeyValuePair<string, byte[]>(name, exported.Bytes));
+            }
+            var layout = run.Image ?? new ImageLayout();
+            var alt = (layout.Alt ?? "").Replace("\r", " ").Replace("\n", " ").Replace("[", "(").Replace("]", ")").Trim();
+            var title = ImageExport.CaptionOf(run, figures);
+            var credit = ImageExport.CreditOf(run);
+            if (credit.Length > 0) title = title.Length == 0 ? credit : title + " · " + credit;
+            var sb = new StringBuilder();
+            sb.Append("![").Append(alt).Append("](").Append(Uri.EscapeDataString(images.Folder ?? "").Replace("%2F", "/"));
+            if (!string.IsNullOrEmpty(images.Folder)) sb.Append('/');
+            sb.Append(name);
+            if (title.Length > 0) sb.Append(" \"").Append(title.Replace("\"", "'")).Append("\"");
+            sb.Append(")");
+            return sb.ToString();
+        }
+
+        public static string Export(TextDocument document, Images images)
+        {
+            document = TextBlocks.Flatten(document); // les blocs de texte rejoignent le texte (lot D)
+            var figures = ImageExport.Figures(document);
             var sb = new StringBuilder();
             var noteNumbers = new Dictionary<string, int>();
             for (var i = 0; i < document.Footnotes.Count; i++)
@@ -43,15 +105,20 @@ namespace Marabook.Exchange
                 else
                 {
                     if (paragraph.ListKind == "bullet") sb.Append("- ");
-                    else if (paragraph.StyleId == "title1") sb.Append("# ");
-                    else if (paragraph.StyleId == "title2") sb.Append("## ");
+                    else if (paragraph.StyleId == "title1" || (ExportLevels.IsLevelStyle(paragraph.StyleId) && paragraph.StyleId != ExportLevels.StyleSubfolder)) sb.Append("# ");
+                    else if (paragraph.StyleId == "title2" || paragraph.StyleId == ExportLevels.StyleSubfolder) sb.Append("## ");
                     else if (paragraph.StyleId == "quote") sb.Append("> ");
                 }
 
-                foreach (var run in paragraph.Runs)
+                foreach (var run in SameMarksJoined(paragraph.Runs))
                 {
                     if (run.IsRule) { sb.Append("---"); continue; }
                     if (run.IsLineBreak) { sb.Append("  \n"); continue; }
+                    if (run.ImageId != null)
+                    {
+                        if (ImageExport.IsPicture(run)) sb.Append(ImageMark(run, images, figures)); // une image citée (lot F, 07/12)
+                        continue;
+                    }
                     if (run.FootnoteId != null)
                     {
                         int number;
@@ -87,6 +154,30 @@ namespace Marabook.Exchange
                       .Append(document.Footnotes[i].Text.Replace("\n", " ")).Append("\n");
             }
             return sb.ToString();
+        }
+
+        /// <summary>Les runs voisins aux MÊMES marques réunis en un seul (25/12/2026). Deux runs
+        /// barrés qui ne diffèrent que par ce que Markdown ne porte pas (couleur, police,
+        /// « ne pas corriger ») sortaient en « ~~bar~~~~ré~~ » : les autres lecteurs de Markdown
+        /// y montrent des tildes bruts — de même « **gras****gras** ». Le pivot n'est pas touché.</summary>
+        private static List<TextRun> SameMarksJoined(List<TextRun> runs)
+        {
+            var joined = new List<TextRun>(runs.Count);
+            TextRun last = null; // le dernier run de texte ajouté, encore prolongeable
+            foreach (var run in runs)
+            {
+                var plain = !run.IsRule && !run.IsLineBreak && run.ImageId == null && run.FootnoteId == null;
+                if (plain && last != null
+                    && (last.Bold == true) == (run.Bold == true) && (last.Italic == true) == (run.Italic == true) && (last.Strike == true) == (run.Strike == true))
+                {
+                    last.Text += run.Text;
+                    continue;
+                }
+                if (!plain) { joined.Add(run); last = null; continue; }
+                last = new TextRun { Text = run.Text ?? "", Bold = run.Bold, Italic = run.Italic, Strike = run.Strike };
+                joined.Add(last);
+            }
+            return joined;
         }
 
         private static string Reverse(string marks)
@@ -211,20 +302,34 @@ namespace Marabook.Exchange
                 {
                     var path = target.Trim();
                     var space = path.IndexOf(' ');
-                    if (space > 0 && path.IndexOf('"', space) > 0) path = path.Substring(0, space); // titre « (chemin "titre") »
+                    string title = null;
+                    if (space > 0 && path.IndexOf('"', space) > 0)
+                    {
+                        // Le titre « (chemin "titre") » : la légende de l'image (lot F, 07/12).
+                        var open = path.IndexOf('"', space);
+                        var close = path.LastIndexOf('"');
+                        if (close > open) title = path.Substring(open + 1, close - open - 1).Trim();
+                        path = path.Substring(0, space);
+                    }
                     if (path.Contains("://")) return null;
                     path = Uri.UnescapeDataString(path).Replace('/', System.IO.Path.DirectorySeparatorChar);
                     if (!System.IO.Path.IsPathRooted(path) && !string.IsNullOrEmpty(BaseDirectory))
                         path = System.IO.Path.Combine(BaseDirectory, path);
                     if (!System.IO.File.Exists(path)) return null;
                     var extension = System.IO.Path.GetExtension(path).ToLowerInvariant();
-                    if (Array.IndexOf(ImportedImages.Supported, extension) < 0) return null;
+                    if (Array.IndexOf(ImportedImages.Supported, extension) < 0) { ImportedImages.ReportSkipped(path); return null; }
                     var info = new System.IO.FileInfo(path);
-                    if (info.Length == 0 || info.Length > 20 * 1024 * 1024) return null;
+                    if (info.Length == 0 || info.Length > ImportedImages.MaxBytes) return null;
                     string stored;
-                    var optimized = Platform.Images.Optimize(System.IO.File.ReadAllBytes(path), extension, out stored); // 1.0.6
-                    var id = Project.AddImage(optimized, stored);
-                    return new TextRun { ImageId = id, Image = new ImageLayout { Name = System.IO.Path.GetFileName(path) } };
+                    var raw = System.IO.File.ReadAllBytes(path);
+                    var faithful = Platform.Images.Faithful(raw, extension, out stored); // fidèle : l'image d'un écrit (lot A, 05/12)
+                    if (faithful == null || faithful.Length == 0) { ImportedImages.ReportSkipped(path); return null; }
+                    var id = Project.AddImage(faithful, stored, Tiff.IsCmyk(raw) ? raw : null, extension); // un TIFF CMJN garde ses encres (A8, 06/12)
+                    var layout = new ImageLayout { Name = System.IO.Path.GetFileName(path) };
+                    // « ![texte alternatif](chemin "légende") » : les deux reviennent avec l'image (lot F, 07/12).
+                    if (!string.IsNullOrWhiteSpace(alt)) layout.Alt = alt.Trim();
+                    if (!string.IsNullOrEmpty(title)) ImageExport.SetCaption(layout, title);
+                    return new TextRun { ImageId = id, Image = layout };
                 }
                 catch (Exception) { return null; }
             }

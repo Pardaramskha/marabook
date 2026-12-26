@@ -50,6 +50,24 @@ namespace Marabook.App
         public static readonly SolidColorBrush Accent = Brush(0x5B, 0x67, 0xD8);       // action principale, onglet actif
         public static readonly SolidColorBrush AccentStrong = Brush(0x45, 0x4F, 0xB8); // enfoncé, texte posé sur accent-tint
 
+        // ---- les liens vers la temporalité (1.2.0) : sarcelle, pour ne pas se
+        //      confondre avec les liens de fiche (accent)
+        public static readonly SolidColorBrush Time = Brush(0x0E, 0x7C, 0x7B);
+        public static readonly SolidColorBrush TimeTint = Brush(0xDD, 0xF3, 0xF1);
+
+        // ---- les métaux des skins « Museum » (24/11) : le filet qui « chauffe » (survol, clavier,
+        //      filet en orbite) et la tranche des cartons. Hors de ces skins, ils valent l'accent
+        //      fort et l'accent : rien ne s'en sert, mais ils restent des couleurs justes.
+        public static readonly SolidColorBrush Glow = Brush(0x45, 0x4F, 0xB8);
+        public static readonly SolidColorBrush Spine = Brush(0x5B, 0x67, 0xD8);
+        /// <summary>Le SURVOL des skins « Museum » (24/11 au soir) : une couleur fixe du skin, qui ne suit pas l'accent.</summary>
+        public static readonly SolidColorBrush Hover = Brush(0x45, 0x4F, 0xB8);
+        /// <summary>Le filet où s'emboîtent les onglets (sous leur rangée, sous les menus) et le contour de
+        /// l'onglet actif (24/11 au soir) : le filet courant et l'accent doux ; de MÉTAL sous un skin
+        /// premium, comme le contour des boutons.</summary>
+        public static readonly SolidColorBrush TabGround = Brush(0xD3, 0xD7, 0xE3);
+        public static readonly SolidColorBrush TabEdge = Brush(0xBF, 0xC5, 0xD8);
+
         // ---- couleurs de sens
         public static readonly SolidColorBrush Ok = Brush(0x2E, 0x9E, 0x6B);
         public static readonly SolidColorBrush Warn = Brush(0xC4, 0x82, 0x0E);
@@ -98,6 +116,9 @@ namespace Marabook.App
                 AccentTint.Color = Tint(hue, 0.30, 0.21);
                 AccentSoft.Color = Tint(hue, 0.33, 0.35);
                 AccentStrong.Color = Tint(hue, 0.75, 0.79);
+                // Sur un papier resté blanc, la sarcelle sombre du clair ; sinon sa version lumineuse.
+                Time.Color = AppSettings.WhitePaperInDark ? Rgb(0x0E, 0x7C, 0x7B) : Rgb(0x5F, 0xD0, 0xC8);
+                TimeTint.Color = AppSettings.WhitePaperInDark ? Rgb(0xDD, 0xF3, 0xF1) : Rgb(0x1F, 0x3B, 0x3C);
                 Ok.Color = Rgb(0x4F, 0xBF, 0x8B);
                 Warn.Color = Rgb(0xE0, 0xA6, 0x3C);
                 Danger.Color = Rgb(0xE8, 0x70, 0x6F);
@@ -124,11 +145,132 @@ namespace Marabook.App
                 AccentTint.Color = Tint(hue, 0.71, 0.96);
                 AccentSoft.Color = Tint(hue, 0.64, 0.86);
                 AccentStrong.Color = Tint(hue, 0.45, 0.50);
+                Time.Color = Rgb(0x0E, 0x7C, 0x7B);
+                TimeTint.Color = Rgb(0xDD, 0xF3, 0xF1);
                 Ok.Color = Rgb(0x2E, 0x9E, 0x6B);
                 Warn.Color = Rgb(0xC4, 0x82, 0x0E);
                 Danger.Color = Rgb(0xCE, 0x46, 0x46);
             }
+            Glow.Color = AccentStrong.Color;
+            Hover.Color = AccentStrong.Color;
+            Spine.Color = Accent.Color;
+            Skin.TunePalette(dark, hue); // le skin retouche la palette (21/11) ; rien pour « modern »
+            if (AppSettings.HighContrast) { RaiseContrast(dark, hue); Glow.Color = AccentStrong.Color; Spine.Color = Accent.Color; } // par-dessus le skin (22/11)
+            TabGround.Color = Skin.Museum ? BorderStrong.Color : Border.Color;
+            TabEdge.Color = Skin.Museum ? Accent.Color : AccentSoft.Color;
+            if (AppSettings.ColorBlindSafe) SafeMeaning(dark);
             SyncCompositionPalette();
+        }
+
+        /// <summary>« AUGMENTER LE CONTRASTE » (Préférences › Accessibilité, 22/11/2026, Rémi) —
+        /// pour qui distingue mal les teintes proches. Les encres vont au bout de l'échelle
+        /// (noir franc au clair, blanc au sombre), le texte secondaire et le texte pâle
+        /// foncent jusqu'à tenir 7:1 sur leur fond (le niveau AAA des WCAG), les filets
+        /// et les bordures deviennent de vraies lignes, l'accent se renforce pour porter un
+        /// texte blanc, et les couleurs de sens (vert, orange, rouge) suivent. Appliqué
+        /// APRÈS le skin : il vaut par-dessus n'importe lequel.</summary>
+        private static void RaiseContrast(bool dark, double hue)
+        {
+            if (dark)
+            {
+                WindowBg.Color = Rgb(0x00, 0x00, 0x00);
+                BarBg.Color = Rgb(0x0B, 0x0C, 0x10);
+                var raised = Rgb(0x14, 0x16, 0x1B);
+                BarBgLight.Color = raised;
+                RaisedBg.Color = raised;
+                CardBg.Color = raised;
+                FieldBg.Color = Rgb(0x00, 0x00, 0x00);
+                CanvasBg.Color = Rgb(0x0B, 0x0C, 0x10);
+                Border.Color = Rgb(0x8A, 0x91, 0xA3);
+                BorderStrong.Color = Rgb(0xE7, 0xE9, 0xF0);
+                Ink.Color = Rgb(0xFF, 0xFF, 0xFF);
+                SoftText.Color = Rgb(0xDD, 0xE0, 0xE9);
+                FaintText.Color = Rgb(0xBD, 0xC2, 0xCF);
+                if (!AppSettings.WhitePaperInDark)
+                {
+                    PaperBg.Color = raised;
+                    PaperInk.Color = Ink.Color;
+                    PaperSoftInk.Color = SoftText.Color;
+                }
+                else
+                {
+                    PaperInk.Color = Rgb(0x00, 0x00, 0x00);
+                    PaperSoftInk.Color = Rgb(0x2B, 0x2F, 0x3A);
+                }
+                Accent.Color = Tint(hue, 0.95, 0.80);
+                AccentTint.Color = Tint(hue, 0.50, 0.24);
+                AccentSoft.Color = Tint(hue, 0.60, 0.55);
+                AccentStrong.Color = Tint(hue, 1.0, 0.88);
+                if (!AppSettings.WhitePaperInDark) { Time.Color = Rgb(0x8C, 0xEE, 0xE6); TimeTint.Color = Rgb(0x12, 0x3A, 0x3B); }
+                Ok.Color = Rgb(0x7B, 0xE8, 0xB2);
+                Warn.Color = Rgb(0xFF, 0xC8, 0x62);
+                Danger.Color = Rgb(0xFF, 0x9A, 0x98);
+            }
+            else
+            {
+                FieldBg.Color = Rgb(0xFF, 0xFF, 0xFF);
+                CanvasBg.Color = Rgb(0xFF, 0xFF, 0xFF);
+                PaperBg.Color = Rgb(0xFF, 0xFF, 0xFF);
+                Border.Color = Rgb(0x5A, 0x61, 0x72);
+                BorderStrong.Color = Rgb(0x1E, 0x21, 0x28);
+                Ink.Color = Rgb(0x00, 0x00, 0x00);
+                SoftText.Color = Rgb(0x2B, 0x2F, 0x3A);
+                FaintText.Color = Rgb(0x41, 0x47, 0x55);
+                PaperInk.Color = Ink.Color;
+                PaperSoftInk.Color = SoftText.Color;
+                Accent.Color = Tint(hue, 0.80, 0.34);
+                AccentTint.Color = Tint(hue, 0.85, 0.92);
+                AccentSoft.Color = Tint(hue, 0.80, 0.80); // la ligne choisie de la Pile : assez claire pour porter l'encre noire
+                AccentStrong.Color = Tint(hue, 0.85, 0.24);
+                Time.Color = Rgb(0x06, 0x4F, 0x4E);
+                TimeTint.Color = Rgb(0xCB, 0xEE, 0xEB);
+                Ok.Color = Rgb(0x0E, 0x66, 0x40);
+                Warn.Color = Rgb(0x85, 0x52, 0x00);
+                Danger.Color = Rgb(0xA3, 0x1C, 0x1C);
+            }
+        }
+
+        /// <summary>LES COULEURS DE SENS POUR DALTONIENS (Préférences › Accessibilité, 22/11/2026) : le vert
+        /// « ça va », l'orange « attention » et le rouge « problème » se confondent pour qui voit mal le
+        /// rouge ou le vert. Ils deviennent bleu, jaune-orangé et magenta — trois teintes de la palette
+        /// d'Okabe et Ito, que les trois formes courantes de daltonisme distinguent, et de clartés
+        /// différentes. Là où un simple point de couleur portait le sens, un signe le double (Sign).</summary>
+        private static void SafeMeaning(bool dark)
+        {
+            if (dark)
+            {
+                Ok.Color = Rgb(0x56, 0xB4, 0xE9);
+                Warn.Color = Rgb(0xF0, 0xE4, 0x42);
+                Danger.Color = Rgb(0xEE, 0x8A, 0xC0);
+            }
+            else
+            {
+                Ok.Color = Rgb(0x00, 0x5F, 0x99);
+                Warn.Color = Rgb(0x8F, 0x5F, 0x00);
+                Danger.Color = Rgb(0xA6, 0x1E, 0x6E);
+            }
+        }
+
+        /// <summary>Le signe qui double une couleur de sens (0 : ça va, 1 : attention, 2 : problème).</summary>
+        public static string Sign(int level) { return level >= 2 ? "✕" : level == 1 ? "!" : "✓"; }
+
+        /// <summary>Le rapport de contraste WCAG entre deux couleurs (1 à 21).</summary>
+        public static double ContrastRatio(Color a, Color b)
+        {
+            var la = Luminance(a);
+            var lb = Luminance(b);
+            return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+        }
+
+        private static double Luminance(Color color)
+        {
+            return 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+        }
+
+        private static double Linear(byte channel)
+        {
+            var c = channel / 255.0;
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
         }
 
         /// <summary>Les couleurs que le compositeur fige dans ses pièces.</summary>
@@ -138,6 +280,8 @@ namespace Marabook.App
             palette.FaintText = ToInk(FaintText.Color);
             palette.AccentStrong = ToInk(AccentStrong.Color);
             palette.AccentTint = ToInk(AccentTint.Color);
+            palette.TimeStrong = ToInk(Time.Color);
+            palette.TimeTint = ToInk(TimeTint.Color);
             palette.AnnotationTint = ToInk(AnnotationTint.Color);
         }
 
@@ -155,6 +299,8 @@ namespace Marabook.App
         public static Color? ParseAccent()
         {
             var hex = AppSettings.AccentColor;
+            // Sans accent choisi, un skin « Museum » apporte le sien (cuivre, vert-de-gris, laiton — 24/11).
+            if (string.IsNullOrEmpty(hex)) hex = Skins.MuseumAccent(AppSettings.Skin);
             if (string.IsNullOrEmpty(hex) || hex.Length != 7 || hex[0] != '#') return null;
             try
             {

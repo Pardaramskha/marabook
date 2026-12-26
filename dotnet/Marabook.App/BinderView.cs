@@ -17,6 +17,7 @@ using Marabook.History;
 using Marabook.Model;
 using AppSettings = Marabook.Settings.AppSettings;
 using Profiles = Marabook.Settings.Profiles;
+using UniverseLock = Marabook.Settings.UniverseLock;
 
 namespace Marabook.App
 {
@@ -48,8 +49,6 @@ namespace Marabook.App
         private bool _keyboardNav;        // flèches/Home/End en cours
 
         // Inline rename state
-        private TextBox _renameBox;
-        private bool _renameClosing;
 
         public event Action<BinderItem> SelectionChanged;
         public event Action<BinderItem, string> OccurrenceRequested; // double-clic sur un résultat de la recherche de la Pile (09/10)
@@ -60,6 +59,11 @@ namespace Marabook.App
         public event Action<BinderItem, string[]> FilesDropped;
         public event Action CollapseRequested; // le caret de repli sur la ligne Accueil (29/09)
         public event Action JournalRequested; // clic sur « Journal perso » (pied de Pile)
+        public event Action PreferencesRequested; // clic sur l'engrenage, à droite de « Journal perso » (26/11)
+        /// <summary>Le cinquième personnage vient d'ouvrir l'Univers (26/12) : la fenêtre l'enregistre et le dit.</summary>
+        public event Action UniverseUnlocked;
+        /// <summary>On demande une page de l'Univers que le profil ne montre pas (26/12) : la fenêtre pose l'écran verrouillé.</summary>
+        public event Action UniverseBlocked;
         public event Action GraphRequested;   // clic sur « Graphe relationnel » (section Encyclopédie, 1.1.0)
         public event Action<BinderItem> ExportSheetRequested; // « Exporter la fiche… » (Encyclopédie, 31/10)
         public event Action ExportEncyclopediaRequested;      // « Exporter l'Encyclopédie… » sur la racine Fiches (31/10)
@@ -67,9 +71,19 @@ namespace Marabook.App
         /// coquille, montré comme une racine d'Encyclopédie — sélectionnable,
         /// jamais déplacé ni cible de dépôt, sans menu.</summary>
         public BinderItem GraphItem;
+        /// <summary>Le Profiler (26/11) : le tableau des présences, une page à part sous le Gros Graph.</summary>
+        public BinderItem ProfilerItem;
+        /// <summary>L'Atelier (21/11) : la première page de la section Outils — pas un item du projet.</summary>
+        public BinderItem AtelierItem;
+        /// <summary>Les Relectures (02/12) : la deuxième page de la section Outils — pas un item du projet non plus.</summary>
+        public BinderItem ReviewsItem;
+        /// <summary>Le Centre d'aide (21/12) : la troisième page de la section Outils.</summary>
+        public BinderItem HelpItem;
         // Épingler sur le côté (b47) : la coquille tient l'épingle ; la Pile
         // demande, et sait si l'item est déjà épinglé pour libeller le menu.
         public event Action<BinderItem> SidePinRequested;
+        public event Action<BinderItem> SplitRequested;      // « Ouvrir en vue scindée » (21/11)
+        public Func<BinderItem, bool> IsSplit;
         // Les onglets (1.1.0) : « Ouvrir dans un nouvel onglet » du menu de la
         // Pile — offert quand la coquille dit que la rangée a de la place.
         public event Action<BinderItem> NewTabRequested;
@@ -108,7 +122,8 @@ namespace Marabook.App
 
         public BinderView()
         {
-            Background = Chrome.BarBg; // la Pile est du chrome (batch 40)
+            RestoreSections(); // la Pile se souvient de ses sections (26/12)
+            Skin.Side(this); // la Pile est du chrome (batch 40) — un voile sur le fond d'un skin (21/11), verre dépoli sous trois « Museum » (25/11)
             BorderBrush = Chrome.Border;
             BorderThickness = new Thickness(0, 0, 1, 0);
 
@@ -141,9 +156,9 @@ namespace Marabook.App
                 if (!e.GetCurrentPoint(_tree).Properties.IsMiddleButtonPressed) return;
                 e.Handled = true;
                 var node = NodeFromSource(e.Source);
-                if (node == null || _renameBox != null) return;
+                if (node == null) return;
                 var item = node.Tag as BinderItem;
-                if (item == null || (item.IsCategory && item.CategoryKey == MainWindow.GraphKey)) return;
+                if (item == null || (item.IsCategory && MainWindow.IsPageKey(item.CategoryKey))) return;
                 if (CanOpenTab == null || !CanOpenTab()) return;
                 var handler = NewTabRequested;
                 if (handler != null) handler(item);
@@ -157,6 +172,7 @@ namespace Marabook.App
                 // clic, elle restait après un clic gauche et doublait la
                 // surbrillance de sélection d'un second rectangle.
                 if (node == null || !IsRightClick(e)) return;
+                MarkSpot(node, e);
                 var header = node.Header as Panel;
                 if (header == null) return;
                 _menuTarget = header;
@@ -177,13 +193,24 @@ namespace Marabook.App
             {
                 // Suppr dans la Pile (30/09) : l'élément choisi part à la
                 // corbeille — la fenêtre n'a plus de raccourci global.
-                if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && _renameBox == null && _multi.Count > 1)
+                // Un lot, même d'UNE ligne, prime sur la ligne ouverte (21/11, Rémi :
+                // un chapitre coché dans un livre ouvert, Suppr emportait le livre).
+                var deleteKey = Ui.IsAction(e, "delete"); // le raccourci des Préférences, plus « Suppr » en dur (02/12)
+                if (deleteKey && _multi.Count > 0)
                 {
                     e.Handled = true;
                     DeleteMany(MultiItems()); // tout le lot (1.0.3)
                     return;
                 }
-                if (e.Key == Key.Delete && e.KeyModifiers == KeyModifiers.None && _renameBox == null
+                // Des cartes cochées dans la zone centrale priment aussi (le clavier
+                // peut être resté dans la Pile, sur le livre qui les contient).
+                if (deleteKey
+                    && DeleteInterceptor != null && DeleteInterceptor())
+                {
+                    e.Handled = true;
+                    return;
+                }
+                if (deleteKey
                     && SelectedItem != null && !SelectedItem.IsCategory)
                 {
                     e.Handled = true;
@@ -216,7 +243,7 @@ namespace Marabook.App
                     }
                     return;
                 }
-                if (_rebuilding || _renameBox != null) return;
+                if (_rebuilding) return;
                 if (e.InitialPressMouseButton != MouseButton.Left) return; // le droit = le menu, rien d'autre (29/09)
                 var node = NodeFromSource(e.Source);
                 if (node == null || !node.IsSelected) return;
@@ -376,7 +403,18 @@ namespace Marabook.App
             {
                 if (e.Key == Key.Escape) { _searchBox.Text = ""; e.Handled = true; }
             };
-            row.Children.Add(Ui.WithClear(_searchBox, "Vider la recherche"));
+            // Le texte de fond (24/11, Rémi) : une loupe et « Rechercher dans la pile », tant que le champ est vide.
+            var searchHost = Ui.WithClear(_searchBox, "Vider la recherche") as Panel;
+            var hint = new StackPanel { Orientation = Orientation.Horizontal, IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(Marabook.App.Theme.FieldPadding.Left + 2, 0, 0, 0), Opacity = 0.85, Tag = "binder-search-hint" };
+            var glass = Icons.Make("magnifying-glass-bold", 13, Chrome.FaintText);
+            glass.VerticalAlignment = VerticalAlignment.Center;
+            glass.Margin = new Thickness(0, 0, 6, 0);
+            hint.Children.Add(glass);
+            hint.Children.Add(new TextBlock { Text = "Rechercher dans la pile", Foreground = Chrome.FaintText, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+            _searchBox.TextChanged += delegate { hint.IsVisible = string.IsNullOrEmpty(_searchBox.Text); };
+            searchHost.ClipToBounds = true;
+            searchHost.Children.Add(hint);
+            row.Children.Add(searchHost);
             bar.Child = row;
             return bar;
         }
@@ -400,18 +438,53 @@ namespace Marabook.App
                 Foreground = Chrome.Ink,
                 VerticalAlignment = VerticalAlignment.Center
             });
+            // L'ENGRENAGE (26/11, Rémi) : calé sur le bord droit du bouton, un bouton à lui — survolé, c'est
+            // lui qui s'allume (le bouton « Journal perso » s'éteint), et son clic ouvre les Préférences.
+            var gearIcon = Icons.Make("gear-six-bold", 15, Chrome.SoftText) as Control;
+            var gear = new Border
+            {
+                Width = 34,
+                Background = Brushes.Transparent,
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Child = gearIcon,
+                Tag = "binder-preferences",
+                [ToolTip.TipProperty] = "Préférences"
+            };
+            if (gearIcon != null) { gearIcon.HorizontalAlignment = HorizontalAlignment.Center; gearIcon.VerticalAlignment = VerticalAlignment.Center; }
+            row.Margin = new Thickness(12, 8, 12, 8);
+            var layout = new DockPanel();
+            DockPanel.SetDock(gear, Dock.Right);
+            layout.Children.Add(gear);
+            layout.Children.Add(row);
             var bar = new Border
             {
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(0, 1, 0, 0),
-                Padding = new Thickness(12, 8, 12, 8),
                 Background = Brushes.Transparent,
                 Cursor = new Cursor(StandardCursorType.Hand),
-                Child = row
+                Child = layout,
+                Tag = "binder-journal"
             };
-            bar.PointerEntered += delegate { bar.Background = Chrome.BarBg; };
-            bar.PointerExited += delegate { bar.Background = Brushes.Transparent; };
+            var overGear = false;
+            var overBar = false;
+            Action paint = delegate
+            {
+                bar.Background = overBar && !overGear ? (IBrush)Chrome.BarBg : Brushes.Transparent;
+                gear.Background = overGear ? (IBrush)Chrome.BarBg : Brushes.Transparent;
+            };
+            bar.PointerEntered += delegate { overBar = true; paint(); };
+            bar.PointerExited += delegate { overBar = false; paint(); };
+            gear.PointerEntered += delegate { overGear = true; paint(); };
+            gear.PointerExited += delegate { overGear = false; paint(); };
+            gear.PointerReleased += delegate(object sender, PointerReleasedEventArgs e)
+            {
+                e.Handled = true; // le clic ne descend pas au bouton « Journal perso »
+                if (e.InitialPressMouseButton != MouseButton.Left) return;
+                var handler = PreferencesRequested;
+                if (handler != null) handler();
+            };
             bar.PointerReleased += delegate(object sender, PointerReleasedEventArgs e) {
+                if (e.Handled) return;
                 var handler = JournalRequested;
                 if (handler != null) handler();
             };
@@ -470,12 +543,23 @@ namespace Marabook.App
             new PileSection { Name = "Écriture", Keys = new[] { Project.KeyWritings, Project.KeyResearch } },
             new PileSection { Name = "Encyclopédie", Keys = new[] { Project.KeySheets, Project.KeyDictionary } },
             new PileSection { Name = "Structure", Keys = new[] { Project.KeyPlans, Project.KeyMindMaps } },
+            new PileSection { Name = "Univers", Keys = new[] { Project.KeyAstrolabe, Project.KeyTimelines, Project.KeyMaps } }, // 16/11 : le ciel, le temps (lot 12 : la Chronologie, sous l'Astrolabe) et les cartes
             new PileSection { Name = "Outils", Keys = new string[0] },
             new PileSection { Name = null, Keys = new[] { Project.KeyTrash } }
         };
 
-        public const string UnderConstruction = "En construction";
-        internal static readonly HashSet<string> CollapsedSections = new HashSet<string>();
+        /// <summary>22/11 (Rémi) : au lancement, avant tout geste, la section Outils est REPLIÉE —
+        /// elle s'ouvre d'un clic sur son nom, ou dès qu'on ouvre un de ses éléments.
+        /// 26/12 (Rémi) : la Pile se souvient — ensuite, l'application retrouve l'état laissé par l'utilisateur
+        /// (AppSettings.PileCollapsed). Seul un clic sur le nom d'une section s'y range.</summary>
+        internal static readonly HashSet<string> CollapsedSections = new HashSet<string> { "Outils" };
+
+        /// <summary>L'état des sections au lancement, relu des réglages (une fois, à la naissance de la Pile).</summary>
+        internal static void RestoreSections()
+        {
+            CollapsedSections.Clear();
+            foreach (var name in AppSettings.PileCollapsedAtStart(SectionNames())) CollapsedSections.Add(name);
+        }
 
         /// <summary>La section d'une racine, ou null (l'Accueil, une racine inconnue).</summary>
         private static PileSection SectionOf(BinderItem root)
@@ -485,6 +569,16 @@ namespace Marabook.App
                 foreach (var key in section.Keys)
                     if (key == root.CategoryKey) return section;
             return null;
+        }
+
+        /// <summary>Le nom de la section de la Pile où vit cet élément (« Encyclopédie » pour une fiche), ou null.</summary>
+        internal static string SectionNameOf(BinderItem item)
+        {
+            if (item == null) return null;
+            if (item.IsCategory && (item.CategoryKey == MainWindow.GraphKey || item.CategoryKey == MainWindow.ProfilerKey)) return "Encyclopédie";
+            if (item.IsCategory && (item.CategoryKey == MainWindow.AtelierKey || item.CategoryKey == MainWindow.ReviewsKey || item.CategoryKey == MainWindow.HelpKey)) return "Outils";
+            var section = SectionOf(item.RootCategory());
+            return section == null ? null : section.Name;
         }
 
         /// <summary>Sonde (1.1.0) : les sections et leur état, dans l'ordre.</summary>
@@ -513,6 +607,7 @@ namespace Marabook.App
             {
                 var row = entry as TreeViewItem;
                 if (row == null) continue;
+                if (SectionLockLabelOf(row) != null) { rows.Add("verrou:" + SectionLockLabelOf(row)); continue; } // l'Univers verrouillé (26/12)
                 var item = row.Tag as BinderItem;
                 if (item != null) { rows.Add(item.Title); continue; }
                 var label = row.Header as string;
@@ -529,7 +624,11 @@ namespace Marabook.App
             foreach (var child in panel.Children)
             {
                 var block = child as TextBlock;
-                if (block != null) return block.Text;
+                if (block == null) continue;
+                // Le nom tel que la section le porte (son étiquette est en capitales sous « Ascension »).
+                var tag = block.Tag as string;
+                if (tag != null && tag.StartsWith("section:") && block.Text != null && block.Text.Length >= tag.Length - 8) return tag.Substring(8) + block.Text.Substring(tag.Length - 8);
+                return block.Text;
             }
             return null;
         }
@@ -563,6 +662,13 @@ namespace Marabook.App
             {
                 _tree.Items.Clear();
                 _nodesById.Clear();
+                // L'Univers (26/12) : le cinquième personnage l'ouvre pour de bon — vu ici, à chaque rebâti de la Pile.
+                if (UniverseLock.TryUnlock(_project))
+                {
+                    var unlocked = UniverseUnlocked;
+                    if (unlocked != null) Avalonia.Threading.Dispatcher.UIThread.Post(unlocked);
+                }
+                var universe = UniverseLock.StateFor(_project);
                 var placed = new HashSet<BinderItem>();
                 foreach (var root in _project.Roots)
                 {
@@ -576,31 +682,51 @@ namespace Marabook.App
                 foreach (var section in Sections)
                 {
                     var roots = new List<BinderItem>();
+                    // L'UNIVERS FERMÉ (26/12) : verrouillé (Écrivain·e), une seule ligne — son nom et le cadenas, sans
+                    // ses trois pages ; masqué (« Moi-même »), rien. Les racines restent dans le projet.
+                    if (section.Name == "Univers" && universe != UniverseLock.State.Open)
+                    {
+                        foreach (var key in section.Keys) { var hiddenRoot = RootByKey(key); if (hiddenRoot != null) placed.Add(hiddenRoot); }
+                        if (universe == UniverseLock.State.Locked) _tree.Items.Add(LockedUniverseRow(section));
+                        continue;
+                    }
                     foreach (var key in section.Keys)
                     {
                         var root = RootByKey(key);
                         if (root != null && RootShown(root)) roots.Add(root);
                     }
-                    if (section.Name == null)
+                    // Les entrées FIXES de la section, qui ne sont pas des racines du projet : l'Atelier (21/11),
+                    // les Relectures (02/12) et le Centre d'aide (21/12) sous Outils ; le graphe relationnel
+                    // (1.1.0, 28/10) et le Profiler sous l'Encyclopédie — des pages comme les autres :
+                    // sélectionnables, dans l'historique et les onglets.
+                    var pages = new List<BinderItem>();
+                    if (section.Name == "Outils")
                     {
-                        if (roots.Count == 0) continue;
-                        _tree.Items.Add(DividerRow());
+                        if (AtelierItem != null) pages.Add(AtelierItem);
+                        if (ReviewsItem != null) pages.Add(ReviewsItem);
+                        if (HelpItem != null) pages.Add(HelpItem);
                     }
+                    else if (section.Name == "Encyclopédie" && GraphItem != null && Profiles.Enabled(Profiles.Graph))
+                    {
+                        pages.Add(GraphItem);
+                        if (ProfilerItem != null) pages.Add(ProfilerItem);
+                    }
+                    // UNE SECTION SANS RIEN À MONTRER NE PARAÎT PAS, titre compris (24/12, revue 2.0.0) : en
+                    // profil Éditeur·ice, les Plans masqués laissaient « Structure » seule, avec « En construction ».
+                    if (roots.Count == 0 && pages.Count == 0) continue;
+                    if (section.Name == null) _tree.Items.Add(DividerRow());
                     else
                     {
                         var collapsed = CollapsedSections.Contains(section.Name);
                         _tree.Items.Add(SectionRow(section.Name, collapsed, roots.Count));
                         if (collapsed) { foreach (var root in roots) placed.Add(root); continue; }
-                        if (roots.Count == 0) _tree.Items.Add(UnderConstructionRow());
                     }
                     foreach (var root in roots)
                     {
                         _tree.Items.Add(BuildNode(root));
                         placed.Add(root);
                     }
-                    // Le graphe relationnel (1.1.0, 28/10) : une entrée fixe
-                    // sous le Dictionnaire — pas un item du projet.
-                    if (section.Name == "Encyclopédie" && GraphItem != null && Profiles.Enabled(Profiles.Graph)) _tree.Items.Add(BuildNode(GraphItem)); // une racine comme les autres : sélectionnable, dans l'historique et les onglets
+                    foreach (var page in pages) _tree.Items.Add(BuildNode(page));
                 }
                 // Une racine qu'aucune section ne nomme (un .plot plus récent) :
                 // jamais perdue, posée à la suite.
@@ -627,6 +753,62 @@ namespace Marabook.App
             {
                 _rebuilding = false;
             }
+        }
+
+        /// <summary>La ligne de l'Univers verrouillé (26/12) : le cadenas, le nom de la section, son filet.
+        /// C'est une vraie ligne de l'arbre, qui porte la première racine de l'Univers et répond pour les trois :
+        /// un clic, le clavier, la recherche rapide ou l'historique y mènent, et la fenêtre montre l'écran verrouillé.</summary>
+        private TreeViewItem LockedUniverseRow(PileSection section)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 7, 8, 2), MinWidth = 120, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
+            var padlock = Icons.Make("padlock", 11, Chrome.SoftText) as Control;
+            if (padlock != null)
+            {
+                padlock.VerticalAlignment = VerticalAlignment.Center;
+                padlock.Margin = new Thickness(0, 0, 5, 0);
+                DockPanel.SetDock(padlock, Dock.Left);
+                row.Children.Add(padlock);
+            }
+            var ascent = AscensionArt.On;
+            var label = new TextBlock
+            {
+                Text = ascent ? section.Name.ToUpper(System.Globalization.CultureInfo.CurrentCulture) : section.Name,
+                Foreground = ascent ? (IBrush)Chrome.Accent : Chrome.SoftText,
+                LetterSpacing = ascent ? 1.6 : 0,
+                FontSize = 11,
+                FontWeight = FontWeight.Bold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0),
+                Tag = "section-lock:" + section.Name // sonde
+            };
+            DockPanel.SetDock(label, Dock.Left);
+            row.Children.Add(label);
+            row.Children.Add(new RubricLine());
+            ToolTip.SetTip(row, "Univers verrouillé : créez cinq fiches de personnages pour l'ouvrir (" + UniverseLock.CountText(_project) + ")");
+            BinderItem first = null;
+            foreach (var key in section.Keys) { var root = RootByKey(key); if (root != null && first == null) first = root; }
+            var node = new TreeViewItem { Header = row, Tag = first };
+            Avalonia.Automation.AutomationProperties.SetName(node, "Univers verrouillé");
+            foreach (var key in section.Keys) { var root = RootByKey(key); if (root != null) _nodesById[root.Id] = node; }
+            return node;
+        }
+
+        internal bool UniverseLockRowForProbe
+        {
+            get { foreach (var entry in _tree.Items) { var row = entry as TreeViewItem; if (row != null && SectionLockLabelOf(row) != null) return true; } return false; }
+        }
+
+        private static string SectionLockLabelOf(TreeViewItem row)
+        {
+            var panel = row.Header as DockPanel;
+            if (panel == null) return null;
+            foreach (var child in panel.Children)
+            {
+                var block = child as TextBlock;
+                var tag = block == null ? null : block.Tag as string;
+                if (tag != null && tag.StartsWith("section-lock:", StringComparison.Ordinal)) return block.Text;
+            }
+            return null;
         }
 
         /// <summary>Un filet seul, inerte (sous l'Accueil, avant la Corbeille).</summary>
@@ -661,10 +843,14 @@ namespace Marabook.App
                 DockPanel.SetDock(caret, Dock.Left);
                 row.Children.Add(caret);
             }
+            // « Ascension » (25/11) : la rubrique en capitales espacées, de métal ; son filet finit par un losange (RubricLine).
+            var ascent = AscensionArt.On;
+            var shown = name + (collapsed && roots > 0 ? "  (" + roots + ")" : "");
             var label = new TextBlock
             {
-                Text = name + (collapsed && roots > 0 ? "  (" + roots + ")" : ""),
-                Foreground = Chrome.SoftText,
+                Text = ascent ? shown.ToUpper(System.Globalization.CultureInfo.CurrentCulture) : shown,
+                Foreground = ascent ? (IBrush)Chrome.Accent : Chrome.SoftText,
+                LetterSpacing = ascent ? 1.6 : 0,
                 FontSize = 11,
                 FontWeight = FontWeight.Bold,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -673,7 +859,7 @@ namespace Marabook.App
             };
             DockPanel.SetDock(label, Dock.Left);
             row.Children.Add(label);
-            row.Children.Add(new Border { Height = 1, Background = Chrome.Border, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new RubricLine());
             ToolTip.SetTip(row, collapsed ? "Déplier « " + name + " »" : "Replier « " + name + " »");
             row.AddHandler(InputElement.PointerPressedEvent, delegate(object sender, PointerPressedEventArgs e) { e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             row.PointerReleased += delegate(object sender, PointerReleasedEventArgs e)
@@ -681,32 +867,103 @@ namespace Marabook.App
                 if (e.InitialPressMouseButton != MouseButton.Left) return;
                 e.Handled = true;
                 if (!CollapsedSections.Remove(name)) CollapsedSections.Add(name);
+                // Le clic sur le nom se range dans les réglages (26/12) : cette section-là, dans l'état qu'on lui donne.
+                AppSettings.RememberPileSection(name, CollapsedSections.Contains(name), SectionNames());
+                AppSettings.Save();
                 Rebuild();
             };
             return new TreeViewItem { Header = row, Focusable = false };
         }
 
-        /// <summary>La section Outils n'a encore rien : « En construction ».</summary>
-        private static TreeViewItem UnderConstructionRow()
-        {
-            return new TreeViewItem
-            {
-                Header = new TextBlock
-                {
-                    Text = UnderConstruction,
-                    Foreground = Chrome.FaintText,
-                    FontSize = 12,
-                    FontStyle = FontStyle.Italic,
-                    Margin = new Thickness(18, 1, 0, 3),
-                    Tag = "under-construction" // sonde
-                },
-                IsEnabled = false,
-                Focusable = false
-            };
-        }
-
         // L'en-tête surligné pendant un menu contextuel (batch 28).
         private Panel _menuTarget;
+
+        // L'ENDROIT DU CLIC DROIT (01/12/2026, Rémi) : « Nouvel écrit » ou « Nouveau dossier » demandés
+        // sur l'interligne d'un conteneur déplié — entre les chapitres 1 et 2 — naissent LÀ, pas en queue.
+        // On retient le menu ouvert et l'enfant qui suit le clic ; le menu d'une tuile, lui, n'a pas d'endroit.
+        private ContextMenu _spotMenu;
+        private BinderItem _spotBefore;
+
+        private void MarkSpot(TreeViewItem node, PointerEventArgs e)
+        {
+            _spotMenu = node.ContextMenu;
+            _spotBefore = null;
+            var header = node.Header as Control;
+            if (header != null)
+            {
+                var inHeader = e.GetPosition(header).Y;
+                if (inHeader >= 0 && inHeader <= header.Bounds.Height) return; // sur la ligne du conteneur lui-même : en queue, comme avant
+            }
+            _spotBefore = ChildBelow(node, e.GetPosition(_tree).Y);
+        }
+
+        /// <summary>Le premier enfant AFFICHÉ dont la ligne commence sous cette hauteur (repère de la Pile) ;
+        /// null = plus rien dessous.</summary>
+        private BinderItem ChildBelow(TreeViewItem node, double y)
+        {
+            foreach (var entry in node.Items)
+            {
+                var child = entry as TreeViewItem;
+                var item = child == null ? null : child.Tag as BinderItem;
+                if (item == null || !child.IsVisible) continue;
+                var top = child.TranslatePoint(new Point(0, 0), _tree);
+                if (top.HasValue && top.Value.Y >= y - 1) return item;
+            }
+            return null;
+        }
+
+        /// <summary>Où poser ce qui naît de ce menu : juste après <paramref name="after"/> (clic sur un écrit),
+        /// à l'endroit du clic (interligne d'un conteneur), sinon -1 = en queue.</summary>
+        private int SpotIn(MenuPlan plan, BinderItem parent, BinderItem after)
+        {
+            if (after != null)
+            {
+                var at = parent.Children.IndexOf(after);
+                return at < 0 ? -1 : at + 1;
+            }
+            if (plan.Menu == null || plan.Menu != _spotMenu || _spotBefore == null) return -1;
+            return parent.Children.IndexOf(_spotBefore);
+        }
+
+        /// <summary>Sonde : le clic droit tombé à cette hauteur de la Pile, sur l'interligne de ce conteneur.</summary>
+        internal void MarkSpotForProbe(string containerId, double y)
+        {
+            TreeViewItem node;
+            if (!_nodesById.TryGetValue(containerId, out node)) return;
+            _spotMenu = node.ContextMenu;
+            _spotBefore = ChildBelow(node, y);
+        }
+
+        /// <summary>Sonde : ce conteneur déplié.</summary>
+        internal void ExpandForProbe(string id) { _expandedIds.Add(id); Rebuild(); }
+
+        /// <summary>Sonde : un point de la Pile (son repère) dans celui de la fenêtre.</summary>
+        internal Point? TreePointForProbe(double x, double y, Visual top) { return _tree.TranslatePoint(new Point(x, y), top); }
+
+        /// <summary>Sonde : où naîtrait ce que le menu de ce conteneur crée (-1 = en queue).</summary>
+        internal int SpotIndexForProbe(string containerId)
+        {
+            TreeViewItem node;
+            var item = _project == null ? null : _project.FindById(containerId);
+            if (item == null || !_nodesById.TryGetValue(containerId, out node)) return -2;
+            return node.ContextMenu != null && node.ContextMenu == _spotMenu && _spotBefore != null ? item.Children.IndexOf(_spotBefore) : -1;
+        }
+
+        /// <summary>Sonde : le haut de la ligne de cet élément, dans le repère de la Pile.</summary>
+        internal double RowTopForProbe(string id)
+        {
+            TreeViewItem node;
+            if (!_nodesById.TryGetValue(id, out node)) return double.NaN;
+            var top = node.TranslatePoint(new Point(0, 0), _tree);
+            return top.HasValue ? top.Value.Y : double.NaN;
+        }
+
+        /// <summary>Sonde : le menu de la Pile de cet élément (celui de sa ligne).</summary>
+        internal ContextMenu NodeMenuForProbe(string id)
+        {
+            TreeViewItem node;
+            return _nodesById.TryGetValue(id, out node) ? node.ContextMenu : null;
+        }
 
         private void ClearMenuHighlight()
         {
@@ -842,7 +1099,7 @@ namespace Marabook.App
             {
                 Text = name,
                 Foreground = ink,
-                FontSize = 10.5,
+                FontSize = 11,
                 FontWeight = FontWeight.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 6, 0)
@@ -857,16 +1114,45 @@ namespace Marabook.App
             row.Background = Brushes.Transparent;
             row.Cursor = new Cursor(StandardCursorType.Hand);
             ToolTip.SetTip(row, collapsed ? "Déplier" : "Replier");
-            row.AddHandler(InputElement.PointerPressedEvent, delegate(object sender, PointerPressedEventArgs e) { e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-            row.PointerReleased += delegate(object sender, PointerReleasedEventArgs e)
+            // TOUTE LA LIGNE replie (25/11, Rémi : « cliquer sur une sous-catégorie sans cliquer tout à
+            // fait sur le texte ouvre une page "Sélectionnez un élément dans la pile" ») : le geste
+            // n'était pris que par l'en-tête — un clic à côté (le retrait à gauche, la marge) tombait
+            // sur la ligne de l'arbre, qui se SÉLECTIONNAIT sans rien porter, et le centre se vidait.
+            // La ligne entière prend désormais le clic ; et si elle est choisie autrement (clavier),
+            // la sélection est révoquée (OnSelectedItemChanged, CategoryRowMark).
+            var line = new TreeViewItem { Header = row, Focusable = false, Tag = CategoryRowMark };
+            line.AddHandler(InputElement.PointerPressedEvent, delegate(object sender, PointerPressedEventArgs e) { e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            line.AddHandler(InputElement.PointerReleasedEvent, delegate(object sender, PointerReleasedEventArgs e)
             {
                 if (e.InitialPressMouseButton != MouseButton.Left) return;
                 e.Handled = true;
                 if (!SheetLibraryView.CollapsedCategories.Remove(categoryId)) SheetLibraryView.CollapsedCategories.Add(categoryId);
                 Rebuild();
-            };
-            return new TreeViewItem { Header = row, Focusable = false };
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            return line;
         }
+
+        /// <summary>La marque d'une ligne de sous-catégorie de fiches : ni un élément, ni rien à ouvrir.</summary>
+        internal const string CategoryRowMark = "category-row";
+
+        /// <summary>Sonde (25/11) : la ligne de l'arbre d'une sous-catégorie de fiches.</summary>
+        internal TreeViewItem CategoryRowForProbe(string categoryName)
+        {
+            foreach (var visual in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(_tree))
+            {
+                var line = visual as TreeViewItem;
+                if (line == null || !CategoryRowMark.Equals(line.Tag)) continue;
+                foreach (var inner in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(line))
+                {
+                    var text = inner as TextBlock;
+                    if (text != null && text.Text != null && (categoryName == null || text.Text.StartsWith(categoryName, StringComparison.Ordinal))) return line;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Sonde (25/11) : la ligne d'une sous-catégorie choisie comme le ferait un clic à côté de son nom.</summary>
+        internal void SelectRowForProbe(TreeViewItem line) { if (line != null) { _tree.SelectedItem = line; } }
 
         /// <summary>Sonde (1.0.5-a) : replier ou déplier une catégorie de la Pile.</summary>
         internal void ToggleCategoryRowForProbe(string categoryId)
@@ -889,7 +1175,10 @@ namespace Marabook.App
 
         private Control BuildHeader(BinderItem item)
         {
-            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            // Une rangée qui TRONQUE SON TITRE (26/11, Rémi : « Chapitre premier — Le ven », coupé sans points de
+            // suspension) : dans une rangée horizontale ordinaire, le titre est mesuré sans borne et se fait
+            // rogner par le bord de la Pile ; ici, c'est lui qui cède la place, avec ses points de suspension.
+            var panel = new TrimRow();
             // Gabarits de pages : blueprint teinté de leur couleur.
             if (item.Kind == ItemKind.PageTemplate)
             {
@@ -933,6 +1222,7 @@ namespace Marabook.App
                 title.Foreground = Chrome.SoftText;
             }
             panel.Children.Add(title);
+            panel.Shrink = title;
 
             // Le bouton de repli de la Pile (29/09), collé à droite de la
             // ligne Accueil : un caret vers la gauche ; la coquille cache la
@@ -971,107 +1261,45 @@ namespace Marabook.App
                 return row;
             }
 
-            // Un chapitre qui finit sur une page impaire (18/10) : la pastille
-            // d'enchaînement, même signe que l'entrée « Unifier » du menu.
+            // UN SEUL TRIANGLE PAR LIGNE, APRÈS LE TITRE (26/12, Rémi) : un livre pouvait en porter deux (un
+            // rond orange et une pastille). Les raisons s'additionnent dans l'infobulle du triangle unique.
+            var reasons = new List<string>();
+            var flowReason = false;
+            // — un chapitre qui finit sur une page impaire (18/10), même signe que l'entrée « Unifier » du menu
             var oddEnd = item.Kind == ItemKind.Text && ChapterOddEnd != null ? ChapterOddEnd(item) : 0;
             if (oddEnd > 0)
             {
-                var flow = FlowIcon(12);
-                if (flow != null)
-                {
-                    flow.Margin = new Thickness(5, 0, 0, 0);
-                    ToolTip.SetTip(flow, "Ce chapitre finit sur une page impaire (p. " + oddEnd
-                        + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
-                    panel.Children.Add(flow);
-                }
+                reasons.Add("Ce chapitre finit sur une page impaire (p. " + oddEnd
+                    + ") : un verso blanc suivra. Clic droit › Unifier ajoute cette page blanche à sa fin.");
+                flowReason = true;
             }
-
-            // Books: alert chip when a document strays from the gabarit.
+            // — un livre dont des documents s'écartent du gabarit
             if (item.Kind == ItemKind.Book && Profiles.Enabled(Profiles.BookFormat) && BookHasDivergentDocs(item))
-                panel.Children.Add(new Ellipse
-                {
-                    Width = 7,
-                    Height = 7,
-                    Margin = new Thickness(5, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Fill = new SolidColorBrush(Color.FromRgb(230, 126, 34)),
-                    [ToolTip.TipProperty] = "Des documents de ce livre ne suivent pas son gabarit "
-                        + "(clic droit → Appliquer le gabarit à tous les documents)"
-                });
-
-            // Livres : garde-fou d'imposition — le livre entier finit sur une
-            // page IMPAIRE (18/10 : la règle était inversée ; un nombre de
-            // pages impair est ce que l'imprimeur refuse). Débrayable par
-            // livre (Gabarits & Format › Contenu & Fichiers).
+                reasons.Add("Des documents de ce livre ne suivent pas son gabarit (clic droit › Appliquer le gabarit à tous les documents).");
+            // — garde-fou d'imposition : le livre entier finit sur une page IMPAIRE (18/10 : un nombre de pages
+            // impair est ce que l'imprimeur refuse). Débrayable par livre (Gabarits & Format › Contenu & Fichiers).
             if (item.Kind == ItemKind.Book && BookPageTotal != null && BookFlow.Enabled(item))
             {
                 var total = BookPageTotal(item);
                 if (total > 0 && total % 2 == 1)
                 {
-                    var danger = FlowIcon(12);
-                    if (danger != null)
-                    {
-                        danger.Margin = new Thickness(5, 0, 0, 0);
-                        ToolTip.SetTip(danger, "La page finale de ce livre (" + total
-                            + ") est impaire : il manque une page blanche pour une imposition correcte "
-                            + "(clic droit sur le dernier chapitre › Unifier).");
-                        panel.Children.Add(danger);
-                    }
+                    reasons.Add("La page finale de ce livre (" + total
+                        + ") est impaire : il manque une page blanche pour une imposition correcte "
+                        + "(clic droit sur le dernier chapitre › Unifier).");
+                    flowReason = true;
                 }
             }
-
-            // Double-click renames in place (folders included: expansion is on
-            // the chevron, Scrivener-style rename wins on the label).
-            if (!item.IsCategory && !item.IsOutOfBook) // Hors-livre : pas renommable (29/09)
+            if (reasons.Count > 0)
             {
-                var itemRef = item;
-                panel.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
-                {
-                    if (e.ClickCount != 2) return;
-                    e.Handled = true;
-                    BeginInlineRename(itemRef, panel, title);
-                };
+                var alert = Alerts.Make(12, AlertLevel.Check, reasons.ToArray());
+                alert.Margin = new Thickness(5, 0, 0, 0);
+                if (flowReason) alert.Tag = "flow-odd"; // sonde
+                panel.Children.Add(alert);
             }
+
+                        // Plus de renommage au double-clic (04/12, Rémi) : il ne tombait jamais juste. « Renommer… »
+            // (clic droit, F2) ouvre une petite fenêtre — voir Rename.
             return panel;
-        }
-
-        // ------------------------------------------------------- inline rename
-
-        /// <summary>Swaps the header label for a TextBox. Enter or clicking
-        /// elsewhere commits (undoable), Escape cancels.</summary>
-        private void BeginInlineRename(BinderItem item, StackPanel header, TextBlock title)
-        {
-            if (_renameBox != null) return; // one rename at a time
-            var box = new TextBox
-            {
-                Text = item.Title,
-                MinWidth = 120,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            _renameBox = box;
-            _renameClosing = false;
-            var index = header.Children.IndexOf(title);
-            header.Children.RemoveAt(index);
-            header.Children.Insert(index, box);
-
-            Action<bool> finish = delegate(bool commit)
-            {
-                if (_renameClosing) return;
-                _renameClosing = true;
-                _renameBox = null;
-                var newTitle = (box.Text ?? "").Trim();
-                if (commit && newTitle.Length > 0 && newTitle != item.Title)
-                    RunAndSelect(new RenameItemAction(item, newTitle, _project), item.Id, null); // les [[liens]] suivent (1.0.5)
-                else
-                    Rebuild(); // restore the plain label
-            };
-            box.KeyDown += delegate(object sender, KeyEventArgs e)
-            {
-                if (e.Key == Key.Enter) { e.Handled = true; finish(true); }
-                else if (e.Key == Key.Escape) { e.Handled = true; finish(false); }
-            };
-            box.LostFocus += delegate { finish(true); };
-            box.Loaded += delegate { box.Focus(); box.SelectAll(); };
         }
 
         private void OnNodeExpandedChanged(object sender, RoutedEventArgs e)
@@ -1103,15 +1331,37 @@ namespace Marabook.App
         private BinderItem _multiPressed; // clic ordinaire sur une ligne du lot : décidé au relâchement
         public event Action<List<BinderItem>> MultiSelectionChanged;
         public Func<List<BinderItem>, ContextMenu> BatchMenuProvider;
+        /// <summary>Suppr dans la Pile : vrai si la coquille s'en est chargée
+        /// (des cartes cochées dans la zone centrale).</summary>
+        public Func<bool> DeleteInterceptor;
 
         /// <summary>Les éléments du lot, dans l'ordre de la Pile.</summary>
         public List<BinderItem> MultiItems()
         {
             var result = new List<BinderItem>();
             if (_project == null || _multi.Count == 0) return result;
-            foreach (var item in _project.AllItems())
+            foreach (var item in PileOrder())
                 if (_multi.Contains(item.Id)) result.Add(item);
             return result;
+        }
+
+        /// <summary>Tous les éléments dans l'ordre où la Pile les MONTRE, de haut
+        /// en bas : chaque conteneur suivi de ce qu'il contient (21/11). Project.AllItems
+        /// va « par niveaux » — tous les livres, puis tous leurs chapitres : une plage
+        /// MAJ+clic partie d'un livre ramassait les chapitres du livre voisin, et un
+        /// lot à cheval sur deux niveaux ne sortait pas dans l'ordre de l'écran.</summary>
+        private List<BinderItem> PileOrder()
+        {
+            var order = new List<BinderItem>();
+            if (_project != null)
+                foreach (var root in _project.Roots) Walk(root, order);
+            return order;
+        }
+
+        private static void Walk(BinderItem item, List<BinderItem> into)
+        {
+            into.Add(item);
+            foreach (var child in item.Children) Walk(child, into);
         }
 
         public void ClearMultiSelection()
@@ -1149,8 +1399,12 @@ namespace Marabook.App
             {
                 // La ligne déjà choisie entre dans le lot, si elle est de la même famille.
                 var current = SelectedItem;
+                // …sauf si elle CONTIENT la ligne cliquée (21/11, Rémi) : le livre
+                // ouvert entrait dans le lot dès qu'on cochait un de ses chapitres,
+                // et « Envoyer à la corbeille » emportait le livre entier.
                 if (current != null && !current.IsCategory && current.Id != item.Id
-                    && current.RootCategory() != null && current.RootCategory().CategoryKey == root)
+                    && current.RootCategory() != null && current.RootCategory().CategoryKey == root
+                    && !item.IsDescendantOf(current))
                     _multi.Add(current.Id);
             }
             else
@@ -1187,14 +1441,25 @@ namespace Marabook.App
             var root = item.RootCategory().CategoryKey;
             if (anchor.RootCategory() == null || anchor.RootCategory().CategoryKey != root) return false;
             var order = new List<BinderItem>();
-            foreach (var candidate in _project.AllItems())
+            foreach (var candidate in PileOrder())
                 if (!candidate.IsCategory && _nodesById.ContainsKey(candidate.Id)
                     && candidate.RootCategory() != null && candidate.RootCategory().CategoryKey == root)
                     order.Add(candidate);
             var a = order.IndexOf(anchor);
             var b = order.IndexOf(item);
             if (a < 0 || b < 0) return false;
-            for (var i = Math.Min(a, b); i <= Math.Max(a, b); i++) _multi.Add(order[i].Id);
+            // Un conteneur d'un des deux bouts n'entre pas dans la plage (21/11) :
+            // du livre ouvert à son cinquième chapitre, ce sont cinq chapitres
+            // qu'on vise, pas le livre — qui les emporterait tous à la corbeille.
+            for (var i = Math.Min(a, b); i <= Math.Max(a, b); i++)
+            {
+                var row = order[i];
+                if (row != item && row != anchor && (item.IsDescendantOf(row) || anchor.IsDescendantOf(row))) continue;
+                if (row == anchor && item.IsDescendantOf(anchor)) continue;
+                if (row == item && anchor.IsDescendantOf(item)) continue;
+                _multi.Add(row.Id);
+            }
+            if (_multi.Count > 0 && _multiAnchor == null) _multiAnchor = item;
             ApplyMultiVisuals();
             AnnounceMulti();
             return true;
@@ -1227,6 +1492,14 @@ namespace Marabook.App
                 if (_selectedId == null || !_nodesById.TryGetValue(_selectedId, out node)) node = null;
             }
             else node = (e.AddedItems != null && e.AddedItems.Count > 0 ? e.AddedItems[0] : _selectedNode) as TreeViewItem;
+            // Une ligne de sous-catégorie de fiches n'est pas un élément (25/11) : choisie quand même
+            // (le clavier), elle rend la main à la ligne d'avant — le centre ne se vide plus.
+            if (node != null && CategoryRowMark.Equals(node.Tag))
+            {
+                _keyboardNav = false;
+                RestoreSelection(node);
+                return;
+            }
             _selectedNode = node;
             var id = node == null || !(node.Tag is BinderItem)
                 ? null : ((BinderItem)node.Tag).Id;
@@ -1283,11 +1556,24 @@ namespace Marabook.App
         /// sous la souris entre les deux clics d'un double-clic (renommage).</summary>
         public void SelectItem(string id, bool bringIntoView)
         {
+            // L'Univers verrouillé (26/12) : ses trois racines partagent UNE ligne, qui porte la première — la
+            // Chronologie ou les Cartes demandées par leur nom deviennent cette ligne-là, sinon la sélection
+            // attendue et la ligne choisie ne s'accordent pas et la demande passe pour une sélection fantôme.
+            TreeViewItem lockRow;
+            if (id != null && _nodesById.TryGetValue(id, out lockRow) && SectionLockLabelOf(lockRow) != null && lockRow.Tag is BinderItem)
+                id = ((BinderItem)lockRow.Tag).Id;
             _selectedId = id;
             _expectedSelectId = id; // sélection programmée = légitime
             TreeViewItem node;
             if (id != null && !_nodesById.TryGetValue(id, out node) && UnfoldFor(id))
                 _nodesById.TryGetValue(id, out node); // la ligne existe maintenant (1.0.5-b)
+            // Une page de l'Univers que le profil ne montre pas (26/12) : jamais une porte sans effet — l'écran verrouillé.
+            if (id != null && !_nodesById.ContainsKey(id) && _project != null && !UniverseLock.IsOpen(_project) && UniverseLock.Covers(_project.FindById(id)))
+            {
+                var blocked = UniverseBlocked;
+                if (blocked != null) blocked();
+                return;
+            }
             if (id != null && _nodesById.TryGetValue(id, out node))
             {
                 // Open the path down to the item so the selection is visible.
@@ -1322,6 +1608,13 @@ namespace Marabook.App
         /// a changé.</summary>
         private bool UnfoldFor(string id)
         {
+            // L'Atelier n'est pas du projet (22/11) : sa section, Outils, est repliée au lancement — elle se déplie pour lui.
+            if ((AtelierItem != null && id == AtelierItem.Id) || (ReviewsItem != null && id == ReviewsItem.Id) || (HelpItem != null && id == HelpItem.Id))
+            {
+                if (!CollapsedSections.Remove("Outils")) return false;
+                Rebuild();
+                return true;
+            }
             var item = _project == null ? null : _project.FindById(id);
             if (item == null) return false;
             var changed = false;
@@ -1400,238 +1693,342 @@ namespace Marabook.App
             return BuildContextMenu(item, confirmDelete, false);
         }
 
+        /// <summary>Les GROUPES du menu contextuel (2.0.0, 22/11/2026, Rémi) : partout les
+        /// mêmes, dans le même ordre, séparés d'un filet — un groupe vide n'en laisse pas.
+        ///   Open      Ouvrir dans un nouvel onglet
+        ///   Create    Nouvel écrit, Nouveau dossier, Nouvelle partie, Nouveau livre, Nouvelle fiche…
+        ///   Exchange  Exporter…, Exporter l'Encyclopédie…, importer
+        ///   State     Projet actif, Épingler à l'accueil, Épingler au rail, Vue scindée (une coche = actif)
+        ///   Gestures  Unifier, Appliquer le gabarit du livre, Classer, Gérer les fiches, Restaurer
+        ///   Identity  Renommer…, Options du livre…, Tuile…, Icône…
+        ///   End       Dupliquer, Envoyer à la corbeille, Vider la corbeille</summary>
+        private sealed class MenuPlan
+        {
+            public const int Open = 0, Create = 1, Exchange = 2, State = 3, Gestures = 4, Identity = 5, End = 6;
+            private readonly List<object>[] _groups = new List<object>[7];
+
+            public MenuPlan() { for (var i = 0; i < _groups.Length; i++) _groups[i] = new List<object>(); }
+
+            public void Add(int group, object entry) { _groups[group].Add(entry); }
+
+            public MenuItem Add(int group, string label, EventHandler<RoutedEventArgs> onClick)
+            {
+                var entry = new MenuItem { Header = label };
+                entry.Click += onClick;
+                _groups[group].Add(entry);
+                return entry;
+            }
+
+            /// <summary>Une bascule : le libellé ne change pas, une coche dit que c'est en cours.</summary>
+            public MenuItem Toggle(int group, string label, bool active, EventHandler<RoutedEventArgs> onClick)
+            {
+                var entry = Add(group, label, onClick);
+                if (active) entry.Icon = Icons.Check(12, Chrome.Ink);
+                entry.Tag = active ? "on" : "off";
+                return entry;
+            }
+
+            /// <summary>Le menu bâti — à qui reconnaître l'endroit du clic droit (SpotIn).</summary>
+            public ContextMenu Menu;
+
+            public ContextMenu Build()
+            {
+                var menu = new ContextMenu();
+                Menu = menu;
+                foreach (var group in _groups)
+                {
+                    if (group.Count == 0) continue;
+                    if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+                    foreach (var entry in group) menu.Items.Add(entry);
+                }
+                return menu.Items.Count == 0 ? null : menu;
+            }
+        }
+
+        /// <summary>« Exporter… » (22/11) : le gestionnaire d'export, cet élément coché.</summary>
+        public event Action<BinderItem> ExportRequested;
+        /// <summary>« Envoyer en relecture… » (02/12) : un fichier .beta de ce livre, de ce dossier ou de cet écrit.</summary>
+        public event Action<List<BinderItem>> ReviewRequested;
+        /// <summary>L'élément a-t-il quelque chose à exporter (lui-même, ou ce qu'il contient) ? Posé par la coquille.</summary>
+        public Func<BinderItem, bool> CanExport;
+        /// <summary>« Appliquer le gabarit du livre » (22/11, dans le menu commun) : la mise en page de l'écrit suit son livre.</summary>
+        public event Action<BinderItem> ApplyBookLayoutRequested;
+        /// <summary>« Chapitrage &amp; Pagination… » (02/12) sur un écrit d'un livre.</summary>
+        public event Action<List<BinderItem>> ChapteringRequested;
+
+        /// <summary>Vrai quand un écrit de livre ne suit pas la mise en page de son livre.</summary>
+        private bool StraysFromBook(BinderItem item)
+        {
+            if (item == null || item.Kind != ItemKind.Text || _project == null || !Profiles.Enabled(Profiles.BookFormat)) return false;
+            var book = item.EnclosingBook();
+            if (book == null || book.Book == null || book.Book.Template == null) return false;
+            var effective = item.Page ?? _project.Page;
+            return effective != null && !effective.SameLayout(book.Book.Template);
+        }
+
         private ContextMenu BuildContextMenu(BinderItem item, bool confirmDelete, bool fromPile)
         {
-            if (item.IsCategory && item.CategoryKey == MainWindow.GraphKey) return null; // la page du graphe : rien à créer, renommer ni supprimer (28/10)
-            var menu = new ContextMenu();
-            var inTrash = item.RootCategory().CategoryKey == Project.KeyTrash;
+            if (item.IsCategory && MainWindow.IsPageKey(item.CategoryKey)) return null; // la page du graphe, l'Atelier : rien à créer, renommer ni supprimer (28/10)
+            // L'Accueil (batch 41) : rien à créer, rien à renommer, rien à supprimer — pas de menu du tout.
+            if (item.IsHomeRoot) return null;
+            // L'Astrolabe (16/11) n'a pas d'enfants dans la Pile : systèmes et mondes vivent dans sa page.
+            if (item.IsCategory && item.CategoryKey == Project.KeyAstrolabe) return null;
+
+            var plan = new MenuPlan();
+            var rootKey = item.RootCategory().CategoryKey;
+            var inTrash = rootKey == Project.KeyTrash;
             // Les onglets (1.1.0) : tout élément de la Pile peut s'ouvrir dans
             // un onglet de plus — tant que la rangée a de la place.
             if (CanOpenTab != null && CanOpenTab())
-                AddMenu(menu, "Ouvrir dans un nouvel onglet", delegate
+                plan.Add(MenuPlan.Open, "Ouvrir dans un nouvel onglet", delegate
                 {
                     var handler = NewTabRequested;
                     if (handler != null) handler(item);
                 });
 
-            // L'Encyclopédie (31/10, Rémi) : la racine Fiches exporte tout.
-            if (item.IsCategory && item.CategoryKey == Project.KeySheets)
-                AddMenu(menu, "Exporter l'Encyclopédie…", delegate { var handler = ExportEncyclopediaRequested; if (handler != null) handler(); });
             if (inTrash)
             {
-                if (!item.IsCategory)
-                    AddMenu(menu, "Restaurer dans Écrits", delegate { Restore(item); });
-                AddMenu(menu, "Vider la corbeille", HardDeleteInk, delegate { EmptyTrash(); });
-                return menu;
-            }
-            // L'Accueil (batch 41) : rien à créer, rien à renommer, rien à
-            // supprimer — pas de menu du tout.
-            if (item.IsHomeRoot) return null;
-            // La racine Dictionnaire (batch 33) n'a pas d'enfants dans la
-            // Pile : ses entrées vivent dans son écran.
-            if (item.IsCategory && item.CategoryKey == Project.KeyDictionary)
-            {
-                AddMenu(menu, "Nouvelle entrée…", delegate
-                {
-                    var handler = DictionaryEntryRequested;
-                    if (handler != null) handler();
-                });
-                return menu;
-            }
-            // La racine Plans (batch 35) ne reçoit que des plans.
-            if (item.IsCategory && item.CategoryKey == Project.KeyPlans)
-            {
-                AddMenu(menu, "Nouveau plan", delegate { NewPlan(item); });
-                return menu;
-            }
-            // La racine Cartes mentales (22/09) ne reçoit que des cartes.
-            if (item.IsCategory && item.CategoryKey == Project.KeyMindMaps)
-            {
-                AddMenu(menu, "Nouvelle carte mentale", delegate { NewMindMap(item); });
-                AddMenu(menu, "Importer une carte (.tea)…", delegate { ImportMindMapDialog(item); });
-                return menu;
+                if (!item.IsCategory) plan.Add(MenuPlan.Gestures, "Restaurer dans Écrits", delegate { Restore(item); });
+                plan.Add(MenuPlan.End, "Vider la corbeille", delegate { EmptyTrash(); }).Foreground = HardDeleteInk;
+                return plan.Build();
             }
 
-            if (item.CanHaveChildren)
+            var exportable = CanExport != null && CanExport(item);
+            EventHandler<RoutedEventArgs> export = delegate { var handler = ExportRequested; if (handler != null) handler(item); };
+
+            // ------------------------------------------------ les racines
+            if (item.IsCategory)
             {
-                var rootKey = item.RootCategory().CategoryKey;
-                // Chaque racine ne propose que son contenu natif (pack de
-                // correctifs du 12/09/2026) : Fiches = fiches et dossiers,
-                // Recherche = import seulement, Écrits = écrits, livres,
-                // dossiers. Le dépôt par glisser-déposer reste libre.
-                if (rootKey == Project.KeySheets)
+                if (item.CategoryKey == Project.KeyDictionary) // ses entrées vivent dans son écran (batch 33)
+                    plan.Add(MenuPlan.Create, "Nouvelle entrée…", delegate { var handler = DictionaryEntryRequested; if (handler != null) handler(); });
+                else if (item.CategoryKey == Project.KeyPlans)
+                    plan.Add(MenuPlan.Create, "Nouveau plan", delegate { NewPlan(item); });
+                else if (item.CategoryKey == Project.KeyMaps) // une image importée chacune (16/11)
+                    plan.Add(MenuPlan.Create, "Nouvelle carte…", delegate { NewMap(); });
+                else if (item.CategoryKey == Project.KeyTimelines)
+                    plan.Add(MenuPlan.Create, "Nouvelle frise…", delegate { NewTimeline(item); });
+                else if (item.CategoryKey == Project.KeyMindMaps)
                 {
-                    AddMenu(menu, "Nouvelle fiche", delegate { NewSheet(item); });
-                    AddMenu(menu, "Nouveau dossier", delegate { NewFolder(item); });
+                    plan.Add(MenuPlan.Create, "Nouvelle carte mentale", delegate { NewMindMap(item); });
+                    plan.Add(MenuPlan.Exchange, "Importer une carte (.tea)…", delegate { ImportMindMapDialog(item); });
                 }
-                else if (rootKey == Project.KeyResearch)
-                {
-                    AddMenu(menu, "Importer des fichiers…", delegate { ImportMediaDialog(item); });
-                }
-                else
-                {
-                    AddMenu(menu, "Nouvel écrit", delegate { NewText(item); });
-                    // Un Livre se crée dans Écrits uniquement, jamais dans un
-                    // autre livre.
-                    if (rootKey == Project.KeyWritings && item.EnclosingBook() == null)
-                        AddMenu(menu, "Nouveau livre", delegate { NewBook(item); });
-                    if (!item.IsInsideOutOfBook()) // pas de parties dans le Hors-livre (29/09)
-                        AddMenu(menu, "Nouveau dossier", delegate { NewFolder(item); });
-                }
+                else AddCreations(plan, item, rootKey);
+                if (exportable) plan.Add(MenuPlan.Exchange, "Exporter…", export);
+                // L'Encyclopédie (31/10, Rémi) : la racine Fiches exporte tout.
+                if (item.CategoryKey == Project.KeySheets)
+                    plan.Add(MenuPlan.Exchange, "Exporter l'Encyclopédie…", delegate { var handler = ExportEncyclopediaRequested; if (handler != null) handler(); });
+                return plan.Build();
             }
+
+            // ------------------------------------------------ créer
+            // UN ÉCRIT (01/12/2026, Rémi : « créer à la position où le clic a été fait ») : ce qu’on crée depuis
+            // sa ligne ou sa tuile naît JUSTE APRÈS lui, au même niveau — jamais DANS lui : seuls les
+            // dossiers et les livres contiennent des écrits (BinderItem.CanHaveChildren).
+            if (item.Kind == ItemKind.Text && item.Parent != null) AddCreations(plan, item.Parent, rootKey, item);
+            else if (item.CanHaveChildren) AddCreations(plan, item, rootKey);
             // Depuis la Pile seulement (14/09) : créer AU MÊME NIVEAU que
             // l'item cliqué — une fiche à côté d'une fiche, un import à côté
             // d'un document de Recherche, un plan à côté d'un plan.
-            if (fromPile && !item.IsCategory)
+            if (fromPile)
             {
                 var parent = item.Parent;
-                if (item.Kind == ItemKind.Sheet)
-                    AddMenu(menu, "Nouvelle fiche", delegate { NewSheet(parent); });
-                else if (item.Kind == ItemKind.Media)
-                    AddMenu(menu, "Nouvel import…", delegate { ImportMediaDialog(parent); });
-                else if (item.Kind == ItemKind.Plan)
-                    AddMenu(menu, "Nouveau plan", delegate { NewPlan(null); });
-                else if (item.Kind == ItemKind.MindMap)
-                {
-                    AddMenu(menu, "Nouvelle carte mentale", delegate { NewMindMap(null); });
-                    AddMenu(menu, "Exporter la carte (.tea)…", delegate { ExportMindMap(item); });
-                }
+                if (item.Kind == ItemKind.Sheet) plan.Add(MenuPlan.Create, "Nouvelle fiche", delegate { NewSheet(parent); });
+                else if (item.Kind == ItemKind.Media) plan.Add(MenuPlan.Create, "Nouvel import…", delegate { ImportMediaDialog(parent); });
+                else if (item.Kind == ItemKind.Plan) plan.Add(MenuPlan.Create, "Nouveau plan", delegate { NewPlan(null); });
+                else if (item.Kind == ItemKind.Timeline) plan.Add(MenuPlan.Create, "Nouvelle frise…", delegate { NewTimeline(null); });
+                else if (item.Kind == ItemKind.Map) plan.Add(MenuPlan.Create, "Nouvelle carte…", delegate { NewMap(); });
+                else if (item.Kind == ItemKind.MindMap) plan.Add(MenuPlan.Create, "Nouvelle carte mentale", delegate { NewMindMap(null); });
             }
-            if (!item.IsCategory)
+
+            // ------------------------------------------------ exporter
+            if (exportable) plan.Add(MenuPlan.Exchange, "Exporter…", export);
+            // « Envoyer en relecture… » (02/12, Rémi) : un livre, un dossier d'écrits ou un écrit — dans un fichier .beta.
+            if (rootKey == Project.KeyWritings && (item.Kind == ItemKind.Text || item.Kind == ItemKind.Book || item.Kind == ItemKind.Folder))
             {
-                if (menu.Items.Count > 0) menu.Items.Add(new Separator()); // pas de filet en tête (fiche, écrit sans enfant — 14/09)
-                // Épingler sur l'Accueil (batch 41) : une bascule annulable.
-                AddMenu(menu, item.Pinned ? "Ne plus épingler à l'accueil" : "Épingler à l'accueil", delegate { TogglePin(item); });
-                if (item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet)
+                var review = new MenuItem { Header = "Envoyer en relecture…", Tag = "send-review" };
+                review.Click += delegate
                 {
-                    var sidePinned = IsSidePinned != null && IsSidePinned(item);
-                    AddMenu(menu, sidePinned ? "Retirer du rail" : "Épingler au rail", delegate
-                    {
-                        var handler = SidePinRequested;
-                        if (handler != null) handler(item);
-                    });
-                }
-                // Le projet actif (1.0.5-a) : un écrit, un dossier ou un livre
-                // d'Écrits — le spectre par défaut des relevés ; un seul à la fois.
-                if ((item.Kind == ItemKind.Text || item.Kind == ItemKind.Folder || item.Kind == ItemKind.Book)
-                    && !item.IsExtraPage && item.RootCategory().CategoryKey == Project.KeyWritings)
+                    var handler = ReviewRequested;
+                    if (handler != null) handler(new List<BinderItem> { item });
+                };
+                plan.Add(MenuPlan.Exchange, review);
+            }
+            if (item.Kind == ItemKind.Sheet) // l'Encyclopédie (31/10) : son dialogue, cette fiche cochée
+                plan.Add(MenuPlan.Exchange, "Exporter l'Encyclopédie…", delegate { var handler = ExportSheetRequested; if (handler != null) handler(item); });
+            if (fromPile && item.Kind == ItemKind.MindMap)
+                plan.Add(MenuPlan.Exchange, "Exporter la carte (.tea)…", delegate { ExportMindMap(item); });
+
+            // ------------------------------------------------ l'état
+            // Le projet actif (1.0.5-a) : un écrit, un dossier ou un livre
+            // d'Écrits — le spectre par défaut des relevés ; un seul à la fois.
+            if ((item.Kind == ItemKind.Text || item.Kind == ItemKind.Folder || item.Kind == ItemKind.Book)
+                && !item.OffStory && !item.IsToc && rootKey == Project.KeyWritings)
+            {
+                var active = _project.ActiveScope() == item;
+                plan.Toggle(MenuPlan.State, "Projet actif", active, delegate { SetActiveScope(active ? null : item); });
+            }
+            // Épingler sur l'Accueil (batch 41) : une bascule annulable.
+            plan.Toggle(MenuPlan.State, "Épingler à l'accueil", item.Pinned, delegate { TogglePin(item); });
+            if (item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet)
+            {
+                var sidePinned = IsSidePinned != null && IsSidePinned(item);
+                plan.Toggle(MenuPlan.State, "Épingler au rail", sidePinned, delegate
                 {
-                    var active = _project.ActiveScope() == item;
-                    AddMenu(menu, active ? "Ne plus en faire le projet actif" : "Projet actif", delegate { SetActiveScope(active ? null : item); });
-                }
-                if (item.Kind == ItemKind.Book)
-                    AddMenu(menu, "Options du livre…", delegate { BookOptions(item); });
-                // « Unifier » (18/10) : le chapitre finit sur une page impaire —
-                // une page blanche à sa fin, la pastille du signalement en icône.
-                if (item.Kind == ItemKind.Text && ChapterOddEnd != null && ChapterOddEnd(item) > 0)
+                    var handler = SidePinRequested;
+                    if (handler != null) handler(item);
+                });
+                // La vue scindée (21/11) : l'élément s'ouvre À DROITE de celui qu'on a déjà, et s'y édite.
+                var split = IsSplit != null && IsSplit(item);
+                plan.Toggle(MenuPlan.State, "Vue scindée", split, delegate
                 {
-                    var unify = new MenuItem { Header = "Unifier", Icon = FlowIcon(12), Tag = "unify" };
-                    ToolTip.SetTip(unify, "Ajoute une page blanche à la fin de ce chapitre, au gabarit du document — comme un saut de page après sa dernière ligne. Don't thank me.");
-                    unify.Click += delegate
-                    {
-                        var handler = UnifyRequested;
-                        if (handler != null) handler(item);
-                    };
-                    menu.Items.Add(unify);
-                }
-                // Un dossier de Fiches, depuis la Pile (29/09) : classer ses
-                // fiches par ordre alphabétique — annulable.
-                if (fromPile && item.CanHaveChildren && item.Children.Count > 1
-                    && item.RootCategory().CategoryKey == Project.KeySheets)
-                    AddMenu(menu, "Classer par ordre alphabétique", delegate { SortChildren(item); });
-                // Un dossier de Fiches (1.0.5) : « Gérer les fiches › Casser le
-                // dossier » — ses fiches rejoignent la racine Fiches, le
-                // dossier part à la corbeille. Depuis la Pile ou une tuile.
-                if (item.Kind == ItemKind.Folder && item.RootCategory().CategoryKey == Project.KeySheets)
-                {
-                    var manage = new MenuItem { Header = "Gérer les fiches" };
-                    var sheets = new List<BinderItem>();
-                    BreakFolderAction.CollectSheets(item, sheets);
-                    var breakFolder = new MenuItem
-                    {
-                        Header = "Casser le dossier",
-                        IsEnabled = sheets.Count > 0,
-                        [ToolTip.TipProperty] = sheets.Count == 0 ? "Aucune fiche dans ce dossier"
-                            : "Renvoyer " + (sheets.Count == 1 ? "sa fiche" : "ses " + sheets.Count + " fiches") + " dans la catégorie Fiches, puis mettre le dossier à la corbeille"
-                    };
-                    breakFolder.Click += delegate { BreakFolder(item); };
-                    manage.Items.Add(breakFolder);
-                    menu.Items.Add(manage);
-                }
-                // Le dossier Hors-livre (29/09) : ni renommé, ni changé d'icône, ni supprimé.
-                if (item.IsOutOfBook) return menu;
-                AddMenu(menu, "Renommer…", delegate { Rename(item); });
-                AddMenu(menu, "Changer l'icône…", delegate { ChangeIcon(item); });
-                // La couleur de l'icône (29/09) : la teinte seule, l'icône
-                // reste — le nuancier partagé, sur l'icône choisie ou celle
-                // par défaut de l'item.
-                if (!item.IsCategory) menu.Items.Add(BuildIconColorMenu(item));
-                // La couleur (29/09) : toute tuile colorable (écrit, fiche,
-                // livre, dossier) l'a dans son menu — le nuancier du Général.
-                if (item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet
-                    || item.Kind == ItemKind.Book || item.Kind == ItemKind.Folder)
-                    menu.Items.Add(BuildColorMenu(item));
-                if (item.Kind == ItemKind.Text || item.Kind == ItemKind.Book)
-                {
-                    AddMenu(menu, item.ImageId == null ? "Image de la carte…" : "Changer l'image de la carte…",
-                        delegate { ChangeCardImage(item); });
-                    if (item.ImageId != null)
-                        AddMenu(menu, "Retirer l'image de la carte", delegate { RemoveCardImage(item); });
-                }
-                // Dupliquer (30/09) : écrit, fiche ou gabarit — la copie juste
-                // après l'original, annulable.
-                if (item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet || item.Kind == ItemKind.PageTemplate)
-                    AddMenu(menu, "Dupliquer", delegate { Duplicate(item); });
-                if (item.Kind == ItemKind.Sheet)
-                    AddMenu(menu, "Exporter la fiche…", delegate { var handler = ExportSheetRequested; if (handler != null) handler(item); }); // l'Encyclopédie (31/10)
-                // Suppression DOUCE (29/09) : vers la corbeille, en orange —
-                // elle se restaure ; la sèche (vider la corbeille) est rouge.
-                AddMenu(menu, "Envoyer à la corbeille", SoftDeleteInk, async delegate
-                {
-                    if (confirmDelete && !await ConfirmTrash(item)) return;
-                    Delete(item);
+                    var handler = SplitRequested;
+                    if (handler != null) handler(item);
                 });
             }
-            return menu;
-        }
 
-        /// <summary>Le sous-menu « Couleur » d'un item (29/09) : le nuancier,
-        /// les couleurs personnalisées du projet, « Nouvelle couleur… »,
-        /// « Aucune couleur » — la même palette que le bouton du Général.
-        /// Annulable (ChangeColorAction).</summary>
-        private MenuItem BuildColorMenu(BinderItem item)
-        {
-            var root = new MenuItem { Header = "Couleur", Icon = ColorMenus.Dot(item.CardColor, 1, Chrome.Border) };
-            ColorMenus.Fill(root, Ui.OwnerOf(this), _project, item.CardColor, delegate(string value) { ApplyColor(item, value); });
-            return root;
-        }
-
-        /// <summary>Le sous-menu « Couleur de l'icône » (29/09) : teinte l'icône
-        /// vectorielle de l'item (la sienne, ou celle par défaut de sa nature)
-        /// sans la changer — icône « svg:nom:#hex ». Une icône fichier ou
-        /// glyphe ne se teinte pas : l'entrée est là, éteinte.</summary>
-        private MenuItem BuildIconColorMenu(BinderItem item)
-        {
-            var current = item.Icon;
-            string name = null, tint = null;
-            if (current == null) name = ItemIcons.DefaultSvg(item);
-            else if (current.StartsWith("svg:", StringComparison.Ordinal))
+            // ------------------------------------------------ les gestes propres à l'élément
+            // « Unifier » (18/10) : le chapitre finit sur une page impaire —
+            // une page blanche à sa fin, la pastille du signalement en icône.
+            if (item.Kind == ItemKind.Text && ChapterOddEnd != null && ChapterOddEnd(item) > 0)
             {
-                var token = current.Substring(4);
-                var colon = token.IndexOf(':');
-                name = colon < 0 ? token : token.Substring(0, colon);
-                tint = colon < 0 ? null : token.Substring(colon + 1);
+                var unify = new MenuItem { Header = "Unifier", Icon = FlowIcon(12), Tag = "unify" };
+                ToolTip.SetTip(unify, "Ajoute une page blanche à la fin de ce chapitre, au gabarit du document — comme un saut de page après sa dernière ligne. Don't thank me.");
+                unify.Click += delegate
+                {
+                    var handler = UnifyRequested;
+                    if (handler != null) handler(item);
+                };
+                plan.Add(MenuPlan.Gestures, unify);
             }
-            var root = new MenuItem { Header = "Couleur de l'icône", IsEnabled = name != null };
-            if (name == null) return root;
-            var iconName = name;
-            ColorMenus.Fill(root, Ui.OwnerOf(this), _project, tint, delegate(string value)
+            // « Chapitrage & Pagination… » (02/12, Rémi) : sur un écrit d'un livre — ce qu'il fait dans la
+            // pagination, le chapitrage et les décomptes. Remplace « Marquer comme page extra ».
+            if (item.Kind == ItemKind.Text && item.EnclosingBook() != null && !item.IsInsideOutOfBook()
+                && Profiles.Enabled(Profiles.BookExtraPages))
             {
-                var icon = value == null ? (item.Icon == null ? null : "svg:" + iconName) : "svg:" + iconName + ":" + value;
-                if (icon == item.Icon) return;
-                RunAndSelect(new ChangeIconAction(item, icon), null, null);
-            });
-            return root;
+                var chaptering = new MenuItem { Header = "Chapitrage & Pagination…", Tag = "chaptering" };
+                chaptering.Click += delegate
+                {
+                    var handler = ChapteringRequested;
+                    if (handler != null) handler(new List<BinderItem> { item });
+                };
+                plan.Add(MenuPlan.Gestures, chaptering);
+            }
+            if (StraysFromBook(item))
+                plan.Add(MenuPlan.Gestures, "Appliquer le gabarit du livre", delegate { var handler = ApplyBookLayoutRequested; if (handler != null) handler(item); });
+            // Un dossier de Fiches, depuis la Pile (29/09) : classer ses
+            // fiches par ordre alphabétique — annulable.
+            if (fromPile && item.CanHaveChildren && item.Children.Count > 1 && rootKey == Project.KeySheets)
+                plan.Add(MenuPlan.Gestures, "Classer par ordre alphabétique", delegate { SortChildren(item); });
+            // Un dossier de Fiches (1.0.5) : « Gérer les fiches › Casser le
+            // dossier » — ses fiches rejoignent la racine Fiches, le
+            // dossier part à la corbeille. Depuis la Pile ou une tuile.
+            if (item.Kind == ItemKind.Folder && rootKey == Project.KeySheets)
+            {
+                var manage = new MenuItem { Header = "Gérer les fiches" };
+                var sheets = new List<BinderItem>();
+                BreakFolderAction.CollectSheets(item, sheets);
+                var breakFolder = new MenuItem
+                {
+                    Header = "Casser le dossier",
+                    IsEnabled = sheets.Count > 0,
+                    [ToolTip.TipProperty] = sheets.Count == 0 ? "Aucune fiche dans ce dossier"
+                        : "Renvoyer " + (sheets.Count == 1 ? "sa fiche" : "ses " + sheets.Count + " fiches") + " dans la catégorie Fiches, puis mettre le dossier à la corbeille"
+                };
+                breakFolder.Click += delegate { BreakFolder(item); };
+                manage.Items.Add(breakFolder);
+                plan.Add(MenuPlan.Gestures, manage);
+            }
+
+            // Le dossier Hors-livre (29/09) : ni renommé, ni changé d'icône, ni supprimé.
+            if (item.IsOutOfBook) return plan.Build();
+
+            // ------------------------------------------------ l'identité
+            plan.Add(MenuPlan.Identity, "Renommer…", delegate { Rename(item); });
+            if (item.Kind == ItemKind.Book)
+                plan.Add(MenuPlan.Identity, "Options du livre…", delegate { BookOptions(item); });
+            // « Tuile… » (22/11) : la couleur et l'image de la tuile dans UNE fenêtre — toute
+            // tuile colorable (écrit, fiche, livre, dossier) ; l'image, pour un écrit ou un livre.
+            if (HasTile(item))
+                plan.Add(MenuPlan.Identity, "Tuile…", delegate { EditTile(item); }).Tag = "tile";
+            // « Icône… » (22/11) : l'icône ET sa couleur dans la même fenêtre.
+            plan.Add(MenuPlan.Identity, "Icône…", delegate { ChangeIcon(item); }).Tag = "icon";
+
+            // ------------------------------------------------ la fin
+            // Dupliquer (30/09) : écrit, fiche ou gabarit — la copie juste
+            // après l'original, annulable.
+            if (item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet || item.Kind == ItemKind.PageTemplate)
+                plan.Add(MenuPlan.End, "Dupliquer", delegate { Duplicate(item); });
+            // Suppression DOUCE (29/09) : vers la corbeille, en orange —
+            // elle se restaure ; la sèche (vider la corbeille) est rouge.
+            plan.Add(MenuPlan.End, "Envoyer à la corbeille", async delegate
+            {
+                if (confirmDelete && !await ConfirmTrash(item)) return;
+                Delete(item);
+            }).Foreground = SoftDeleteInk;
+            return plan.Build();
+        }
+
+        /// <summary>Ce qu'un conteneur peut recevoir — chaque racine ne propose que son contenu
+        /// natif (pack du 12/09/2026) : Fiches = fiches et dossiers, Recherche = import seulement,
+        /// Écrits = écrits, dossiers (des PARTIES dans un livre), livres. Le dépôt par
+        /// glisser-déposer reste libre.</summary>
+        private void AddCreations(MenuPlan plan, BinderItem item, string rootKey) { AddCreations(plan, item, rootKey, null); }
+
+        /// <summary><paramref name="after"/> : l'écrit cliqué, quand le menu est le sien — ce qui se crée le suit.
+        /// Sans lui, l'endroit du clic droit sur l'interligne du conteneur (SpotIn).</summary>
+        private void AddCreations(MenuPlan plan, BinderItem item, string rootKey, BinderItem after)
+        {
+            if (rootKey == Project.KeySheets)
+            {
+                plan.Add(MenuPlan.Create, "Nouvelle fiche", delegate { NewSheet(item); });
+                plan.Add(MenuPlan.Create, "Nouveau dossier", delegate { NewFolder(item, SpotIn(plan, item, after)); });
+            }
+            else if (rootKey == Project.KeyResearch)
+            {
+                plan.Add(MenuPlan.Create, "Importer des fichiers…", delegate { ImportMediaDialog(item); });
+            }
+            else
+            {
+                plan.Add(MenuPlan.Create, "Nouvel écrit", delegate { NewText(item, SpotIn(plan, item, after)); });
+                if (!item.IsInsideOutOfBook()) // pas de parties dans le Hors-livre (29/09)
+                {
+                    // Dans un livre, un dossier est une PARTIE : elle se nomme ainsi.
+                    if (item.EnclosingBook() != null) plan.Add(MenuPlan.Create, "Nouvelle partie", delegate { NewPart(item, SpotIn(plan, item, after)); });
+                    else plan.Add(MenuPlan.Create, "Nouveau dossier", delegate { NewFolder(item, SpotIn(plan, item, after)); });
+                }
+                // Un Livre se crée dans Écrits uniquement, jamais dans un autre livre.
+                if (rootKey == Project.KeyWritings && item.EnclosingBook() == null)
+                    plan.Add(MenuPlan.Create, "Nouveau livre", delegate { NewBook(item); });
+            }
+        }
+
+        /// <summary>Une PARTIE (22/11) : le dossier d'un livre, purement indicatif — la compilation et les folios le traversent.</summary>
+        public void NewPart(BinderItem parent) { NewPart(parent, -1); }
+
+        /// <summary><paramref name="index"/> : la place parmi les enfants (-1 = en queue) — l'endroit du clic droit.</summary>
+        public async void NewPart(BinderItem parent, int index)
+        {
+            if (parent == null) parent = TargetParent();
+            var title = await InputDialog.Ask(Ui.OwnerOf(this), "Nouvelle partie", "Nom de la partie :", "Partie");
+            if (title == null) return;
+            var item = new BinderItem { Kind = ItemKind.Folder, Title = title };
+            RunAndSelect(new AddItemAction(parent, item, index), item.Id, parent.Id);
+        }
+
+        internal static bool HasTile(BinderItem item)
+        {
+            return item != null && (item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet || item.Kind == ItemKind.Book || item.Kind == ItemKind.Folder);
+        }
+
+        /// <summary>« Tuile… » (22/11) : la fenêtre qui personnalise la tuile — sa couleur, son
+        /// image. Chaque geste s'applique aussitôt, et s'annule comme avant (Ctrl+Z).</summary>
+        public async void EditTile(BinderItem item)
+        {
+            if (item == null || item.IsCategory || _project == null) return;
+            await TileDialog.Show(Ui.OwnerOf(this), _project, item,
+                delegate(string value) { ApplyColor(item, value); },
+                async delegate { await ChangeCardImageAsync(item); },
+                delegate { RemoveCardImage(item); });
         }
 
         /// <summary>« Classer par ordre alphabétique » (29/09) : les enfants
@@ -1657,28 +2054,13 @@ namespace Marabook.App
         {
             if (item == null) return false;
             var what = item.Kind == ItemKind.Book ? "le livre" : item.Kind == ItemKind.Folder ? "le dossier"
-                : item.Kind == ItemKind.Sheet ? "la fiche" : item.Kind == ItemKind.Plan ? "le plan" : item.Kind == ItemKind.MindMap ? "la carte"
+                : item.Kind == ItemKind.Sheet ? "la fiche" : item.Kind == ItemKind.Plan ? "le plan" : item.Kind == ItemKind.MindMap ? "la carte" : item.Kind == ItemKind.Map ? "la carte" : item.Kind == ItemKind.Timeline ? "la frise"
                 : item.Kind == ItemKind.PageTemplate ? "le gabarit" : item.Kind == ItemKind.Media ? "le document" : "l'écrit";
             var answer = MessageDialog.Show(Ui.OwnerOf(this),
                 "Envoyer " + what + " « " + item.Title + " » à la corbeille ?"
                 + (item.Children.Count > 0 ? "\nSon contenu part avec." : ""),
                 AppInfo.Name, MessageButtons.YesNo, MessageIcon.Question);
             return await answer == MessageResult.Yes;
-        }
-
-        private static void AddMenu(ContextMenu menu, string label, EventHandler<RoutedEventArgs> onClick)
-        {
-            AddMenu(menu, label, null, onClick);
-        }
-
-        /// <summary>ink : l'encre de l'entrée (29/09) — orange pour une
-        /// suppression douce (corbeille), rouge pour une suppression sèche.</summary>
-        private static void AddMenu(ContextMenu menu, string label, IBrush ink, EventHandler<RoutedEventArgs> onClick)
-        {
-            var entry = new MenuItem { Header = label };
-            if (ink != null) entry.Foreground = ink;
-            entry.Click += onClick;
-            menu.Items.Add(entry);
         }
 
         public static readonly IBrush SoftDeleteInk = Chrome.Warn;   // vers la corbeille : se restaure
@@ -1702,7 +2084,7 @@ namespace Marabook.App
         private static bool IsSpecialRoot(BinderItem item)
         {
             var key = item.RootCategory().CategoryKey;
-            return key == Project.KeyTrash || key == Project.KeyDictionary || key == Project.KeyPlans
+            return key == Project.KeyTrash || key == Project.KeyDictionary || key == Project.KeyPlans || key == Project.KeyTimelines || key == Project.KeyAstrolabe || key == Project.KeyMaps
                 || key == Project.KeyHome; // l'Accueil (b41) : un point d'entrée, pas un dossier
         }
 
@@ -1715,6 +2097,41 @@ namespace Marabook.App
             var title = await InputDialog.Ask(Ui.OwnerOf(this), "Nouveau plan", "Nom du plan :", "Nouveau plan");
             if (title == null) return;
             var item = new BinderItem { Kind = ItemKind.Plan, Title = title, Plan = new PlanInfo() };
+            RunAndSelect(new AddItemAction(root, item, -1), item.Id, root.Id);
+        }
+
+        /// <summary>Une nouvelle frise (1.2.0), toujours dans la racine Frises :
+        /// le système de notation du temps d'abord, le nom ensuite.</summary>
+        public async void NewTimeline(BinderItem parent)
+        {
+            var root = _project.Category(Project.KeyTimelines);
+            if (root == null) return;
+            var choice = await NewTimelineDialog.Ask(Ui.OwnerOf(this), _project);
+            if (choice == null) return;
+            if (choice.SystemIsNew) _project.TimeSystems.Add(choice.System);
+            var item = new BinderItem
+            {
+                Kind = ItemKind.Timeline, Title = choice.Title,
+                Timeline = new TimelineInfo { SystemId = choice.System.Id, Types = TimelineInfo.DefaultTypes(), From = choice.From, To = choice.To }
+            };
+            RunAndSelect(new AddItemAction(root, item, -1), item.Id, root.Id);
+        }
+
+        /// <summary>Une nouvelle carte (2.0.0, 16/11), toujours dans la racine Cartes : la fenêtre
+        /// demande son image, la découpe en tuiles, et la carte s'ouvre.</summary>
+        public void NewMap()
+        {
+            var handler = NewMapRequested;
+            if (handler != null) handler();
+        }
+
+        public event Action NewMapRequested;
+
+        /// <summary>La carte fabriquée par la fenêtre d'import entre dans la Pile (Ctrl+Z la retire).</summary>
+        public void AddMap(BinderItem item)
+        {
+            var root = _project.Category(Project.KeyMaps);
+            if (root == null || item == null) return;
             RunAndSelect(new AddItemAction(root, item, -1), item.Id, root.Id);
         }
 
@@ -1780,10 +2197,7 @@ namespace Marabook.App
 
         private static string SafeName(string name)
         {
-            var sb = new System.Text.StringBuilder();
-            foreach (var c in name ?? "")
-                sb.Append(Array.IndexOf(System.IO.Path.GetInvalidFileNameChars(), c) >= 0 ? '_' : c);
-            return sb.Length == 0 ? "carte" : sb.ToString();
+            return Persistence.FileNames.Clean(name, "carte");
         }
 
         /// <summary>La copie d'un item juste après lui (30/09), annulable, choisie.</summary>
@@ -1795,7 +2209,9 @@ namespace Marabook.App
             RunAndSelect(new AddItemAction(item.Parent, copy, index), copy.Id, item.Parent.Id);
         }
 
-        public async void NewText(BinderItem parent)
+        public void NewText(BinderItem parent) { NewText(parent, -1); }
+
+        public async void NewText(BinderItem parent, int index)
         {
             if (parent == null) parent = TargetParent();
             var title = await InputDialog.Ask(Ui.OwnerOf(this), "Nouvel écrit", "Titre de l'écrit :", "Nouvel écrit");
@@ -1806,16 +2222,18 @@ namespace Marabook.App
             var book = parent.EnclosingBook();
             if (book != null && book.Book != null)
                 item.Page = book.Book.Template.Clone();
-            RunAndSelect(new AddItemAction(parent, item, -1), item.Id, parent.Id);
+            RunAndSelect(new AddItemAction(parent, item, index), item.Id, parent.Id);
         }
 
-        public async void NewFolder(BinderItem parent)
+        public void NewFolder(BinderItem parent) { NewFolder(parent, -1); }
+
+        public async void NewFolder(BinderItem parent, int index)
         {
             if (parent == null) parent = TargetParent();
             var title = await InputDialog.Ask(Ui.OwnerOf(this), "Nouveau dossier", "Nom du dossier :", "Nouveau dossier");
             if (title == null) return;
             var item = new BinderItem { Kind = ItemKind.Folder, Title = title };
-            RunAndSelect(new AddItemAction(parent, item, -1), item.Id, parent.Id);
+            RunAndSelect(new AddItemAction(parent, item, index), item.Id, parent.Id);
         }
 
         /// <summary>Books live in Écrits only (never nested in another book):
@@ -1876,30 +2294,16 @@ namespace Marabook.App
             RunAndSelect(new PinItemAction(item), null, null);
         }
 
+        /// <summary>RENOMMER (04/12/2026, Rémi) : une simple fenêtre, le nom dans un champ, « Renommer »
+        /// ou « Annuler ». Le champ qui s'ouvrait dans la Pile (double-clic, F2, menu) a disparu : il se
+        /// refermait ou validait à contretemps. La sélection ne bouge pas, l'élément n'est pas ouvert.</summary>
         public async void Rename(BinderItem item)
         {
             if (item == null) item = SelectedItem;
-            if (item == null || item.IsCategory) return;
-
-            TreeViewItem node;
-            if (_tree.IsVisible
-                && _nodesById.TryGetValue(item.Id, out node))
-            {
-                SelectItem(item.Id);
-                var header = node.Header as StackPanel;
-                TextBlock title = null;
-                if (header != null)
-                    foreach (var child in header.Children)
-                        if (child is TextBlock && !(child is TextBox)) title = (TextBlock)child;
-                if (header != null && title != null)
-                {
-                    BeginInlineRename(item, header, title);
-                    return;
-                }
-            }
-            var answer = await InputDialog.Ask(Ui.OwnerOf(this), "Renommer", "Nouveau titre :", item.Title);
+            if (item == null || item.IsCategory || item.IsOutOfBook) return;
+            var answer = await InputDialog.Ask(Ui.OwnerOf(this), "Renommer", "Nouveau nom :", item.Title, "Renommer");
             if (answer == null || answer == item.Title) return;
-            RunAndSelect(new RenameItemAction(item, answer, _project), item.Id, null); // les [[liens]] suivent (1.0.5)
+            RunAndSelect(new RenameItemAction(item, answer, _project), null, null); // les [[liens]] suivent (1.0.5) ; la sélection ne bouge pas
         }
 
         /// <summary>Renommage par dialogue SANS déplacer la sélection — le
@@ -1907,7 +2311,7 @@ namespace Marabook.App
         public async void RenameQuiet(BinderItem item)
         {
             if (item == null || item.IsCategory) return;
-            var answer = await InputDialog.Ask(Ui.OwnerOf(this), "Renommer", "Nouveau titre :", item.Title);
+            var answer = await InputDialog.Ask(Ui.OwnerOf(this), "Renommer", "Nouveau nom :", item.Title, "Renommer");
             if (answer == null || answer == item.Title) return;
             RunAndSelect(new RenameItemAction(item, answer, _project), null, null); // les [[liens]] suivent (1.0.5)
         }
@@ -1929,21 +2333,29 @@ namespace Marabook.App
         /// <summary>L'image de la tuile d'un écrit ou d'un livre (pack du
         /// 12/09/2026) : au tableau, elle remplace l'extrait du texte ou les
         /// notes. La sélection ne bouge pas (on l'appelle depuis une carte).</summary>
-        public async void ChangeCardImage(BinderItem item)
+        public async void ChangeCardImage(BinderItem item) { await ChangeCardImageAsync(item); }
+
+        /// <summary>La même, attendue (22/11 — la fenêtre « Tuile » se redessine après).</summary>
+        public async Task ChangeCardImageAsync(BinderItem item)
         {
             if (item == null || item.IsCategory || _project == null) return;
-            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp");
+            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff;*.heic;*.heif;*.avif;*.svg)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff;*.heic;*.heif;*.avif;*.svg");
             if (dialogPath == null) return;
             string imageId;
             try
             {
                 var info = new System.IO.FileInfo(dialogPath);
-                if (info.Length > 20 * 1024 * 1024)
-                    throw new InvalidOperationException("image de plus de 20 Mo — réduisez-la d'abord.");
+                // L'image d'un LIVRE est sa couverture (EPUB, Kindle) : gardée à sa pleine
+                // définition, comme les images de ses écrits (lot A des images, 05/12) ;
+                // la tuile de tout autre élément reste optimisée.
+                var faithful = item.Kind == ItemKind.Book;
+                if (info.Length > (faithful ? Exchange.ImportedImages.MaxBytes : 20 * 1024 * 1024))
+                    throw new InvalidOperationException(faithful ? "image de plus de 150 Mo — réduisez-la d'abord." : "image de plus de 20 Mo — réduisez-la d'abord.");
                 var bytes = System.IO.File.ReadAllBytes(dialogPath);
-                var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(dialogPath)); // 1.0.6
+                if (ImageImport.UnreadableAdvice(bytes) != null) throw new InvalidOperationException(ImageImport.UnreadableAdvice(bytes));
+                var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(dialogPath), faithful); // 1.0.6
                 if (edited == null || _project == null) return;
-                imageId = _project.AddImage(edited.Bytes, edited.Extension);
+                imageId = _project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension);
             }
             catch (Exception error)
             {
@@ -1964,7 +2376,7 @@ namespace Marabook.App
         {
             if (item == null) item = SelectedItem;
             if (item == null || item.IsCategory) return;
-            var chosen = await IconPickerDialog.Ask(Ui.OwnerOf(this));
+            var chosen = await IconPickerDialog.Ask(Ui.OwnerOf(this), _project, item); // l'icône ET sa couleur (22/11)
             if (chosen == null) return; // cancelled
             var icon = chosen.Length == 0 ? null : chosen;
             if (icon == item.Icon) return;
@@ -2002,19 +2414,37 @@ namespace Marabook.App
             RunAndSelect(new DelegateAction(delegate { project.ActiveScopeId = next; }, delegate { project.ActiveScopeId = previous; }), null, null);
         }
 
-        /// <summary>La pastille d'enchaînement des pages (18/10) : le signe
-        /// « danger » dans la couleur d'avertissement du thème — la même sur
-        /// la ligne, la tuile et l'entrée « Unifier ».</summary>
+        /// <summary>La pastille d'enchaînement des pages (18/10) : l'icône d'alerte commune (26/12) — la même
+        /// sur la ligne, la tuile et l'entrée « Unifier ».</summary>
         internal static Control FlowIcon(double size)
         {
-            var icon = Icons.Make("warning-fill", size, Chrome.Warn) as Control;
-            if (icon != null)
-            {
-                icon.VerticalAlignment = VerticalAlignment.Center;
-                icon.Tag = "flow-odd"; // sonde
-            }
+            var icon = Alerts.Make(size, AlertLevel.Check);
+            icon.Tag = "flow-odd"; // sonde
             return icon;
         }
+
+        /// <summary>Sonde : les triangles d'alerte de cette ligne, et l'infobulle du premier.</summary>
+        internal int AlertCountForProbe(string id, out string tip)
+        {
+            tip = null;
+            TreeViewItem node;
+            if (!_nodesById.TryGetValue(id, out node)) return 0;
+            var header = node.Header as Control;
+            if (header == null) return 0;
+            var count = 0;
+            foreach (var visual in Avalonia.VisualTree.VisualExtensions.GetSelfAndVisualDescendants(header))
+            {
+                var control = visual as Control;
+                var tag = control == null ? null : control.Tag as string;
+                if (tag != Alerts.Tag && tag != "flow-odd") continue;
+                if (count == 0) tip = ToolTip.GetTip(control) as string;
+                count++;
+            }
+            return count;
+        }
+
+        /// <summary>Sonde : l'en-tête de la ligne de cet élément.</summary>
+        internal Control HeaderForProbe(string id) { TreeViewItem node; return _nodesById.TryGetValue(id, out node) ? node.Header as Control : null; }
 
         /// <summary>Sonde : la pastille d'enchaînement est-elle posée sur cette ligne ?</summary>
         internal bool HasFlowDotForProbe(string id)
@@ -2146,7 +2576,7 @@ namespace Marabook.App
             // relâchement (un glisser emporte le lot) ; ailleurs, le lot tombe.
             // MAJ+clic (1.0.5) : la plage entre l'ancre et la ligne.
             if ((e.KeyModifiers & KeyModifiers.Shift) == KeyModifiers.Shift && !Ui.HasCommand(e.KeyModifiers)
-                && _renameBox == null && clicked != null && !clicked.IsCategory && e.ClickCount == 1)
+                && clicked != null && !clicked.IsCategory && e.ClickCount == 1)
             {
                 if (RangeMulti(clicked))
                 {
@@ -2156,7 +2586,7 @@ namespace Marabook.App
                     return;
                 }
             }
-            if (Ui.HasCommand(e.KeyModifiers) && _renameBox == null && clicked != null && !clicked.IsCategory && e.ClickCount == 1)
+            if (Ui.HasCommand(e.KeyModifiers) && clicked != null && !clicked.IsCategory && e.ClickCount == 1)
             {
                 if (ToggleMulti(clicked))
                 {
@@ -2168,7 +2598,7 @@ namespace Marabook.App
             }
             else if (_multi.Count > 0)
             {
-                if (clicked != null && _multi.Contains(clicked.Id) && e.ClickCount == 1 && _renameBox == null)
+                if (clicked != null && _multi.Contains(clicked.Id) && e.ClickCount == 1)
                 {
                     _dragCandidate = clicked;
                     _dragStart = e.GetPosition(_tree);
@@ -2399,7 +2829,7 @@ namespace Marabook.App
         private static bool DropAllowed(BinderItem dragged, BinderItem target)
         {
             if (dragged == null || target == null || dragged == target) return false;
-            if (target.IsCategory && target.CategoryKey == MainWindow.GraphKey) return false; // la page du graphe n'est pas un conteneur (28/10)
+            if (target.IsCategory && MainWindow.IsPageKey(target.CategoryKey)) return false; // la page du graphe, l'Atelier ne sont pas des conteneurs (28/10)
             if (dragged.IsOutOfBook) return false; // le dossier Hors-livre ne bouge pas (29/09)
             if (target == dragged.Parent && target.CanHaveChildren) return false; // no-op move
             if (target.IsDescendantOf(dragged)) return false;
@@ -2409,6 +2839,13 @@ namespace Marabook.App
             // La racine Plans n'accepte que des plans, et un plan ne sort pas de sa racine (b35).
             if ((target.RootCategory().CategoryKey == Project.KeyPlans) != (dragged.Kind == ItemKind.Plan)) return false;
             if (dragged.Kind == ItemKind.Plan && !target.IsCategory) return false;
+            // Même règle pour les frises (1.2.0).
+            if ((target.RootCategory().CategoryKey == Project.KeyTimelines) != (dragged.Kind == ItemKind.Timeline)) return false;
+            if (dragged.Kind == ItemKind.Timeline && !target.IsCategory) return false;
+            // Même règle pour les cartes (16/11) ; et rien n'entre dans l'Astrolabe.
+            if ((target.RootCategory().CategoryKey == Project.KeyMaps) != (dragged.Kind == ItemKind.Map)) return false;
+            if (dragged.Kind == ItemKind.Map && !target.IsCategory) return false;
+            if (target.RootCategory().CategoryKey == Project.KeyAstrolabe) return false;
             // Même règle pour les cartes mentales (22/09).
             if ((target.RootCategory().CategoryKey == Project.KeyMindMaps) != (dragged.Kind == ItemKind.MindMap)) return false;
             if (dragged.Kind == ItemKind.MindMap && !target.IsCategory) return false;
@@ -2419,7 +2856,7 @@ namespace Marabook.App
         // ------------------------------------------------------- project search
 
         /// <summary>Accent- and case-insensitive contains, for French comfort.</summary>
-        private static bool ContainsLoose(string haystack, string needle)
+        internal static bool ContainsLoose(string haystack, string needle)
         {
             if (string.IsNullOrEmpty(needle)) return false;
             return System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(
@@ -2502,7 +2939,7 @@ namespace Marabook.App
             {
                 if (item.IsCategory)
                 {
-                    if (!withSections || item.Parent != null || item.CategoryKey == Project.KeyTrash || item.CategoryKey == MainWindow.GraphKey) continue;
+                    if (!withSections || item.Parent != null || item.CategoryKey == Project.KeyTrash || MainWindow.IsPageKey(item.CategoryKey)) continue;
                     if (!ContainsLoose(item.Title ?? "", query)) continue;
                     matches.Add(item);
                     if (matches.Count >= cap) break;
@@ -2561,7 +2998,7 @@ namespace Marabook.App
                 {
                     Text = path,
                     Foreground = Chrome.SoftText,
-                    FontSize = 10,
+                    FontSize = 11,
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
             return new ListBoxItem { Content = panel, Tag = item.Id };
@@ -2699,6 +3136,49 @@ namespace Marabook.App
                 current = (current as Visual)?.GetVisualParent();
             var node = current as TreeViewItem;
             return node != null && node.Tag is BinderItem ? node : null;
+        }
+    }
+
+    /// <summary>UNE RANGÉE HORIZONTALE DONT UN ENFANT CÈDE (26/11/2026) : tous sont mesurés à leur aise, sauf
+    /// <see cref="Shrink"/> — le titre d'une ligne de la Pile — qui ne reçoit que ce qui reste et se tronque
+    /// donc de lui-même (points de suspension), au lieu d'être rogné par le bord.</summary>
+    internal sealed class TrimRow : StackPanel // une StackPanel pour qui la cherche (renommer en place, sondes) — sa mise en page est la sienne
+    {
+        public Control Shrink;
+        public TrimRow() { Orientation = Orientation.Horizontal; }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double used = 0, height = 0;
+            foreach (var child in Children)
+            {
+                if (ReferenceEquals(child, Shrink)) continue;
+                child.Measure(new Size(double.PositiveInfinity, availableSize.Height));
+                used += child.DesiredSize.Width;
+                height = Math.Max(height, child.DesiredSize.Height);
+            }
+            if (Shrink != null && Children.Contains(Shrink))
+            {
+                var room = double.IsInfinity(availableSize.Width) ? double.PositiveInfinity : Math.Max(0, availableSize.Width - used);
+                Shrink.Measure(new Size(room, availableSize.Height));
+                used += Shrink.DesiredSize.Width;
+                height = Math.Max(height, Shrink.DesiredSize.Height);
+            }
+            return new Size(used, height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            double fixedWidth = 0;
+            foreach (var child in Children) if (!ReferenceEquals(child, Shrink)) fixedWidth += child.DesiredSize.Width;
+            double x = 0;
+            foreach (var child in Children)
+            {
+                var width = ReferenceEquals(child, Shrink) ? Math.Max(0, Math.Min(child.DesiredSize.Width, finalSize.Width - fixedWidth)) : child.DesiredSize.Width;
+                child.Arrange(new Rect(x, 0, width, finalSize.Height));
+                x += width;
+            }
+            return finalSize;
         }
     }
 }

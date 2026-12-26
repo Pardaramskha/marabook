@@ -22,7 +22,8 @@ namespace Marabook.App
     /// principal « Publier », puis la CHECK-LIST du livre — chapitres
     /// terminés, liminaires obligatoires, gabarit et mise en page, métadonnées
     /// d'édition — et les tailles : mots, signes et pages du récit seul, puis
-    /// du livre entier (liminaires, pages de fin et annexes comprises). C'est
+    /// du livre entier (liminaires, pages de fin et annexes comprises). Le
+    /// détail texte par texte a son onglet, « Statistiques » (27/11). C'est
     /// ici que vivra le bouton de création d'EPUB. Les pages sont comptées à
     /// l'affichage de l'onglet (Refresh), jamais à la sélection du livre.</summary>
     public class BookPublicationTab : StackPanel
@@ -32,17 +33,11 @@ namespace Marabook.App
         private Func<BinderItem, int> _pageCounter;
         private readonly StackPanel _checklist;
         private readonly Grid _sizes;
-        private readonly StackPanel _stats; // Statistiques : un texte par ligne (18/10), surlignée au survol (24/10)
-        private readonly ComboBox _statsOrder; // l'ordre des lignes (29/10)
-        private static readonly string[] StatsOrders =
-        {
-            "Ordre d'apparition", "Mots, croissant", "Mots, décroissant",
-            "Signes, croissant", "Signes, décroissant", "Pages, croissant", "Pages, décroissant"
-        };
-        private readonly Expander _statsBox;
 
         public event Action<BinderItem> PublishRequested;
         public event Action<BinderItem> EpubRequested; // « Créer un EPUB » (22/09)
+        /// <summary>La rangée « Publier… », « Créer un EPUB… » — posée dans le bandeau du livre par BookView.</summary>
+        internal readonly StackPanel Actions;
 
         public BookPublicationTab()
         {
@@ -54,15 +49,15 @@ namespace Marabook.App
             // NB : le gabarit de bouton du thème peint son propre fond — ne
             // jamais forcer Background/Foreground ici (bouton « tout blanc »).
             var publish = Buttons.IconText("play-fill", "Publier…",
-                "Compiler tout le livre en un PDF prêt à imprimer : pagination "
-                + "continue, gabarits appliqués, CMJN FOGRA39 par défaut", Buttons.Bar, Buttons.Look.Primary);
+                "Ouvre le gestionnaire d'export, le livre déjà coché et le préréglage « BAT Imprimeur » choisi : "
+                + "pagination continue, gabarits appliqués, CMJN FOGRA39, traits de coupe", Buttons.Bar, Buttons.Look.Primary);
             publish.Click += delegate
             {
                 var handler = PublishRequested;
                 if (handler != null && _item != null) handler(_item);
             };
             actions.Children.Add(publish);
-            var epub = Buttons.IconText("book-open-text-bold", "Créer un EPUB…", "Le livre en EPUB 3, pour les liseuses — titre, métadonnées et couverture au dialogue", Buttons.Bar, Buttons.Look.Outline);
+            var epub = Buttons.IconText("book-open-text-bold", "Créer un EPUB…", "Ouvre le gestionnaire d'export, le livre déjà coché et le préréglage « EPUB Publiable » choisi", Buttons.Bar, Buttons.Look.Outline);
             epub.Margin = new Thickness(8, 0, 0, 0);
             epub.Click += delegate
             {
@@ -70,42 +65,19 @@ namespace Marabook.App
                 if (handler != null && _item != null) handler(_item);
             };
             actions.Children.Add(epub);
-            Children.Add(actions);
+            // « Publier… » et « Créer un EPUB… » montent dans le bandeau du livre (01/12/2026, Rémi) : la
+            // page Livre les y pose ; l’onglet commence à sa check-list.
+            Actions = actions;
 
-            Children.Add(BookPanelParts.Caption("Check-list", 18));
+            Children.Add(BookPanelParts.Caption("Check-list", 0));
             _checklist = new StackPanel();
             Children.Add(_checklist);
 
             Children.Add(BookPanelParts.Caption("Tailles", 18));
             _sizes = new Grid();
             for (var c = 0; c < 4; c++)
-                _sizes.ColumnDefinitions.Add(new ColumnDefinition { Width = c == 0 ? new GridLength(260) : new GridLength(110) });
+                _sizes.ColumnDefinitions.Add(c == 0 ? new ColumnDefinition { Width = GridLength.Auto, MinWidth = 260 } : new ColumnDefinition { Width = new GridLength(110) }); // la première à la largeur de son plus long libellé (04/12 : « Hors récit… » était coupé)
             Children.Add(_sizes);
-            // L'accordéon « Statistiques » (18/10, 1.0.6) : mots, signes et
-            // pages de CHAQUE texte du livre, dans l'ordre des pages.
-            _stats = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
-            // L'ordre des lignes (29/10, Rémi) : ordre d'apparition (défaut),
-            // ou mots / signes / pages croissants ou décroissants.
-            var orderRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 6) };
-            orderRow.Children.Add(new TextBlock { Text = "Ordre", Foreground = Chrome.SoftText, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
-            _statsOrder = new ComboBox { Width = 190, Tag = "stats-order" };
-            foreach (var label in StatsOrders) _statsOrder.Items.Add(label);
-            _statsOrder.SelectedIndex = 0;
-            _statsOrder.SelectionChanged += delegate { if (_item != null && _project != null) RefreshStats(); };
-            orderRow.Children.Add(_statsOrder);
-            var statsBody = new StackPanel();
-            statsBody.Children.Add(orderRow);
-            statsBody.Children.Add(_stats);
-            _statsBox = new Expander
-            {
-                Header = new TextBlock { Text = "Statistiques", Foreground = Chrome.SoftText, FontSize = 12 },
-                Content = statsBody,
-                IsExpanded = false,
-                Margin = new Thickness(0, 10, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Tag = "stats-expander" // sonde
-            };
-            Children.Add(_statsBox);
         }
 
         public void Load(BinderItem book, Project project, Func<BinderItem, int> pageCounter)
@@ -121,10 +93,10 @@ namespace Marabook.App
         /// <summary>Recalcule la check-list et les tailles (à l'affichage de l'onglet).</summary>
         public void Refresh()
         {
+            Problems = 0;
             _checklist.Children.Clear();
             _sizes.Children.Clear();
             _sizes.RowDefinitions.Clear();
-            _stats.Children.Clear();
             if (_item == null || _item.Book == null) return;
             var book = _item.Book;
             var culture = CultureInfo.CurrentCulture;
@@ -134,11 +106,14 @@ namespace Marabook.App
             var notDone = new List<string>();
             var story = new List<BinderItem>();
             BookProgress.StoryTexts(_item, story);
-            foreach (var text in story) if (text.Status != "done") notDone.Add(text.Title);
-            Row(story.Count > 0 && notDone.Count == 0,
-                story.Count == 0 ? "Aucun chapitre dans le livre"
-                    : notDone.Count == 0 ? "Les " + story.Count + " chapitres sont notés « Terminé »"
-                    : progress.Done + " / " + story.Count + " chapitres notés « Terminé »",
+            // Les CHAPITRES (chapitrage du 02/12) : le récit moins ce qui n'en est pas un (intertextes…).
+            var chapters = new List<BinderItem>();
+            BookProgress.Chapters(_item, chapters);
+            foreach (var text in chapters) if (text.Status != "done") notDone.Add(text.Title);
+            Row(chapters.Count > 0 && notDone.Count == 0,
+                chapters.Count == 0 ? "Aucun chapitre dans le livre"
+                    : notDone.Count == 0 ? "Les " + chapters.Count + " chapitres sont notés « Terminé »"
+                    : progress.Done + " / " + chapters.Count + " chapitres notés « Terminé »",
                 notDone.Count == 0 ? null : "À finir : " + Join(notDone, 5));
             if (progress.HasGoal)
                 Row(progress.Present >= progress.Goal,
@@ -149,8 +124,9 @@ namespace Marabook.App
             var hasTitle = false; var hasToc = false;
             foreach (var item in Descendants(_item))
             {
-                if (item.Kind != ItemKind.Text || !item.IsExtraPage) continue;
-                var section = ExtraPages.SectionOf(item);
+                if (item.Kind != ItemKind.Text) continue;
+                var section = ExtraPages.SectionOf(item); // sa place : null = corps du texte
+                if (section == null) continue;
                 if (section == ExtraPages.SectionBack) back++;
                 else if (section == ExtraPages.SectionAnnex) annex++;
                 else front++;
@@ -175,76 +151,11 @@ namespace Marabook.App
             var all = new List<BinderItem>();
             foreach (var item in Descendants(_item)) if (item.Kind == ItemKind.Text) all.Add(item);
             SizeHeader();
-            SizeRow("Récit (chapitres)", story);
+            SizeRow(story.Count == chapters.Count ? "Récit (chapitres)" : "Récit (chapitres et intertextes)", story);
             var extras = new List<BinderItem>();
-            foreach (var item in all) if (item.IsExtraPage || item.IsToc) extras.Add(item);
-            SizeRow("Liminaires, pages de fin, annexes", extras);
+            foreach (var item in all) if (!item.IsStory) extras.Add(item);
+            SizeRow("Hors récit (liminaires, pages de fin, annexes…)", extras);
             SizeRow("Livre entier", all);
-
-            // — Statistiques : un texte par ligne, dans l'ordre choisi.
-            RefreshStats();
-        }
-
-        /// <summary>Les lignes de l'accordéon Statistiques, dans l'ordre du
-        /// sélecteur (29/10) : apparition (l'ordre des pages), ou mots,
-        /// signes, pages — croissant ou décroissant, à égalité l'ordre des pages.</summary>
-        private void RefreshStats()
-        {
-            _stats.Children.Clear();
-            StatsHeader();
-            var ordered = new List<BinderItem>();
-            BookFlow.Texts(_item, ordered);
-            var rows = new List<StatsEntry>();
-            for (var i = 0; i < ordered.Count; i++)
-            {
-                var text = ordered[i];
-                rows.Add(new StatsEntry
-                {
-                    Text = text,
-                    Order = i,
-                    Stats = TextStats.Compute(text.Document.ToPlainText()),
-                    Pages = _pageCounter == null ? -1 : _pageCounter(text)
-                });
-            }
-            var mode = _statsOrder == null ? 0 : Math.Max(0, _statsOrder.SelectedIndex);
-            if (mode > 0)
-                rows.Sort(delegate(StatsEntry a, StatsEntry b)
-                {
-                    var ka = StatsKey(a, mode);
-                    var kb = StatsKey(b, mode);
-                    var by = mode % 2 == 1 ? ka.CompareTo(kb) : kb.CompareTo(ka);
-                    return by != 0 ? by : a.Order.CompareTo(b.Order);
-                });
-            foreach (var row in rows) StatsRow(row.Text, row.Stats, row.Pages);
-            _statsBox.IsVisible = ordered.Count > 0;
-        }
-
-        private sealed class StatsEntry { public BinderItem Text; public int Order; public TextStats Stats; public int Pages; }
-
-        private static long StatsKey(StatsEntry entry, int mode)
-        {
-            switch ((mode + 1) / 2)
-            {
-                case 1: return entry.Stats.Words;
-                case 2: return entry.Stats.Sec;
-                default: return entry.Pages;
-            }
-        }
-
-        /// <summary>Sonde (29/10) : l'ordre choisi, et les titres dans l'ordre affiché.</summary>
-        internal void SetStatsOrderForProbe(int index) { _statsOrder.SelectedIndex = index; }
-        internal List<string> StatsTitlesForProbe()
-        {
-            var titles = new List<string>();
-            foreach (var child in _stats.Children)
-            {
-                var row = child as Border;
-                if (row == null || (row.Tag as string) != "stats-row") continue;
-                var line = row.Child as Grid;
-                var title = line == null || line.Children.Count == 0 ? null : line.Children[0] as TextBlock;
-                if (title != null) titles.Add(title.Text);
-            }
-            return titles;
         }
 
         /// <summary>Les lignes d'édition de la check-list : gabarits, format,
@@ -293,78 +204,7 @@ namespace Marabook.App
             Row(_item.ImageId != null, _item.ImageId != null ? "Couverture posée" : "Pas de couverture", _item.ImageId != null ? null : "Onglet Édition › Couverture");
         }
 
-        /// <summary>Une ligne de l'accordéon : quatre colonnes aux largeurs des
-        /// Tailles, dans un cadre qui se surligne au survol (24/10) — la ligne
-        /// entière, pour la lire d'un trait.</summary>
-        private static Grid StatsLine()
-        {
-            var grid = new Grid();
-            for (var c = 0; c < 4; c++)
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = c == 0 ? new GridLength(254) : new GridLength(110) });
-            return grid;
-        }
-
-        private void StatsHeader()
-        {
-            var line = StatsLine();
-            string[] heads = { "Texte", "Mots", "Signes", "Pages" };
-            for (var c = 0; c < 4; c++)
-                StatsCell(line, c, new TextBlock { Text = heads[c], Foreground = Chrome.FaintText, FontSize = 11, Margin = new Thickness(0, 0, 0, 2), HorizontalAlignment = c == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right });
-            _stats.Children.Add(new Border { Child = line, Padding = new Thickness(6, 0, 6, 0) });
-        }
-
-        private void StatsRow(BinderItem text, TextStats stats, int pages)
-        {
-            var culture = CultureInfo.CurrentCulture;
-            var line = StatsLine();
-            StatsCell(line, 0, new TextBlock { Text = text.Title, Foreground = Chrome.Ink, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 8, 2) });
-            StatsCell(line, 1, Number(stats.Words.ToString("N0", culture)));
-            StatsCell(line, 2, Number(stats.Sec.ToString("N0", culture)));
-            StatsCell(line, 3, Number(pages < 0 ? "—" : pages.ToString("N0", culture)));
-            var row = new Border
-            {
-                Child = line,
-                Padding = new Thickness(6, 0, 6, 0),
-                CornerRadius = new CornerRadius(4),
-                Background = Brushes.Transparent,
-                Tag = "stats-row" // sonde
-            };
-            row.PointerEntered += delegate { HoverStatsRow(row, true); };
-            row.PointerExited += delegate { HoverStatsRow(row, false); };
-            _stats.Children.Add(row);
-        }
-
-        private static void HoverStatsRow(Border row, bool on)
-        {
-            row.Background = on ? (IBrush)Chrome.AccentTint : Brushes.Transparent;
-        }
-
-        private static void StatsCell(Grid line, int column, Control element)
-        {
-            Grid.SetColumn(element, column);
-            line.Children.Add(element);
-        }
-
-        // — Sonde (18/10, 24/10).
-        internal int StatsRowsForProbe()
-        {
-            var count = 0;
-            foreach (var child in _stats.Children) if ((child.Tag as string) == "stats-row") count++;
-            return count;
-        }
-        internal bool HoverStatsRowForProbe(int index, bool on)
-        {
-            var seen = 0;
-            foreach (var child in _stats.Children)
-            {
-                var row = child as Border;
-                if (row == null || (row.Tag as string) != "stats-row") continue;
-                if (seen++ != index) continue;
-                HoverStatsRow(row, on);
-                return ReferenceEquals(row.Background, Chrome.AccentTint) == on;
-            }
-            return false;
-        }
+        // — Sonde (18/10).
         internal int DividersForProbe()
         {
             var count = 0;
@@ -422,7 +262,7 @@ namespace Marabook.App
             var culture = CultureInfo.CurrentCulture;
             _sizes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var row = _sizes.RowDefinitions.Count - 1;
-            Cell(row, 0, new TextBlock { Text = label, Foreground = Chrome.Ink, Margin = new Thickness(0, 2, 0, 2) });
+            Cell(row, 0, new TextBlock { Text = label, Foreground = Chrome.Ink, Margin = new Thickness(0, 2, 18, 2), Tag = "size-label" });
             Cell(row, 1, Number(words.ToString("N0", culture)));
             Cell(row, 2, Number(signs.ToString("N0", culture)));
             Cell(row, 3, Number(_pageCounter == null ? "—" : pages.ToString("N0", culture)));
@@ -445,8 +285,21 @@ namespace Marabook.App
         /// un filet discret (18/10) ; une ligne CRITIQUE en défaut (gabarit,
         /// enchaînement) sort en rouge — les autres restent orange, elles
         /// n'empêchent pas la publication.</summary>
+        /// <summary>Les lignes de la check-list qui ne sont pas au vert, à la dernière mise à jour (« S'offrir un monde », 26/11).</summary>
+        public int Problems { get; private set; }
+
+        /// <summary>La check-list d'un livre, jouée hors de l'écran : le nombre de ses lignes qui ne sont pas au vert.</summary>
+        public static int ProblemsOf(BinderItem book, Project project, Func<BinderItem, int> pageCounter)
+        {
+            var tab = new BookPublicationTab();
+            tab.Load(book, project, pageCounter);
+            tab.Refresh();
+            return tab.Problems;
+        }
+
         private void Row(bool ok, string text, string remedy, bool critical = false, string tag = null)
         {
+            if (!ok) Problems++;
             if (_checklist.Children.Count > 0)
                 _checklist.Children.Add(new Border
                 {
@@ -457,8 +310,8 @@ namespace Marabook.App
                 });
             var red = critical && !ok;
             var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3), Tag = tag };
-            var icon = Icons.Make(ok ? "check-square-bold" : "warning-fill", 14,
-                ok ? (IBrush)Chrome.Ok : red ? Chrome.Danger : new SolidColorBrush(Color.FromRgb(230, 126, 34))) as Control;
+            var icon = ok ? Icons.Make("check-square-bold", 14, Chrome.Ok) as Control
+                : Alerts.Make(14, red ? AlertLevel.Blocking : AlertLevel.Check); // l'icône d'alerte commune (26/12)
             if (icon != null)
             {
                 icon.VerticalAlignment = VerticalAlignment.Top;

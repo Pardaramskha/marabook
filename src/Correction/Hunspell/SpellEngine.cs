@@ -193,6 +193,101 @@ namespace Marabook.Correction.Hunspell
             return false;
         }
 
+        // ---- le début d'un mot connu (24/12)
+
+        private string[] _sortedStems;
+        private int _longestStrip;
+        private readonly object _startsGate = new object();
+        // Les réponses déjà données : le correcteur repasse sur le même paragraphe à chaque frappe.
+        private readonly Dictionary<string, bool> _startsMemo = new Dictionary<string, bool>(StringComparer.Ordinal);
+
+        /// <summary>Ce fragment est-il le DÉBUT d'un mot connu (24/12, revue 2.0.0) — un radical du
+        /// dictionnaire, ou une forme qu'un suffixe tire d'un radical (« mangeaie » : manger +
+        /// « aient ») ? C'est ce qui distingue une parole coupée (« vraim… ») d'une faute collée à des
+        /// points de suspension (« hesita… »). Accents compris : « hesita » n'ouvre pas « hésitation ».
+        /// Un préfixe du dictionnaire (« centi » + mètre) peut précéder le tout.
+        /// N'est appelé que pour un mot INCONNU suivi de « … » : rien ne s'ajoute au chemin des
+        /// autres mots, et les radicaux ne sont triés qu'au premier appel.</summary>
+        public bool StartsKnown(string fragment)
+        {
+            if (string.IsNullOrEmpty(fragment)) return false;
+            var w = ApplyIconv(fragment);
+            lock (_startsGate)
+            {
+                if (_sortedStems == null)
+                {
+                    var sorted = new string[_stems.Count];
+                    _stems.Keys.CopyTo(sorted, 0);
+                    Array.Sort(sorted, StringComparer.Ordinal);
+                    foreach (var rule in _affix.Suffixes.Values)
+                        foreach (var entry in rule.Entries)
+                            if (entry.Strip.Length > _longestStrip) _longestStrip = entry.Strip.Length;
+                    _sortedStems = sorted;
+                }
+                bool known;
+                if (_startsMemo.TryGetValue(w, out known)) return known;
+                var lower = Lower(w);
+                known = StartsAffixed(w) || (lower != w && StartsAffixed(lower));
+                if (_startsMemo.Count >= 4096) _startsMemo.Clear();
+                _startsMemo[w] = known;
+                return known;
+            }
+        }
+
+        private bool StartsAffixed(string fragment)
+        {
+            if (StartsForm(fragment)) return true;
+            foreach (var rule in _affix.Prefixes.Values)
+                foreach (var entry in rule.Entries)
+                {
+                    if (entry.Append.Length == 0 || fragment.Length < entry.Append.Length + 2 || !fragment.StartsWith(entry.Append, StringComparison.Ordinal)) continue;
+                    if (StartsForm(entry.Strip + fragment.Substring(entry.Append.Length))) return true;
+                }
+            return false;
+        }
+
+        private int FirstStemFrom(string prefix)
+        {
+            int low = 0, high = _sortedStems.Length;
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                if (string.CompareOrdinal(_sortedStems[middle], prefix) < 0) low = middle + 1;
+                else high = middle;
+            }
+            return low;
+        }
+
+        private bool StartsForm(string fragment)
+        {
+            // Un radical commence ainsi.
+            var at = FirstStemFrom(fragment);
+            if (at < _sortedStems.Length && _sortedStems[at].StartsWith(fragment, StringComparison.Ordinal)) return true;
+            // Une forme fléchie : le fragment = la base d'un radical (le radical moins ce que le suffixe
+            // retire) + le début de ce que le suffixe ajoute.
+            for (var cut = fragment.Length - 1; cut >= 1; cut--)
+            {
+                var stemPart = fragment.Substring(0, cut);
+                var added = fragment.Substring(cut);
+                for (var i = FirstStemFrom(stemPart); i < _sortedStems.Length && _sortedStems[i].StartsWith(stemPart, StringComparison.Ordinal); i++)
+                {
+                    var stem = _sortedStems[i];
+                    var strip = stem.Length - cut;
+                    if (strip > _longestStrip) continue;
+                    foreach (var flags in _stems[stem])
+                        foreach (var flag in flags)
+                        {
+                            AffixRule rule;
+                            if (!_affix.Suffixes.TryGetValue(flag, out rule)) continue;
+                            foreach (var entry in rule.Entries)
+                                if (entry.Strip.Length == strip && entry.Append.StartsWith(added, StringComparison.Ordinal)
+                                    && stem.EndsWith(entry.Strip, StringComparison.Ordinal) && MatchesEnd(stem, entry.Condition)) return true;
+                        }
+                }
+            }
+            return false;
+        }
+
         /// <summary>Les RACINES qui acceptent ce mot (b45) : l'entrée exacte du
         /// dictionnaire, et les radicaux atteints par un SUFFIXE (pluriel,
         /// féminin, conjugaison : chevaux → cheval, répondit → répondre) —
@@ -215,6 +310,62 @@ namespace Marabook.Correction.Hunspell
                 return a.Length != b.Length ? a.Length.CompareTo(b.Length) : string.CompareOrdinal(a, b);
             });
             return result;
+        }
+
+        /// <summary>Ce mot peut-il être un VERBE (30/11) — un infinitif du
+        /// dictionnaire, ou une forme qu'un modèle de conjugaison tire d'un
+        /// infinitif (« répondant » : le nom, et aussi « répondre ») ? Le
+        /// dictionnaire range les modèles de conjugaison sous des drapeaux à
+        /// initiale minuscule (a0, tA, p+…), tout le reste (pluriels, féminins,
+        /// élisions) sous une majuscule ou avec une apostrophe. Le clic droit
+        /// s'en sert pour ne proposer « Conjuguer » que sur un verbe.</summary>
+        public bool IsVerbForm(string word)
+        {
+            if (string.IsNullOrEmpty(word)) return false;
+            var w = ApplyIconv(word);
+            if (VerbIn(w, false)) return true;
+            var shape = ShapeOf(w);
+            return (shape == Shape.Capitalized || shape == Shape.AllCaps) && VerbIn(Lower(w), true);
+        }
+
+        private static bool IsVerbFlag(string flag)
+        {
+            return flag != null && flag.Length == 2 && flag[0] >= 'a' && flag[0] <= 'z' && flag[1] != (char)39;
+        }
+
+        private bool VerbIn(string form, bool caseChanged)
+        {
+            List<string[]> sets;
+            if (_stems.TryGetValue(form, out sets))
+                foreach (var flags in sets)
+                {
+                    if (Has(flags, _affix.ForbiddenFlag) || Has(flags, _affix.NeedAffixFlag)) continue;
+                    if (caseChanged && Has(flags, _affix.KeepCaseFlag)) continue;
+                    foreach (var flag in flags) if (IsVerbFlag(flag)) return true;
+                }
+            foreach (var length in _suffixLengths)
+            {
+                if (length > form.Length) break;
+                List<AffixHit> hits;
+                if (!_suffixByAppend.TryGetValue(form.Substring(form.Length - length), out hits)) continue;
+                foreach (var hit in hits)
+                {
+                    if (!IsVerbFlag(hit.Rule.Flag)) continue;
+                    var stem = form.Substring(0, form.Length - length) + hit.Entry.Strip;
+                    if (stem.Length == 0 && !_affix.FullStrip) continue;
+                    if (!MatchesEnd(stem, hit.Entry.Condition)) continue;
+                    if (RequiresCircumfixPartner(hit.Entry)) continue;
+                    List<string[]> stemSets;
+                    if (!_stems.TryGetValue(stem, out stemSets)) continue;
+                    foreach (var flags in stemSets)
+                    {
+                        if (!Has(flags, hit.Rule.Flag) || Has(flags, _affix.ForbiddenFlag)) continue;
+                        if (caseChanged && Has(flags, _affix.KeepCaseFlag)) continue;
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private void CollectStems(string form, bool caseChanged, List<string> into)

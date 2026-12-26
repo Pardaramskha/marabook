@@ -51,6 +51,9 @@ namespace Marabook.App
         /// folio affiché et parité des marges miroir de la composition.</summary>
         public int FolioOffset;
 
+        /// <summary>Les figures numérotées des écrits qui précèdent dans le livre (B3 bis, 05/12).</summary>
+        public int FigureOffset;
+
         /// <summary>Décor en-tête/pied du document (fixé par la coquille à
         /// l'ouverture, recalculé après édition via le menu Gabarit).</summary>
         public PageDecor Decor;
@@ -87,7 +90,8 @@ namespace Marabook.App
         private Border _searchBar;
         private TextBox _searchBox, _replaceBox;
         private CheckBox _caseCheck;
-        private CheckBox _wholeWordCheck;
+        private ToggleButton _wholeWordCheck; // le bouton « Mot » du rail, plus une case (29/11)
+        private string _searchPrefill;        // la sélection posée dans le champ par Ctrl+F : pas de saut vers la première occurrence
         private PivotSearch.Match _searchCurrent; // résultat courant (composé)
         private TextBlock _searchInfo;
 
@@ -95,6 +99,10 @@ namespace Marabook.App
 
         // ---- correction (batch 26) : le pilote, ses signalements, son panneau
         private readonly Correction.CheckerHost _checkHost = new Correction.CheckerHost();
+        private DispatcherTimer _deferredTimer; // les réponses différées de la grammaire, une passe par battement (29/11)
+        private const int DeferredPassMs = 400, ScrollRestMs = 250;
+        private long _lastScrollTick;
+        private int _deferredPasses;
         private Correction.SpellChecker _spellChecker; // null sans dictionnaire
         private readonly Correction.RepetitionChecker _repetitionChecker = new Correction.RepetitionChecker();
         // b45 : les verbes de dialogue (incises), et la racine des mots pour
@@ -158,9 +166,12 @@ namespace Marabook.App
         private readonly object _suggestGate = new object();
         private readonly List<string> _suggestQueue = new List<string>();
         private readonly HashSet<string> _suggestSeen = new HashSet<string>();
+        private readonly HashSet<string> _suggestWanted = new HashSet<string>(); // les mots que le panneau AFFICHÉ attend (04/12)
         private bool _suggestWorkerRunning;
         private bool _suggestRepaintQueued;
         private Correction.Hunspell.SpellEngine _spellEngine; // null sans dico
+        /// <summary>Le moteur d'orthographe de l'éditeur (null sans dictionnaire) — pour relire tout un livre (« S'offrir un monde », 26/11).</summary>
+        internal Correction.Hunspell.SpellEngine SpellEngineForWorld { get { return _spellEngine; } }
         private Border _corrBar;
         private StackPanel _corrList;
         // Les catégories REPLIÉES du panneau (30/10, Rémi) : chaque papier se
@@ -175,6 +186,10 @@ namespace Marabook.App
         public event Action Edited; // any content or footnote change
         public event Action<string> LinkClicked; // Ctrl+click on a [[wiki link]]
         public event Action<LexiconEntry, bool> DefinitionRequested; // clic droit › « Afficher la définition » (18/09)
+        public event Action<string> ConjugateRequested;              // clic droit › « Conjuguer… » (20/11)
+        public event Action ReadAloudRequested;                      // clic droit › « Lire à voix haute » (21/11)
+        /// <summary>Le pont Grammalecte de l'éditeur : le conjugueur s'en sert aussi.</summary>
+        internal Correction.Grammalecte.GrammalecteBridge GrammarBridge { get { return _grammarBridge; } }
 
         public EditorView()
         {
@@ -285,12 +300,26 @@ namespace Marabook.App
                 // les synonymes prêts sont listés, les autres attendent le
                 // sous-menu « Synonymes » du même mot.
                 if (finding.Suggests == Correction.SuggestionSource.Spelling && _spellChecker != null)
-                    return _spellChecker.Suggestions(finding.Word);
+                    return Arranged(finding, _spellChecker.Suggestions(finding.Word));
                 return SuggestionsFor(finding, 8, false);
             };
             _checkHost.GlobalIgnored = Settings.AppSettings.ProofIgnored;
             _checkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
             _checkTimer.Tick += delegate { _checkTimer.Stop(); RunCheck(); };
+            // LES RÉPONSES DIFFÉRÉES, ESPACÉES (29/11/2026, Rémi : « soucis de performance en scrollant ») : la
+            // grammaire d'un long écrit répond par lots pendant de longues secondes, et chaque lot relançait
+            // une passe entière (signalements, panneau, bulles) — mesuré : 100 ms de gel par lot sur 250 pages,
+            // autant de saccades sous la molette. Une passe toutes les 400 ms au plus, et jamais pendant que la
+            // page défile : elle attend que la molette se pose.
+            _deferredTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(DeferredPassMs) };
+            _deferredTimer.Tick += delegate
+            {
+                if (Environment.TickCount64 - _lastScrollTick < ScrollRestMs) return; // au prochain battement
+                _deferredTimer.Stop();
+                _deferredRepaintQueued = false;
+                _deferredPasses++;
+                RunCheck(true);
+            };
             // Le différé (batch 29, lot A) : l'événement arrive sur un thread
             // du pool — UN passage Dispatcher par LOT de réponses, coalescé
             // par le drapeau (dix réponses rapprochées = une repeinture).
@@ -298,11 +327,7 @@ namespace Marabook.App
             {
                 if (_deferredRepaintQueued) return;
                 _deferredRepaintQueued = true;
-                Ui.Post(DispatcherPriority.Background, new Action(delegate
-                    {
-                        _deferredRepaintQueued = false;
-                        RunCheck(); // tout est en cache : passe quasi gratuite
-                    }));
+                Ui.Post(DispatcherPriority.Background, new Action(delegate { if (!_deferredTimer.IsEnabled) _deferredTimer.Start(); }));
             };
         }
 
@@ -343,15 +368,31 @@ namespace Marabook.App
                 // ni décor, ni folio, ni guides — quel que soit l'axe choisi.
                 var plain = _draftView || _calm;
                 _composed.FolioOffset = plain ? 0 : FolioOffset;
+                _composed.FigureOffset = plain ? 0 : FigureOffset;
                 _composed.Decor = plain ? null : Decor;
                 _composed.Attach(_item, _styles.EffectiveFor(_item), // le séparateur du livre, s'il en a un (22/09)
                     _calm ? CalmSetup(_pageSetup) : _draftView ? DraftSetup(_pageSetup) : _pageSetup,
                     _project);
+                SyncBaseline(_pageSetup); // le pas « auto » de CET écrit (06/12)
                 _composed.IsVisible = true;
                 _composed.SetFormattingMarks(_showMarks); // l'état du ¶ suit la surface
                 _composed.FocusSurface();
+                var perf = Perf.Begin();
                 RebuildAnnotationsPanel();
-                RunCheck(); // la surface composée s'ouvre vérifiée
+                Perf.End("ouverture : annotations", perf);
+                perf = Perf.Begin();
+                // La surface composée s'ouvre vérifiée. Un LONG écrit (24/12) se MONTRE d'abord : sa passe de
+                // correction (200 à 260 ms sur 250 pages) part juste après, quand la page est à l'écran — les
+                // ondulés et le panneau arrivent un instant plus tard, la mise en page n'en dépend pas.
+                if (_item.Document.Paragraphs.Count >= LongCheckParagraphs)
+                {
+                    var opened = _item;
+                    _findings = new List<Correction.Finding>();
+                    _composed.SetFindings(null);
+                    Ui.Post(DispatcherPriority.Background, new Action(delegate { if (_item == opened && ComposedActive) RunCheck(); }));
+                }
+                else RunCheck();
+                Perf.End("ouverture : correction", perf);
             }
             catch (Exception error)
             {
@@ -390,13 +431,16 @@ namespace Marabook.App
                     : Near(page.PageWidthMm, 148) ? 1
                     : Near(page.PageWidthMm, 216) && Near(page.PageHeightMm, 279) ? 2
                     : Near(page.PageWidthMm, 140) ? 3 : 4;
-                _columnsCombo.SelectedItem = Math.Max(1, Math.Min(3, page.Columns));
+                _columnsCombo.SelectedItem = page.ColumnCount;
+                SyncGutter(page);
+                SyncBaseline(page);
                 _guidesBtn.IsChecked = page.ShowMarginGuides;
+                _bleedBtn.IsChecked = page.ShowBleed;
                 _lineNumbersBtn.IsChecked = page.LineNumbers;
                 _folioBtn.IsChecked = page.FooterPageNumbers;
                 // Un écrit DE LIVRE (29/10, Rémi) : marges, taille et folio
-                // se règlent au niveau du livre (Gabarits & Format), l'onglet
-                // Gabarit aussi — grisés ici. Le Hors-livre garde la main.
+                // se règlent au niveau du livre (Gabarits & Format), l'en-tête
+                // et le pied de page aussi — grisés ici. Le Hors-livre garde la main.
                 var inBook = _item != null && _item.Kind == ItemKind.Text && !_item.IsInsideOutOfBook() && _item.EnclosingBook() != null;
                 if (_pageGrid != null)
                 {
@@ -405,10 +449,13 @@ namespace Marabook.App
                     ToolTip.SetTip(_pageGrid, inBook ? "Réglés au niveau du livre (Gabarits & Format)" : null);
                 }
                 _folioBtn.IsEnabled = !inBook;
-                if (_decorTab != null)
+                // L'en-tête et le pied de page (26/12) : leur section de Prépresse seule est grisée — l'aperçu,
+                // l'impression et l'export restent actifs.
+                if (_decorSection != null)
                 {
-                    _decorTab.IsEnabled = !inBook;
-                    if (inBook && _ribbonTabs != null && ReferenceEquals(_ribbonTabs.SelectedItem, _decorTab)) _ribbonTabs.SelectedIndex = 0;
+                    _decorSection.IsEnabled = !inBook;
+                    _decorSection.Opacity = inBook ? 0.55 : 1;
+                    ToolTip.SetTip(_decorSection, inBook ? "Réglés au niveau du livre (Gabarits & Format)" : null);
                 }
             }
             finally
@@ -490,7 +537,10 @@ namespace Marabook.App
                 // Une seconde après la dernière frappe (09/10) : la première
                 // occurrence de l'écrit est sélectionnée, sans Entrée.
                 _searchJump.Stop();
-                if (!string.IsNullOrEmpty(_searchBox.Text)) _searchJump.Start();
+                // La sélection posée par Ctrl+F (29/11) : on est DÉJÀ sur une occurrence, la vue ne bouge pas.
+                var prefilled = _searchPrefill != null && _searchPrefill == _searchBox.Text;
+                _searchPrefill = null;
+                if (!string.IsNullOrEmpty(_searchBox.Text) && !prefilled) _searchJump.Start();
             };
             _searchJump = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
             _searchJump.Tick += delegate { _searchJump.Stop(); JumpToFirstMatch(); };
@@ -509,13 +559,20 @@ namespace Marabook.App
             };
             panel.Children.Add(_caseCheck);
 
-            _wholeWordCheck = new CheckBox
+            // « Mot entier » : le bouton à bascule du panneau Recherche du rail (29/11, Rémi), plus une case.
+            _wholeWordCheck = new ToggleButton
             {
-                Content = "Mot entier",
+                Classes = { Marabook.App.Theme.Owned },
+                Content = new TextBlock { Text = "Mot", FontSize = 11 },
+                Padding = new Thickness(7, 1, 7, 1),
                 VerticalAlignment = VerticalAlignment.Center,
-                Foreground = Chrome.SoftText,
-                Margin = new Thickness(0, 0, 10, 0)
+                Margin = new Thickness(0, 0, 10, 0),
+                Focusable = false,
+                Tag = "search-whole-word",
+                [ToolTip.TipProperty] = "Mot entier"
             };
+            // Le compte suit la bascule, comme il suit la frappe.
+            _wholeWordCheck.IsCheckedChanged += delegate { if (_searchBar.IsVisible) { _searchCurrent = null; ShowSearchCount(); } };
             panel.Children.Add(_wholeWordCheck);
 
             var findPrevious = Buttons.Icon("previous", "Occurrence précédente", Buttons.Compact, Buttons.Look.Outline);
@@ -584,7 +641,7 @@ namespace Marabook.App
         {
             var panel = TabPanel();
             var footnote = BigSquare("footnote", "Note de bas de page",
-                "Insère un appel de note au curseur (" + Ui.Keys("Ctrl+Shift+N") + ") — la note "
+                Ui.WithKeys("Insère un appel de note au curseur", "insert-footnote") + " — la note "
                 + "s'édite en place, au bas de la page : cliquez-la, ou son appel");
             footnote.Click += delegate { InsertFootnote(); };
             panel.Children.Add(footnote);
@@ -598,7 +655,7 @@ namespace Marabook.App
             panel.Children.Add(VerticalRuleTall());
 
             var link = OneLine("connection", "Lien vers une fiche",
-                "Insère un [[lien]] vers une fiche ou un écrit (" + Ui.Keys("Ctrl+K") + ") : l'expression "
+                Ui.WithKeys("Insère un [[lien]] vers une fiche ou un écrit", "insert-link") + " : l'expression "
                 + "sélectionnée reste le texte du lien — " + Ui.CommandKey + "+clic sur le lien pour l'ouvrir");
             link.Click += delegate
             {
@@ -619,9 +676,28 @@ namespace Marabook.App
             panel.Children.Add(VerticalRuleTall());
 
             var pageBreak = OneLine("file-arrow-down-bold", "Saut de page",
-                "Commencer une nouvelle page au paragraphe du curseur (" + Ui.Keys("Ctrl+Return") + ")");
+                Ui.WithKeys("Commencer une nouvelle page au paragraphe du curseur", "page-break"));
             pageBreak.Click += delegate { InsertPageBreak(); };
             panel.Children.Add(pageBreak);
+            panel.Children.Add(VerticalRuleTall());
+
+            // LES BLOCS DE TEXTE (lot D, 05/12) : exergue, encadré, chapô — posés comme une image. Dans l'onglet
+            // Insertion : c'est du texte qu'on insère — l'onglet Image reste aux images.
+            var blocks = BigSquare("quotes", "Bloc de texte",
+                "Pose un bloc de texte au curseur — un exergue, un encadré ou un chapô — qui se place comme une image : on le glisse, on tire sa largeur, "
+                + "le texte courant le contourne. Son texte s'écrit dans le panneau de droite");
+            blocks.Tag = "image-block-insert";
+            var blocksMenu = new ContextMenu { Placement = PlacementMode.Bottom, PlacementTarget = blocks };
+            blocks.ContextMenu = blocksMenu;
+            foreach (var kind in TextBlocks.Kinds)
+            {
+                var chosen = kind;
+                var entry = new MenuItem { Header = TextBlocks.KindName(kind), Tag = "image-block-" + kind };
+                entry.Click += delegate { InsertTextBlock(chosen); };
+                blocksMenu.Items.Add(entry);
+            }
+            blocks.Click += delegate { Ui.ShowMenu(blocksMenu, blocks); };
+            panel.Children.Add(blocks);
             return panel;
         }
 
@@ -672,6 +748,13 @@ namespace Marabook.App
                 + "comparatif avant/après, puis application");
             dialogues.Click += delegate { RunDialogues(); };
             panel.Children.Add(dialogues);
+            // « Trimmer » (04/12, Rémi) : toutes les lignes vides de l'écrit, d'un coup.
+            var trimmer = BigSquare("scissors-bold", "Trimmer",
+                "Supprime toutes les lignes vides de l'écrit — utile après un import Word, où l'espace après "
+                + "un paragraphe devient souvent un saut de ligne. Annulable");
+            trimmer.Tag = "ribbon-trimmer";
+            trimmer.Click += delegate { RunTrimmer(); };
+            panel.Children.Add(trimmer);
             panel.Children.Add(VerticalRuleTall());
             var options = BigSquare("gear-six-bold", "Options",
                 "Préréglage (Imprimerie nationale, souple, minimal) et règles de la passe typographique");
@@ -701,6 +784,31 @@ namespace Marabook.App
             _formatTab = panel;
             return panel;
         }
+
+        /// <summary>« Trimmer » (04/12) : les lignes vides de l'écrit ouvert s'en vont, en un cran d'annulation
+        /// (et sous un instantané automatique, comme les passes). Rend le nombre de lignes retirées.</summary>
+        public int RunTrimmer()
+        {
+            if (_item == null || !ComposedActive) return 0;
+            int removed;
+            var kept = Trimmer.Kept(_item.Document, out removed);
+            if (removed <= 0)
+            {
+                if (!TrimmerQuietForProbe) MessageDialog.Show(Ui.OwnerOf(this), "Aucune ligne vide dans cet écrit.", "Trimmer", MessageButtons.OK, MessageIcon.Information);
+                return 0;
+            }
+            if (_project != null && SnapshotStore.GuardBeforeTypography(_project, _item, Settings.AppSettings.SnapshotCap) != null)
+            {
+                var taken = SnapshotsChanged;
+                if (taken != null) taken();
+            }
+            _composed.ReplaceParagraphs(kept);
+            RunCheck();
+            return removed;
+        }
+
+        /// <summary>Sonde : pas de fenêtre quand il n'y a rien à retirer.</summary>
+        internal bool TrimmerQuietForProbe;
 
         /// <summary>La passe : sur le pivot entier (jamais une sélection),
         /// comparatif, application en un cran d'annulation.</summary>
@@ -786,8 +894,8 @@ namespace Marabook.App
         {
             var panel = TabPanel();
             var annotate = BigSquare("add-annotation", "Annoter la sélection",
-                "Ancre un commentaire de révision au passage sélectionné "
-                + "(teinte or à l'écran, jamais imprimée)");
+                Ui.WithKeys("Ancre un commentaire de révision au passage sélectionné "
+                + "(teinte or à l'écran, jamais imprimée)", "add-annotation"));
             annotate.Click += delegate { CreateAnnotation(); };
             panel.Children.Add(annotate);
             panel.Children.Add(VerticalRuleTall());
@@ -808,8 +916,73 @@ namespace Marabook.App
                 Settings.AppSettings.Save();
                 ApplyAnnotationVisibility();
             };
-            panel.Children.Add(_annVisibleBtn);
+            // LES RELECTEURS (2.0.0, 02/12) : quand l'écrit porte des remarques rapatriées, ne montrer que
+            // les bulles d'un relecteur — ou que les siennes. La liste n'apparaît que s'il y en a.
+            _annAuthorCombo = new ComboBox
+            {
+                Tag = "annotation-author-filter",
+                MinWidth = 150,
+                MaxWidth = 190,
+                FontSize = 11,
+                IsVisible = false,
+                [ToolTip.TipProperty] = "Les bulles de tous, les vôtres seules, ou celles d'un relecteur"
+            };
+            _annAuthorCombo.SelectionChanged += delegate
+            {
+                if (_syncingAnnAuthors) return;
+                var index = _annAuthorCombo.SelectedIndex;
+                _annotationAuthor = index <= 0 ? null : index == 1 ? "" : (index - 2 < _annAuthors.Count ? _annAuthors[index - 2] : null);
+                RebuildAnnotationsPanel();
+            };
+            panel.Children.Add(Stacked(_annVisibleBtn, _annAuthorCombo));
             return panel;
+        }
+
+        private ComboBox _annAuthorCombo;
+        private bool _syncingAnnAuthors;
+        private readonly List<string> _annAuthors = new List<string>();
+        private string _annotationAuthor; // null = toutes ; "" = les miennes ; sinon celles de ce relecteur
+
+        internal ComboBox AnnotationAuthorFilterForProbe { get { return _annAuthorCombo; } }
+
+        /// <summary>Les relecteurs qui ont des remarques dans l'écrit ouvert ; la liste du ruban suit.</summary>
+        private void SyncAnnotationAuthors()
+        {
+            if (_annAuthorCombo == null) return;
+            var authors = new List<string>();
+            if (_item != null)
+                foreach (var annotation in _item.Document.Annotations)
+                    if (!string.IsNullOrEmpty(annotation.Author) && !authors.Contains(annotation.Author)) authors.Add(annotation.Author);
+            authors.Sort(StringComparer.CurrentCultureIgnoreCase);
+            var same = authors.Count == _annAuthors.Count;
+            for (var i = 0; same && i < authors.Count; i++) same = authors[i] == _annAuthors[i];
+            if (_annotationAuthor != null && _annotationAuthor.Length > 0 && !authors.Contains(_annotationAuthor)) { _annotationAuthor = null; same = false; }
+            _annAuthorCombo.IsVisible = authors.Count > 0;
+            if (same && _annAuthorCombo.ItemCount == authors.Count + 2) return;
+            _syncingAnnAuthors = true;
+            _annAuthors.Clear();
+            _annAuthors.AddRange(authors);
+            _annAuthorCombo.Items.Clear();
+            _annAuthorCombo.Items.Add("Toutes les annotations");
+            _annAuthorCombo.Items.Add("Les miennes");
+            foreach (var author in authors) _annAuthorCombo.Items.Add(author);
+            _annAuthorCombo.SelectedIndex = _annotationAuthor == null ? 0 : _annotationAuthor.Length == 0 ? 1 : authors.IndexOf(_annotationAuthor) + 2;
+            _syncingAnnAuthors = false;
+        }
+
+        private bool AnnotationShown(Annotation annotation)
+        {
+            if (_annotationAuthor == null) return true;
+            return (annotation.Author ?? "") == _annotationAuthor;
+        }
+
+        /// <summary>La couleur d'un relecteur dans la marge : toujours la même pour le même nom.</summary>
+        internal static Color ReaderColor(string name)
+        {
+            var palette = new[] { "#3F7FBF", "#B5553C", "#3E9B6E", "#8A5BB5", "#B98A1E", "#2F9AA0", "#C2567E", "#6C7A2E" };
+            var hash = 17;
+            foreach (var c in (name ?? "").ToLowerInvariant()) hash = unchecked(hash * 31 + c);
+            return Color.Parse(palette[(hash & 0x7FFFFFFF) % palette.Length]);
         }
 
         // ============================================================= correction (onglet)
@@ -895,6 +1068,23 @@ namespace Marabook.App
 
         public event Action<string, Correction.StyleReport> StyleReportReady;
         internal void ShowStyleReportForProbe() { ShowStyleReport(); }
+        internal void RunCheckForProbe() { RunCheck(); }
+        internal void IgnoreHereForProbe(Correction.Finding finding) { IgnoreHere(finding); }
+        internal void IgnoreInItemForProbe(Correction.Finding finding) { IgnoreInItem(finding); }
+        internal void IgnoreInProjectForProbe(Correction.Finding finding) { IgnoreInProject(finding); }
+        internal void IgnoreRuleForProbe(Correction.Finding finding) { IgnoreRule(finding); }
+        internal Control CorrectionPanelForProbe { get { return _corrBar; } }
+        internal Control FindingRowForProbe(Correction.Finding finding) { return BuildFindingRow(finding); }
+        internal void DeleteAnnotationForProbe(Annotation annotation) { DeleteAnnotation(annotation); }
+        /// <summary>Sonde (29/11) : une réponse différée qui arrive, comme du fil de la grammaire.</summary>
+        internal void DeferredArrivedForProbe()
+        {
+            if (_deferredRepaintQueued) return;
+            _deferredRepaintQueued = true;
+            if (!_deferredTimer.IsEnabled) _deferredTimer.Start();
+        }
+        internal int DeferredPassesForProbe { get { return _deferredPasses; } }
+        internal const int DeferredPassMsForProbe = DeferredPassMs;
 
         // ============================================================ correction
 
@@ -910,7 +1100,7 @@ namespace Marabook.App
         {
             _corrBar = new Border
             {
-                Background = Chrome.BarBgLight,
+                [!Border.BackgroundProperty] = Skin.SidePanelBinding,
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(1, 0, 0, 0),
                 Padding = new Thickness(12, 10, 12, 10)
@@ -939,8 +1129,20 @@ namespace Marabook.App
             {
                 if (await ProofOptionsDialog.Ask(Ui.OwnerOf(this))) RefreshProofing();
             };
-            head.Children.Add(options);
-            head.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 10, 0, 0) });
+            // « Liste des ignorés » (01/12/2026, Rémi) : à côté des options, tout ce que le correcteur
+            // tait pour cet écrit — et de quoi le réactiver. La rangée passe à la ligne dans un rail étroit.
+            var ignoredList = Buttons.IconText("list-dashes-bold", "Liste des ignorés",
+                "Ce que le correcteur ne signale plus — ici, dans cet écrit, dans le projet — et de quoi le réactiver",
+                Buttons.Compact, Buttons.Look.Outline);
+            ignoredList.Tag = "corr-ignored";
+            ignoredList.Click += async delegate { await ShowIgnoredList(); };
+            var headButtons = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+            options.Margin = new Thickness(0, 0, 6, 4);
+            ignoredList.Margin = new Thickness(0, 0, 0, 4);
+            headButtons.Children.Add(options);
+            headButtons.Children.Add(ignoredList);
+            head.Children.Add(headButtons);
+            head.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 6, 0, 0) });
             panel.Children.Add(head);
             _corrList = new StackPanel();
             panel.Children.Add(new ScrollViewer
@@ -1065,6 +1267,15 @@ namespace Marabook.App
             return before != '.' && before != '!' && before != '?' && before != '…' && before != ':';
         }
 
+        /// <summary>Les suggestions du moteur, rangées pour CE mot à CET endroit (01/12/2026) : voir SuggestionOrder.</summary>
+        private List<string> Arranged(Correction.Finding finding, List<string> suggestions)
+        {
+            var mid = false;
+            if (_item != null && _item.Document != null && finding.ParagraphIndex >= 0 && finding.ParagraphIndex < _item.Document.Paragraphs.Count)
+                mid = Correction.SuggestionOrder.MidSentence(PivotEdit.FlatText(_item.Document.Paragraphs[finding.ParagraphIndex]), finding.Start);
+            return Correction.SuggestionOrder.Arrange(finding.Word, suggestions, mid);
+        }
+
         private List<string> SuggestionsFor(Correction.Finding finding, int cap, bool requestMissing)
         {
             switch (finding.Suggests)
@@ -1072,7 +1283,7 @@ namespace Marabook.App
                 case Correction.SuggestionSource.Spelling:
                     if (_spellChecker == null) return new List<string>();
                     var cached = _spellChecker.CachedSuggestions(finding.Word);
-                    if (cached != null) return cached;
+                    if (cached != null) return Arranged(finding, cached);
                     if (requestMissing) QueueSuggestion(finding.Word, true);
                     return new List<string>();
                 case Correction.SuggestionSource.Synonyms:
@@ -1194,7 +1405,12 @@ namespace Marabook.App
         /// <summary>La passe de correction complète : pilote → ondulés →
         /// panneau. Synchrone sur le fil UI, coût mesuré 46 ms / 50 000 mots
         /// (C5) — bien en deçà du debounce de 600 ms qui l'appelle.</summary>
-        private void RunCheck()
+        private void RunCheck() { RunCheck(false); }
+
+        /// <summary>Au-delà de ce nombre de paragraphes, la passe d'ouverture attend que l'écrit soit montré (24/12).</summary>
+        internal const int LongCheckParagraphs = 600;
+
+        private void RunCheck(bool deferred)
         {
             if (_checkTimer != null) _checkTimer.Stop();
             if (_item == null || !ComposedActive
@@ -1205,9 +1421,13 @@ namespace Marabook.App
                 RebuildCorrectionPanel();
                 return;
             }
+            var perf = Perf.Begin();
             _findings = _checkHost.Run(_item.Document, _styles);
             _composed.SetFindings(_findings);
             RebuildCorrectionPanel();
+            Perf.End("correction : passe", perf);
+            // Une réponse différée (29/11) ne déplace aucune ligne : les bulles restent où elles sont.
+            if (deferred) return;
             // Les bulles suivent la recomposition (leurs lignes ont pu bouger
             // sous la frappe) — même debounce, jamais pendant la saisie en
             // bulle (garde anti-vol de focus).
@@ -1275,6 +1495,7 @@ namespace Marabook.App
             var start = false;
             lock (_suggestGate)
             {
+                if (front) _suggestWanted.Add(word); // le panneau l'attend : son arrivée le repeindra
                 if (_suggestSeen.Add(word))
                 {
                     if (front) _suggestQueue.Insert(0, word);
@@ -1290,12 +1511,29 @@ namespace Marabook.App
                     start = _suggestWorkerRunning = true;
             }
             if (start)
-                System.Threading.Tasks.Task.Factory.StartNew(SuggestWorker);
+            {
+                // Un fil À PART, sous la priorité normale (04/12, Rémi : « le chargement des suggestions au
+                // lancement ralentit pas mal ») : le préchauffage d'un projet entier, c'est des centaines de
+                // mots à quelques dizaines de ms chacun — il ne doit disputer le processeur ni au fil
+                // d'interface, ni au rendu, ni occuper un fil de la réserve commune.
+                var worker = new System.Threading.Thread(SuggestWorker)
+                {
+                    IsBackground = true,
+                    Priority = System.Threading.ThreadPriority.BelowNormal,
+                    Name = "suggestions"
+                };
+                worker.Start();
+            }
         }
 
         /// <summary>L'ouvrier de fond : dépile et chauffe le mémo du moteur
-        /// (immuable, verrouillé côté mémo). Une repeinture coalescée par
-        /// mot prêt — dix mots rapprochés, une reconstruction.</summary>
+        /// (immuable, verrouillé côté mémo). Le panneau n'est repeint que
+        /// pour un mot qu'il ATTEND (demandé en tête de file), et une fois
+        /// la file vide — sa ligne d'état s'éteint. Avant le 04/12, chaque mot
+        /// du préchauffage reconstruisait le panneau Correction sur le fil
+        /// d'interface, qu'il y figure ou non : des centaines de
+        /// reconstructions pour rien dans les secondes qui suivent
+        /// l'ouverture d'un projet.</summary>
         private void SuggestWorker()
         {
             while (true)
@@ -1306,15 +1544,19 @@ namespace Marabook.App
                     if (_suggestQueue.Count == 0)
                     {
                         _suggestWorkerRunning = false;
-                        return;
+                        _suggestWanted.Clear();
+                        break;
                     }
                     word = _suggestQueue[0];
                     _suggestQueue.RemoveAt(0);
                 }
                 try { _spellEngine.Suggest(word); }
                 catch { } // un mot pathologique se tait, la file continue
-                QueueCorrectionRepaint();
+                bool wanted;
+                lock (_suggestGate) wanted = _suggestWanted.Remove(word);
+                if (wanted) QueueCorrectionRepaint();
             }
+            QueueCorrectionRepaint(); // la file est vide : « suggestions en préparation… » s'efface
         }
 
         /// <summary>Le correcteur travaille (0.50.0, l'anneau d'activité de
@@ -1513,6 +1755,13 @@ namespace Marabook.App
         /// <summary>Le passage couvert par un signalement SANS Word (la
         /// grammaire vise une plage, pas un mot) — extrait du document
         /// vivant, borné à 40 caractères.</summary>
+        /// <summary>Le texte plat du paragraphe d’un signalement — l’ancre d’un « Ignorer ici » enregistré.</summary>
+        private string ParagraphTextOf(Correction.Finding finding)
+        {
+            if (_item == null || finding.ParagraphIndex < 0 || finding.ParagraphIndex >= _item.Document.Paragraphs.Count) return null;
+            return PivotEdit.FlatText(_item.Document.Paragraphs[finding.ParagraphIndex]);
+        }
+
         private string ExcerptOf(Correction.Finding finding)
         {
             if (_item == null || finding.ParagraphIndex < 0
@@ -1602,7 +1851,17 @@ namespace Marabook.App
                     var apply = SmallButton(replacement,
                         delegate { _composed.ApplySuggestion(findingRef, replacement); });
                     TightenButton(apply);
-                    ToolTip.SetTip(apply, "Remplacer par « " + replacement + " »");
+                    // Une correction qui ne se voit pas (une espace à poser, un caractère à ôter —
+                    // 30/11, Rémi) : UNE COCHE qui corrige sur-le-champ, pas un bouton vide.
+                    var unseen = Ui.UnseenSuggestion(replacement);
+                    if (unseen != null)
+                    {
+                        apply.Content = Icons.Check(12, Chrome.Ink);
+                        apply.MinWidth = 30;
+                        apply.Tag = "corr-fix";
+                        ToolTip.SetTip(apply, "Corriger : " + unseen);
+                    }
+                    else ToolTip.SetTip(apply, "Remplacer par « " + replacement + " »");
                     row.Children.Add(apply);
                 }
                 content.Children.Add(row);
@@ -1623,11 +1882,7 @@ namespace Marabook.App
                 ToolTip.SetTip(learn, "« " + finding.Word + " » a l'air d'un nom propre : l'apprendre au dictionnaire du projet, avec sa nature");
                 actions.Children.Add(learn);
             }
-            var ignore = SmallButton("Ignorer", Chrome.Warn, delegate
-            {
-                _checkHost.IgnoreHere(actionRef);
-                RunCheck();
-            });
+            var ignore = SmallButton("Ignorer", Chrome.Warn, delegate { IgnoreHere(actionRef); });
             TightenButton(ignore);
             ignore.Tag = "corr-ignore";
             ToolTip.SetTip(ignore, "Taire ce signalement, ici seulement");
@@ -1635,12 +1890,7 @@ namespace Marabook.App
             var itemKey = Correction.CheckerHost.ItemKey(finding);
             if (itemKey != null)
             {
-                var everywhere = SmallButton("Ignorer partout", Chrome.Warn, delegate
-                {
-                    _checkHost.IgnoreInItem(actionRef);
-                    NotifyEdited(); // la liste de l'écrit vit dans le .plot (v44)
-                    RunCheck();
-                });
+                var everywhere = SmallButton("Ignorer partout", Chrome.Warn, delegate { IgnoreInItem(actionRef); });
                 TightenButton(everywhere);
                 everywhere.Tag = "corr-ignore-item";
                 ToolTip.SetTip(everywhere, itemKey.StartsWith(Correction.CheckerHost.RulePrefix, StringComparison.Ordinal)
@@ -1799,9 +2049,12 @@ namespace Marabook.App
         /// <summary>Résout/rouvre : la teinte s'éteint ou revient, l'ancre reste.</summary>
         private void ToggleAnnotationResolved(Annotation annotation)
         {
+            if (ComposedActive) _composed.PushUndoPoint(false); // Ctrl+Z rend l'état d'avant (21/11)
             annotation.Resolved = !annotation.Resolved;
             if (ComposedActive) _composed.RefreshAnnotation(annotation.Id);
             NotifyEdited();
+            _forceBubbleRebuild = true;   // la bulle a le clavier (son bouton) : elle se rebâtit quand même, « Rouvrir » à la place
+            _focusBubbleRequested = true; // …et le rend à son champ, pour se replier quand on la quitte
             RebuildAnnotationsPanel();
         }
 
@@ -1809,9 +2062,12 @@ namespace Marabook.App
         private void DeleteAnnotation(Annotation annotation)
         {
             if (_activeBubbleId == annotation.Id) _activeBubbleId = null;
-            _item.Document.Annotations.Remove(annotation);
+            // Les ancres d'abord : leur cran d'annulation garde encore le commentaire (21/11),
+            // Ctrl+Z rend donc l'annotation entière, pas ses seules ancres.
             if (ComposedActive) _composed.ClearAnnotation(annotation.Id);
+            _item.Document.Annotations.Remove(annotation);
             NotifyEdited();
+            _forceBubbleRebuild = true;
             RebuildAnnotationsPanel();
         }
 
@@ -1828,6 +2084,7 @@ namespace Marabook.App
         /// disparu au B.4 : l'édition vit dans les bulles).</summary>
         public void RebuildAnnotationsPanel()
         {
+            SyncAnnotationAuthors();
             // Les annotations s'éditent dans leurs bulles, à droite des pages.
             // Cette méthode — appelée par tous les chemins historiques —
             // reprogramme les bulles après le layout (la géométrie des pages
@@ -1843,9 +2100,13 @@ namespace Marabook.App
         private bool _focusBubbleRequested; // création : champ prêt à la frappe
         private TextBox _activeBubbleEditor;
 
+        private bool _forceBubbleRebuild; // Résoudre / Supprimer : la bulle se rebâtit même si elle a le clavier (29/11)
+
         private void RebuildAnnotationBubbles()
         {
-            RebuildAnnotationBubbles(false);
+            var force = _forceBubbleRebuild;
+            _forceBubbleRebuild = false;
+            RebuildAnnotationBubbles(force);
         }
 
         /// <summary>Reconstruit les bulles de commentaire à droite des pages.
@@ -1854,24 +2115,28 @@ namespace Marabook.App
         /// outre la garde anti-vol de focus (dépliage/repli volontaire).</summary>
         private void RebuildAnnotationBubbles(bool force)
         {
+            var perf = Perf.Begin();
+            try { RebuildAnnotationBubblesCore(force); }
+            finally { Perf.End("annotations : bulles", perf); }
+            PlaceAnnotateFloat(); // la couche vient d'être vidée : le bouton « Annoter » y revient (02/12)
+            Ui.Post(DispatcherPriority.Loaded, new Action(UpdateRulers)); // la colonne a pu changer de largeur
+        }
+
+        private void RebuildAnnotationBubblesCore(bool force)
+        {
             if (_composed == null) return;
             var layer = _composed.AnnotationBubbleLayer;
-            // Ne pas voler le focus d'une bulle en cours de frappe.
+            // Ne pas voler le focus d'une bulle en cours de frappe — ni la rebâtir sous un bouton qu'on
+            // est en train de cliquer (29/11) : une passe de correction tombée entre la pression et le
+            // relâchement remplaçait « Résoudre » par un jumeau, et le clic se perdait.
             if (!force)
                 foreach (var child in layer.Children)
                 {
                     var host = child as Border;
-                    if (host == null) continue;
-                    var panel = host.Child as StackPanel;
-                    if (panel == null) continue;
-                    foreach (var inner in panel.Children)
-                    {
-                        var focused = inner as TextBox;
-                        if (focused != null && focused.IsFocused) return;
-                    }
+                    if (host != null && Ui.FocusWithin(host)) return;
                 }
             layer.Children.Clear();
-            layer.Width = 0;
+            layer.Width = FloatRoom(); // la place du bouton « Annoter », à demeure : la colonne ne bouge pas quand il paraît (02/12)
             _activeBubbleEditor = null;
             if (_item == null || _calm || !ComposedActive
                 || !Settings.AppSettings.ShowAnnotations) return;
@@ -1883,13 +2148,15 @@ namespace Marabook.App
             var pageRight = _composed.PagesRightX();
             if (pageRight <= 0) return;
 
+            var anchors = _composed.AnnotationAnchorYs(); // toutes les ancres en une traversée (29/11)
             var lastBottom = 0.0;
             foreach (var id in order)
             {
                 var annotation = _item.Document.FindAnnotation(id);
                 if (annotation == null) continue;
-                var y = _composed.AnnotationAnchorY(id); // en colonne
-                if (y < 0) continue;
+                if (!AnnotationShown(annotation)) continue; // le filtre par relecteur (02/12)
+                double y; // en colonne
+                if (!anchors.TryGetValue(id, out y) || y < 0) continue;
                 y = Math.Max(y, lastBottom + 6);
 
                 var bubble = BuildAnnotationBubble(annotation, gold, bubbleWidth, layer);
@@ -1941,6 +2208,22 @@ namespace Marabook.App
         {
             var active = annotation.Id == _activeBubbleId;
             var panel = new StackPanel();
+            // Une remarque de relecture (2.0.0, 02/12) : qui l'a écrite — chaque relecteur sa couleur —
+            // et sa nature ; le liseré de la bulle prend la couleur du relecteur.
+            var fromReader = !string.IsNullOrEmpty(annotation.Author);
+            if (fromReader || ReviewKinds.Known(annotation.Kind))
+            {
+                var who = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 2), Tag = "annotation-origin" };
+                if (fromReader)
+                {
+                    var readerBrush = new SolidColorBrush(ReaderColor(annotation.Author));
+                    gold = readerBrush;
+                    who.Children.Add(new TextBlock { Text = annotation.Author, Foreground = readerBrush, FontSize = 10, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 110 });
+                }
+                if (ReviewKinds.Known(annotation.Kind))
+                    who.Children.Add(new TextBlock { Text = (fromReader ? "  ·  " : "") + ReviewKinds.Label(annotation.Kind), Foreground = Chrome.SoftText, FontSize = 10 });
+                panel.Children.Add(who);
+            }
             var excerptText = AnnotatedTextLive(annotation.Id).Trim();
             if (excerptText.Length > 36) excerptText = excerptText.Substring(0, 36) + "…";
             var excerpt = new TextBlock
@@ -1970,6 +2253,8 @@ namespace Marabook.App
                 };
                 comment.TextChanged += delegate
                 {
+                    if (annotation.Text == (comment.Text ?? "")) return; // la pose du texte à l'ouverture de la bulle
+                    if (ComposedActive) _composed.PushUndoPoint(true); // les frappes rapprochées : un seul cran (21/11)
                     annotation.Text = comment.Text;
                     NotifyEdited();
                 };
@@ -1984,11 +2269,17 @@ namespace Marabook.App
                 var resolve = SmallButton(annotation.Resolved ? "Rouvrir" : "Résoudre",
                     delegate { ToggleAnnotationResolved(annotation); });
                 resolve.FontSize = 10;
+                // LE CLAVIER RESTE DANS LA BULLE (29/11/2026, Rémi : « on ne peut plus résoudre ou supprimer les
+                // annotations ») : ces boutons ne prenaient pas le clavier (Buttons.Dress), la pression de la
+                // souris l'envoyait donc à la page — la bulle, le croyant parti, se repliait AVANT le
+                // relâchement, et le clic tombait dans le vide. Eux le prennent : il ne quitte pas la bulle.
+                resolve.Focusable = true;
                 ToolTip.SetTip(resolve, annotation.Resolved ? "Réactiver l'annotation" : "Marquer comme traitée");
                 buttons.Children.Add(resolve);
                 var remove = SmallButton("Supprimer",
                     delegate { DeleteAnnotation(annotation); });
                 remove.FontSize = 10;
+                remove.Focusable = true;
                 ToolTip.SetTip(remove, "Supprimer le commentaire");
                 buttons.Children.Add(remove);
                 panel.Children.Add(buttons);
@@ -2079,22 +2370,19 @@ namespace Marabook.App
                 if (handler != null) handler(_marksBtn.IsChecked == true);
             };
             _composed.NoteEditingStarted += delegate(string id) { _lastNoteId = id; };
-            _composed.FindingIgnoreHere += delegate(Correction.Finding finding)
+            _composed.FindingIgnoreHere += IgnoreHere;
+            _composed.FindingIgnoreProject += IgnoreInProject;
+            _composed.FindingIgnoreRule += IgnoreRule;
+            // « Conjuguer » ne se propose que sur un verbe (30/11) : le dictionnaire le sait.
+            _composed.VerbLookup = delegate(string word)
             {
-                _checkHost.IgnoreHere(finding);
-                RunCheck();
+                var engine = Correction.SpellDictionary.Default;
+                return engine == null || engine.IsVerbForm(word);
             };
-            _composed.FindingIgnoreProject += delegate(Correction.Finding finding)
+            _composed.HistoryStepped += delegate(bool undone, string label, string detail)
             {
-                _checkHost.IgnoreInProject(finding.Word);
-                NotifyEdited(); // la liste d'ignorés du projet est persistée
-                RunCheck();
-            };
-            _composed.FindingIgnoreRule += delegate(Correction.Finding finding)
-            {
-                _checkHost.IgnoreRule(finding.RuleId);
-                NotifyEdited(); // Project.IgnoredRules vit dans le .plot (v10)
-                RunCheck();     // filtré après cache : aucune invalidation
+                var handler = HistoryStepped;
+                if (handler != null) handler(undone, label, detail);
             };
             _composed.LinkClicked += delegate(string title)
             {
@@ -2111,6 +2399,8 @@ namespace Marabook.App
                 var handler = LinksChanged;
                 if (handler != null) handler();
             };
+            _composed.ConjugateRequested += delegate(string word) { var handler = ConjugateRequested; if (handler != null) handler(word); };
+            _composed.ReadAloudRequested += delegate { var handler = ReadAloudRequested; if (handler != null) handler(); };
             _composed.DefinitionRequested += delegate(LexiconEntry entry, bool projectScope)
             {
                 var handler = DefinitionRequested;
@@ -2123,6 +2413,7 @@ namespace Marabook.App
             };
             _composed.SelectionStateChanged += delegate
             {
+                PlaceAnnotateFloat(); // le raccourci d'annotation suit la sélection (02/12)
                 SyncTrackingBox();
                 SyncToolbarComposed();
                 SyncImageTab(); // l'onglet Image suit l'image sélectionnée (0.50.0)
@@ -2142,6 +2433,9 @@ namespace Marabook.App
                 if (handler != null) handler();
             };
             _composed.ImageAnnotateRequested += CreateAnnotation; // menu contextuel de l'image
+            _composed.ImageReplaceRequested += ReplaceSelectedImage;
+            _composed.ImageActivated += delegate { var activated = ImageActivated; if (activated != null) activated(); };
+            _composed.ImageSlotActivated += ReplaceSelectedImage; // un emplacement vide : le double-clic choisit son image (lot D)
             _composed.ImageSaveRequested += delegate
             {
                 var handler = ImageSaveRequested;
@@ -2172,7 +2466,9 @@ namespace Marabook.App
             };
             centerHost.Children.Add(_rulerV);
             centerHost.Children.Add(_rulerH);
-            _composed.ScrollChanged += delegate { UpdateRulers(); };
+            BuildFloating(centerHost); // « Retour en haut » et « Annoter » (02/12)
+            _composed.ScrollChanged += delegate { _lastScrollTick = Environment.TickCount64; UpdateRulers(); SyncTopFloat(); };
+            _composed.PanShiftChanged += delegate { UpdateRulers(); SyncCentreFloat(); }; // la page tirée dans le vide (11/12)
             Children.Add(centerHost); // last child fills the remaining space
 
             AddHandler(PointerWheelChangedEvent, delegate(object sender, PointerWheelEventArgs e)
@@ -2196,11 +2492,19 @@ namespace Marabook.App
 
         /// <summary>Applies the project's page setup to the editing surface:
         /// paper size, real margins, optional margin guides, hyphenation.</summary>
+        /// <summary>La page de l'écrit qu'on S'APPRÊTE à charger (24/12) : retenue, sans recomposer celui qui
+        /// est encore attaché — LoadItem, appelé juste après, compose le nouveau avec elle.</summary>
+        public void SetPageSetupForLoad(PageSetup setup)
+        {
+            if (setup != null) _pageSetup = setup;
+        }
+
         public void ApplyPageSetup(PageSetup setup)
         {
             if (setup != null) _pageSetup = setup;
             SyncPageTab();
             if (ComposedActive) _composed.RefreshComposition();
+            SyncBaseline(_pageSetup); // le pas « auto » se relit sur la composition neuve
         }
 
         /// <summary>Toggles a manual page break above the caret's paragraph.</summary>
@@ -2298,6 +2602,9 @@ namespace Marabook.App
             _item = item;
             // « Ignorer partout » vit avec CET écrit (v44, 30/10).
             _checkHost.ItemIgnored = item != null ? item.ProofIgnored : new List<string>();
+            // Les « ignorés ici » enregistrés (01/12) ; ceux dont le paragraphe a été récrit depuis n’ont plus rien à taire.
+            if (item != null && item.Document != null) ProofSpot.Prune(item.ProofHere, item.Document);
+            _checkHost.ItemHere = item != null ? item.ProofHere : new List<ProofSpot>();
             RefreshStyleCombo(); // les styles de CET écrit (portées, 22/09)
             SyncPageTab();
             HideSearch();
@@ -2306,6 +2613,7 @@ namespace Marabook.App
             // dès l'ouverture.
             SyncToolbarComposed();
             Ui.Post(DispatcherPriority.Loaded, new Action(UpdateRulers));
+            Ui.Post(DispatcherPriority.Background, new Action(SyncTopFloat));
         }
 
         /// <summary>Re-renders the current item (after the style sheet changed).</summary>
@@ -2313,8 +2621,10 @@ namespace Marabook.App
         {
             if (_item == null || !ComposedActive) return;
             _composed.FolioOffset = FolioOffset;
+            _composed.FigureOffset = FigureOffset;
             _composed.Decor = Decor;
             _composed.Attach(_item, _styles.EffectiveFor(_item), _pageSetup, _project); // recompose, avec le séparateur du livre (28/09)
+            SyncBaseline(_pageSetup); // le pas « auto » suit les styles (06/12)
         }
 
         /// <summary>Detaches the editor from its item (selection moved to a
@@ -2323,6 +2633,7 @@ namespace Marabook.App
         {
             _item = null;
             _checkHost.ItemIgnored = new List<string>();
+            _checkHost.ItemHere = new List<ProofSpot>();
             if (_composed != null)
             {
                 _composed.Detach();
@@ -2334,6 +2645,7 @@ namespace Marabook.App
             SyncPageTab();
             RebuildAnnotationsPanel();
             HideSearch();
+            SyncTopFloat();
         }
 
         public void FocusEditor()
@@ -2341,17 +2653,203 @@ namespace Marabook.App
             if (ComposedActive) _composed.FocusSurface();
         }
 
+        // ============================================================ ignorer, et le défaire (30/11)
+
+        /// <summary>Un Ctrl+Z ou un Ctrl+Y de l'écrit a rendu autre chose que
+        /// du texte (30/11) : (défait ?, nature, détail) — la fenêtre notifie.</summary>
+        public event Action<bool, string, string> HistoryStepped;
+
+        /// <summary>UN « IGNORER » QUI S'ANNULE (30/11, Rémi) : le geste prend
+        /// un cran dans la pile de l'écrit — Ctrl+Z le défait (le signalement
+        /// revient), Ctrl+Y le refait, et la fenêtre le dit. persisted : la
+        /// liste touchée vit dans le .plot, le projet est donc modifié.</summary>
+        private void IgnoreUndoable(string label, string undone, string redone, bool persisted, Action apply, Action revert)
+        {
+            if (ComposedActive)
+                _composed.PushSideUndo(label, undone, redone, delegate(bool undo)
+                {
+                    if (undo) revert(); else apply();
+                    if (persisted) NotifyEdited();
+                    RunCheck();
+                });
+            apply();
+            if (persisted) NotifyEdited();
+            RunCheck(); // filtré après cache : aucune invalidation
+        }
+
+        private static string Quoted(Correction.Finding finding, string excerpt)
+        {
+            var text = finding.Word.Length > 0 ? finding.Word : excerpt;
+            return "« " + text + " »";
+        }
+
+        /// <summary>« Ignorer » / « Ignorer ici » : ce signalement précis, ENREGISTRÉ avec l’écrit (01/12/2026, Rémi).</summary>
+        private void IgnoreHere(Correction.Finding finding)
+        {
+            var excerpt = ExcerptOf(finding);
+            var owner = _item; // la « Liste des ignorés » le rangera sous cet écrit
+            var what = Quoted(finding, excerpt);
+            IgnoreUndoable("Signalement ignoré", what + " est de nouveau signalé.", what + " n'est plus signalé ici.", true,
+                delegate { _checkHost.IgnoreHere(finding, owner, excerpt, ParagraphTextOf(finding)); },
+                delegate { _checkHost.UnignoreHere(finding); });
+        }
+
+        /// <summary>« Ignorer … dans ce projet » : le mot, dans tout le projet.</summary>
+        private void IgnoreInProject(Correction.Finding finding)
+        {
+            var word = finding.Word;
+            IgnoreUndoable("Mot ignoré dans le projet", "« " + word + " » est de nouveau signalé dans le projet.", "« " + word + " » n'est plus signalé dans le projet.", true,
+                delegate { _checkHost.IgnoreInProject(word); },
+                delegate { _checkHost.UnignoreInProject(word); });
+        }
+
+        /// <summary>« Ignorer cette règle » : la règle, dans tout le projet.</summary>
+        private void IgnoreRule(Correction.Finding finding)
+        {
+            var rule = finding.RuleId;
+            var message = finding.Message.Length > 90 ? finding.Message.Substring(0, 90) + "…" : finding.Message;
+            IgnoreUndoable("Règle ignorée", "La règle est de nouveau signalée : " + message, "La règle n'est plus signalée : " + message, true,
+                delegate { _checkHost.IgnoreRule(rule); },
+                delegate { _checkHost.UnignoreRule(rule); });
+        }
+
+        /// <summary>« Ignorer partout » : le mot (ou la règle) dans CET écrit.</summary>
+        private void IgnoreInItem(Correction.Finding finding)
+        {
+            var key = Correction.CheckerHost.ItemKey(finding);
+            if (key == null) return;
+            var isRule = key.StartsWith(Correction.CheckerHost.RulePrefix, StringComparison.Ordinal);
+            var what = isRule ? "La règle" : "« " + key + " »";
+            IgnoreUndoable(isRule ? "Règle ignorée dans cet écrit" : "Mot ignoré dans cet écrit",
+                what + (isRule ? " est de nouveau signalée dans cet écrit." : " est de nouveau signalé dans cet écrit."),
+                what + (isRule ? " n'est plus signalée dans cet écrit." : " n'est plus signalé dans cet écrit."), true,
+                delegate { _checkHost.IgnoreInItem(finding); },
+                delegate { _checkHost.UnignoreInItem(key); });
+        }
+
+        // ============================================================ la liste des ignorés (01/12/2026)
+
+        private Task ShowIgnoredList()
+        {
+            return IgnoredListDialog.Show(Ui.OwnerOf(this), _item == null ? null : _item.Title, IgnoredEntries);
+        }
+
+        /// <summary>Le nom d'une règle ignorée : les trois indices de style ont le leur, une règle de
+        /// grammaire n'a que son identifiant.</summary>
+        private static string RuleName(string ruleId)
+        {
+            if (ruleId == Correction.Grammalecte.StyleChecker.AdverbRule) return "Adverbes en -ment";
+            if (ruleId == Correction.Grammalecte.StyleChecker.DullVerbRule) return "Verbes ternes";
+            if (ruleId == Correction.DialogueChecker.Rule) return "Verbes de dialogue";
+            if (ruleId == "spelling") return "Orthographe";
+            return "Règle « " + ruleId + " »";
+        }
+
+        /// <summary>Après une réactivation : la liste touchée s'enregistre (le .plot, ou les réglages) et la passe rejoue.</summary>
+        private void AfterRestore(bool project, bool settings)
+        {
+            if (project) NotifyEdited();
+            if (settings) Settings.AppSettings.Save();
+            RunCheck(); // filtré après cache : aucune invalidation
+        }
+
+        /// <summary>Tout ce qui est ignoré pour l'écrit ouvert, par portée — les lignes de la fenêtre.</summary>
+        internal List<IgnoredListDialog.Entry> IgnoredEntries()
+        {
+            var entries = new List<IgnoredListDialog.Entry>();
+            var host = _checkHost;
+            // — Ici : les signalements tus un à un dans cet écrit, enregistrés avec lui.
+            foreach (var spot in new List<ProofSpot>(host.ItemHere))
+            {
+                var spotRef = spot;
+                var shown = spot.Word.Length > 0 ? spot.Word : spot.Excerpt;
+                var at = _item != null ? spot.ParagraphIn(_item.Document) : -1;
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeHere,
+                    Label = "« " + shown + " »" + (at >= 0 ? " — paragraphe " + (at + 1) : ""),
+                    Detail = spot.Message,
+                    Restore = delegate { host.UnignoreSpot(spotRef); AfterRestore(true, false); }
+                });
+            }
+            // — Dans tout l'écrit : des mots, des règles (« règle:id »).
+            foreach (var key in new List<string>(host.ItemIgnored))
+            {
+                var keyRef = key;
+                var isRule = key.StartsWith(Correction.CheckerHost.RulePrefix, StringComparison.Ordinal);
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeItem,
+                    Label = isRule ? RuleName(key.Substring(Correction.CheckerHost.RulePrefix.Length)) : "« " + key + " »",
+                    Detail = isRule ? "Une règle" : "Un mot",
+                    Restore = delegate { host.UnignoreInItem(keyRef); AfterRestore(true, false); }
+                });
+            }
+            // — Dans tout le projet : des mots, puis des règles.
+            foreach (var word in new List<string>(host.ProjectIgnored))
+            {
+                var wordRef = word;
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeProject,
+                    Label = "« " + word + " »",
+                    Detail = "Un mot",
+                    Restore = delegate { host.UnignoreInProject(wordRef); AfterRestore(true, false); }
+                });
+            }
+            foreach (var rule in new List<string>(host.IgnoredRules))
+            {
+                var ruleRef = rule;
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeProject,
+                    Label = RuleName(rule),
+                    Detail = "Une règle",
+                    Restore = delegate { host.UnignoreRule(ruleRef); AfterRestore(true, false); }
+                });
+            }
+            // — Dans tous les projets.
+            foreach (var word in new List<string>(host.GlobalIgnored))
+            {
+                var wordRef = word;
+                entries.Add(new IgnoredListDialog.Entry
+                {
+                    Scope = IgnoredListDialog.ScopeEverywhere,
+                    Label = "« " + word + " »",
+                    Detail = "Un mot",
+                    Restore = delegate { host.UnignoreEverywhere(wordRef); AfterRestore(false, true); }
+                });
+            }
+            return entries;
+        }
+
         /// <summary>Text undo/redo, claimed by the composed surface when it
         /// holds the item. Lets the window's Ctrl+Z / Ctrl+Y route to the
         /// text first and to the Binder history otherwise.</summary>
+        /// <summary>Ce que TryUndo et TryRedo feraient, sans le faire (l'état du menu Édition, 24/12).</summary>
+        public bool CanUndo { get { return _item != null && ComposedActive && !_composed.ReadOnly && _composed.CanUndo; } }
+        public bool CanRedo { get { return _item != null && ComposedActive && !_composed.ReadOnly && _composed.CanRedo; } }
+
         public bool TryUndo()
         {
-            return _item != null && ComposedActive && _composed.Undo();
+            if (_item == null || !ComposedActive || !_composed.Undo()) return false;
+            AfterHistoryStep();
+            return true;
         }
 
         public bool TryRedo()
         {
-            return _item != null && ComposedActive && _composed.Redo();
+            if (_item == null || !ComposedActive || !_composed.Redo()) return false;
+            AfterHistoryStep();
+            return true;
+        }
+
+        /// <summary>Un Ctrl+Z ou un Ctrl+Y a pu rendre ou reprendre une
+        /// annotation (21/11) : les bulles sont refaites sur celles du document.</summary>
+        private void AfterHistoryStep()
+        {
+            if (_activeBubbleId != null && _item.Document.FindAnnotation(_activeBubbleId) == null) _activeBubbleId = null;
+            RebuildAnnotationsPanel();
         }
 
         /// <summary>Un Ctrl+Z (ou Ctrl+Y) a rendu une feuille de styles : la
@@ -2508,19 +3006,23 @@ namespace Marabook.App
             {
                 Title = "Insérer une image",
                 AllowMultiple = false,
-                FileTypeFilter = new[] { new FilePickerFileType("Images") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp" } } }
+                FileTypeFilter = new[] { new FilePickerFileType("Images") { Patterns = Exchange.ImportedImages.Patterns() } }
             });
             var fileName = picked == null || picked.Count == 0 ? null : picked[0].TryGetLocalPath();
             if (fileName == null || _item == null || _project == null) return;
             try
             {
                 var info = new System.IO.FileInfo(fileName);
-                if (info.Length > 20 * 1024 * 1024)
-                    throw new InvalidOperationException("image de plus de 20 Mo — réduisez-la d'abord.");
+                if (info.Length > Exchange.ImportedImages.MaxBytes)
+                    throw new InvalidOperationException("image de plus de 150 Mo — réduisez-la d'abord.");
                 var bytes = System.IO.File.ReadAllBytes(fileName);
-                var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(fileName)); // 1.0.6
+                if (ImageImport.UnreadableAdvice(bytes) != null) throw new InvalidOperationException(ImageImport.UnreadableAdvice(bytes));
+                // L'image d'un écrit entre FIDÈLE : à sa pleine définition (lot A des images, 05/12).
+                var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(fileName), true);
                 if (edited == null || _item == null || _project == null) return;
-                var id = _project.AddImage(edited.Bytes, edited.Extension);
+                var id = _project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension);
+                // Le lien à son fichier (lot E, 07/12), si l'auteur le veut — sauf recadrée ou pivotée à l'entrée : le fichier n'est plus l'image.
+                if (ReferenceEquals(edited.Bytes, bytes)) MainWindow.NoteImageSource(_project, id, fileName);
                 if (!ComposedActive) return;
                 // L'image naît attachée à sa ligne, centrée, réduite à la
                 // colonne, et sélectionnée (0.50.0) : poignées et onglet Image.
@@ -2559,6 +3061,16 @@ namespace Marabook.App
             _searchBar.IsVisible = true;
             _searchInfo.Text = "";
             _searchCurrent = null;
+            // LE MOT SÉLECTIONNÉ PASSE DANS LE CHAMP (29/11/2026, Rémi) : Ctrl+F sur un mot surligné le
+            // cherche tout de suite — Entrée mène à l'occurrence suivante. Une sélection de plusieurs
+            // paragraphes n'est pas une recherche : le champ garde ce qu'il avait.
+            var selected = ComposedActive ? _composed.SelectedPlainText() : null;
+            if (!string.IsNullOrWhiteSpace(selected) && selected != _searchBox.Text)
+            {
+                _searchPrefill = selected;
+                _searchBox.Text = selected;
+            }
+            if (!string.IsNullOrEmpty(_searchBox.Text)) ShowSearchCount();
             _searchBox.Focus();
             _searchBox.SelectAll();
         }
@@ -2631,6 +3143,7 @@ namespace Marabook.App
             _searchBox.Text = needle;
         }
         internal string SearchInfoForProbe { get { return _searchInfo.Text; } }
+        internal string SearchTextForProbe { get { return _searchBox.Text; } }
 
         /// <summary>Sonde (hotfix 1.0.3-a) : cherche depuis la barre et rend
         /// le texte du compteur.</summary>
@@ -2761,6 +3274,12 @@ namespace Marabook.App
 
         public event Action LinkEditRequested; // « Modifier le lien… » (07/10) : la coquille ouvre le dialogue
         public event Action LinksChanged;      // un lien posé, réécrit ou retiré (07/10)
+
+        /// <summary>Ce que la voix lira (21/11) : la sélection, sinon la suite de l'écrit depuis le curseur.</summary>
+        public string TextToRead()
+        {
+            return _item == null ? "" : ComposedActive ? _composed.TextToRead() : _item.Document.ToPlainText();
+        }
 
         /// <summary>L'expression sélectionnée (un seul paragraphe), sinon null.</summary>
         public string SelectedPlainText()

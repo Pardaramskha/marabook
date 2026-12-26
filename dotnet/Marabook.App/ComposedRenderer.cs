@@ -50,6 +50,15 @@ namespace Marabook.App
             dc.DrawText(text, new Point(x, baseline - text.Baseline));
         }
 
+        /// <summary>Le trait de la grille de lignes de base (lot D, 05/12) : celui des marges, plus discret.</summary>
+        public static readonly Pen GridPen = BuildGridPen();
+
+        private static Pen BuildGridPen()
+        {
+            var margin = ((SolidColorBrush)MarginPen.Brush).Color;
+            return new Pen(new SolidColorBrush(Color.FromArgb(70, margin.R, margin.G, margin.B)), 1);
+        }
+
         private static Pen BuildMarginPen()
         {
             var brush = new SolidColorBrush(Color.FromArgb(110, 60, 195, 230));
@@ -65,6 +74,26 @@ namespace Marabook.App
         /// <summary>Les marqueurs veuves/orphelines à l'écran — éteints par le
         /// mode calme (13/09), comme les guides de marges.</summary>
         public static bool ShowWidowMarks = true;
+        /// <summary>Les repères d'impression se dessinent (26/12) : le fond perdu et la grille de lignes, à l'écran.
+        /// Faux pour un profil sans ces outils (Écrivain·e) — la composition, elle, ne bouge pas.</summary>
+        public static bool ShowPrintMarks = true;
+        /// <summary>Le fond perdu montré autour de la page en cours de dessin (écran), en px ; 0 = la page finie, coupée.</summary>
+        public static double ScreenBleedPx;
+
+        /// <summary>FOND PERDU (lot C, 05/12) : une image qui dépasse la page
+        /// (cadre mené au bord, pleine page, double page) s'arrête à elle —
+        /// l'écran montre la page finie, coupée.</summary>
+        private static void DrawImageInPage(DrawingContext dc, PlacedImage image, Composition composition,
+            bool screenExtras, double width, double height)
+        {
+            var hold = image.Hold;
+            var spills = hold.X < -0.01 || hold.Y < -0.01 || hold.Right > width + 0.01 || hold.Bottom > height + 0.01;
+            if (!spills) { DrawImage(dc, image, composition, screenExtras); return; }
+            // Le fond perdu affiché (06/12) : l'image s'y prolonge, jusqu'au cadre rouge.
+            var bleed = screenExtras ? ScreenBleedPx : 0;
+            using (dc.PushClip(new Rect(-bleed, -bleed, width + 2 * bleed, height + 2 * bleed)))
+                DrawImage(dc, image, composition, screenExtras);
+        }
 
         /// <summary>hiddenNote : l'index (ordre des appels) de la note en cours
         /// d'édition, qui n'est pas dessinée ; -1 = toutes (impression, PDF).</summary>
@@ -84,17 +113,39 @@ namespace Marabook.App
             var bottom = composition.BottomPx;
 
             if (screenExtras && setup.ShowMarginGuides)
+            {
                 dc.DrawRectangle(null, MarginPen,
                     new Rect(left, top, Math.Max(4, contentWidth),
                         Math.Max(4, height - top - bottom)));
+                // Les COLONNES (lot D, 05/12) : les deux bords de chaque gouttière.
+                for (var c = 1; c < setup.ColumnCount && !page.IsPlate; c++)
+                {
+                    var x1 = left + setup.ColumnXPx(c);
+                    var x0 = x1 - setup.ColumnGapPx;
+                    dc.DrawLine(MarginPen, new Point(x0, top), new Point(x0, height - bottom));
+                    if (x1 - x0 > 0.5) dc.DrawLine(MarginPen, new Point(x1, top), new Point(x1, height - bottom));
+                }
+            }
+
+            // LA GRILLE DE LIGNES DE BASE (lot D, 05/12), à l'écran seulement :
+            // un trait par cran, là où repose le texte du corps.
+            if (screenExtras && ShowPrintMarks && setup.ShowBaselineGrid && composition.GridStepPx > 0 && !page.IsPlate)
+                for (var gy = top + composition.GridBaselinePx; gy <= height - bottom + 0.5; gy += composition.GridStepPx)
+                {
+                    var snapped = Math.Round(gy) + 0.5;
+                    dc.DrawLine(GridPen, new Point(left, snapped), new Point(left + contentWidth, snapped));
+                }
 
             // Les images de la page (0.50.0), sous le texte : le texte coule
             // autour, jamais dessus — sauf placement libre voulu tel.
             foreach (var image in page.Images)
-                DrawImage(dc, image, composition, screenExtras);
+                if (!image.Front) DrawImageInPage(dc, image, composition, screenExtras, width, height);
 
             foreach (var placed in page.Lines)
-                DrawLine(dc, placed.Line, left, placed.Y, screenExtras);
+                DrawLine(dc, placed.Line, left, placed.Y, screenExtras, StyleSizeOf(composition, placed.ParagraphIndex));
+            // Un cadre « devant le texte » (lot B, 05/12) se dessine après lui.
+            foreach (var image in page.Images)
+                if (image.Front) DrawImageInPage(dc, image, composition, screenExtras, width, height);
 
             // Bottom-of-page footnotes: separator rule, then the note lines.
             if (page.NoteLines.Count > 0)
@@ -163,7 +214,7 @@ namespace Marabook.App
                 else if (setup.FooterPageNumbers && !footerHidden
                     && (decor == null || !decor.SuppressFolio))
                 {
-                    var folio = new FormattedText(composition.FolioOf(index).ToString(),
+                    var folio = new FormattedText(composition.PrintedFolioOf(index).ToString(),
                         System.Globalization.CultureInfo.CurrentCulture,
                         FlowDirection.LeftToRight,
                         new Typeface(setup.FooterFont ?? "Times New Roman"),
@@ -229,7 +280,7 @@ namespace Marabook.App
                 {
                     var brush = mark.Disabled
                         ? (IBrush)Brushes.Gray
-                        : new SolidColorBrush(Color.FromRgb(230, 126, 34));
+                        : Chrome.Warn; // la couleur d'avertissement du thème (26/12)
                     dc.DrawRectangle(brush, null,
                         new Rect(Math.Max(2, left - 22), mark.Y, 14, 14), 3, 3);
                     var glyph = new FormattedText("¶",
@@ -241,6 +292,7 @@ namespace Marabook.App
         }
 
         private static readonly IBrush AnnotationMarkerBrush = FrozenBrush(Color.FromRgb(0xC9, 0xA2, 0x27));
+        private static readonly Pen OversetPen = FrozenPen(Color.FromRgb(0xE0, 0x2B, 0x2B));
         private static readonly Pen PlaceholderPen = FrozenPen(Color.FromRgb(0xA0, 0xA6, 0xB4));
 
         /// <summary>Le run porte une annotation vivante (non résolue), et les
@@ -253,17 +305,91 @@ namespace Marabook.App
             return annotation != null && !annotation.Resolved;
         }
 
+        private static readonly IBrush BlockBoxBrush = FrozenBrush(Color.Parse(CompositionEngine.BlockBoxFill)); // le fond d'un encadré (lot D)
+
+        // L'emplacement d'image vide (lot D, 05/12).
+        private static readonly IBrush SlotBrush = FrozenBrush(Color.FromArgb(0x14, 0x80, 0x86, 0x94));
+        private static readonly Pen SlotPen = new Pen(FrozenBrush(Color.FromRgb(0x8A, 0x90, 0xA0)), 1, new DashStyle(new double[] { 4, 3 }, 0));
+        private static readonly Pen SlotCrossPen = FrozenPen(Color.FromArgb(0x50, 0x8A, 0x90, 0xA0));
+
+        private static Matrix RotationAbout(double degrees, Point center)
+        {
+            return Matrix.CreateTranslation(-center.X, -center.Y) * Matrix.CreateRotation(degrees * Math.PI / 180) * Matrix.CreateTranslation(center.X, center.Y);
+        }
+
+        private static readonly IBrush PendingBrush = FrozenBrush(Color.FromArgb(0x26, 0x80, 0x86, 0x94));
+
         /// <summary>Une image posée (0.50.0) : la bitmap dans son rectangle ;
         /// illisible, un cadre gris et sa légende ; annotée (écran), un liseré
         /// or — la teinte des passages annotés, en cadre pour ne pas voiler
-        /// l'image.</summary>
+        /// l'image.
+        ///
+        /// 05/12 — à l'écran, l'image ne retient plus la page : tant qu'elle
+        /// se décode en arrière-plan, son APERÇU basse qualité tient sa place
+        /// (ImageCache.Screen), ou un fond neutre s'il n'existe pas encore.
+        /// Lot B — une image EN CADRE se dessine par son ImageFrame : ombre,
+        /// rotation, rognage au cadre (coins arrondis), miroirs, opacité,
+        /// bordure ; puis la légende et le crédit, sous l'image.</summary>
         private static void DrawImage(DrawingContext dc, PlacedImage image, Composition composition, bool screenExtras)
         {
             // La bitmap décodée une fois (ImageCache) ; le compositeur n'en a
             // que les dimensions (P0).
-            var source = image.Readable ? ImageCache.For(image.Stored) : null;
-            if (source != null)
-                dc.DrawImage(source, image.Rect.ToRect());
+            var pending = false;
+            var source = !image.Readable ? null
+                : screenExtras ? ImageCache.Screen(image.Stored, out pending) : ImageCache.For(image.Stored);
+            var frame = image.Frame ?? ImageFrame.Of(null, image.Rect, 0, 0);
+            // Les retouches (lot E, 07/12) : la vraie image seulement — l'aperçu d'attente reste tel quel.
+            if (source != null && !pending && frame.Retouch != null) source = ImageCache.Retouched(image.Stored, source, frame.Retouch);
+            if (source != null || pending)
+            {
+                if (frame.IsPlain) DrawBitmap(dc, source, pending, image.Rect.ToRect());
+                else DrawFramed(dc, source, pending, frame, image.Stored);
+            }
+            else if (image.Block != null)
+            {
+                // UN BLOC DE TEXTE (lot D, 05/12) : son décor ; ses lignes suivent (CaptionLines).
+                if (image.Block == ImageLayout.BlockBox)
+                    dc.DrawRectangle(BlockBoxBrush, null, image.Rect.ToRect());
+                else if (image.Block == ImageLayout.BlockPull)
+                {
+                    var rule = CompositionEngine.BlockRulePx;
+                    dc.DrawRectangle(Brushes.Black, null, new Rect(image.Rect.X, image.Rect.Y, image.Rect.Width, rule));
+                    dc.DrawRectangle(Brushes.Black, null, new Rect(image.Rect.X, image.Rect.Bottom - rule, image.Rect.Width, rule));
+                }
+                // Vide : à l'écran, de quoi le voir et le saisir.
+                if (screenExtras && (image.CaptionLines == null || image.CaptionLines.Count == 0))
+                {
+                    dc.DrawRectangle(null, SlotPen, new Rect(image.Rect.X + 0.5, image.Rect.Y + 0.5, Math.Max(1, image.Rect.Width - 1), Math.Max(1, image.Rect.Height - 1)));
+                    var empty = new FormattedText("Bloc de texte vide", System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, MarksTypeface, 10, Chrome.SoftText);
+                    if (empty.Width < image.Rect.Width - 4)
+                        dc.DrawText(empty, new Point(image.Rect.X + (image.Rect.Width - empty.Width) / 2, image.Rect.Y + (image.Rect.Height - empty.Height) / 2));
+                }
+            }
+            else if (image.Slot)
+            {
+                // UN EMPLACEMENT VIDE (lot D, 05/12) : à l'écran seulement — un cadre en
+                // tirets, ses diagonales, et son nom. Rien sur le papier.
+                if (screenExtras)
+                {
+                    var slot = new Rect(image.Rect.X + 0.5, image.Rect.Y + 0.5, Math.Max(1, image.Rect.Width - 1), Math.Max(1, image.Rect.Height - 1));
+                    var turned = Math.Abs(frame.Rotation) > 0.01 ? dc.PushTransform(RotationAbout(frame.Rotation, slot.Center)) : (DrawingContext.PushedState?)null;
+                    try
+                    {
+                        dc.DrawRectangle(SlotBrush, SlotPen, slot);
+                        dc.DrawLine(SlotCrossPen, slot.TopLeft, slot.BottomRight);
+                        dc.DrawLine(SlotCrossPen, slot.TopRight, slot.BottomLeft);
+                        var name = new FormattedText("Emplacement d'image",
+                            System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, MarksTypeface, 10, Chrome.SoftText);
+                        if (name.Width < slot.Width - 8 && name.Height < slot.Height - 6)
+                        {
+                            var plate = new Rect(slot.Center.X - name.Width / 2 - 5, slot.Center.Y - name.Height / 2 - 2, name.Width + 10, name.Height + 4);
+                            dc.DrawRectangle(Brushes.White, null, plate, 3, 3);
+                            dc.DrawText(name, new Point(plate.X + 5, plate.Y + 2));
+                        }
+                    }
+                    finally { if (turned.HasValue) turned.Value.Dispose(); }
+                }
+            }
             else
             {
                 dc.DrawRectangle(null, PlaceholderPen, new Rect(
@@ -275,11 +401,91 @@ namespace Marabook.App
                     dc.DrawText(label, new Point(image.Rect.X + (image.Rect.Width - label.Width) / 2,
                         image.Rect.Y + (image.Rect.Height - label.Height) / 2));
             }
+            if (image.CaptionLines != null)
+                foreach (var placed in image.CaptionLines)
+                    DrawLine(dc, placed.Line, image.CaptionLeft, placed.Y, false);
+            // Un bloc trop bas pour son texte (06/12) : un carré rouge à son coin, à l'écran seulement.
+            if (screenExtras && image.BlockOverset)
+            {
+                var mark = new Rect(image.Rect.Right - 11, image.Rect.Bottom - 11, 10, 10);
+                dc.DrawRectangle(Brushes.White, OversetPen, mark);
+                dc.DrawLine(OversetPen, new Point(mark.X + 2.5, mark.Center.Y), new Point(mark.Right - 2.5, mark.Center.Y));
+                dc.DrawLine(OversetPen, new Point(mark.Center.X, mark.Y + 2.5), new Point(mark.Center.X, mark.Bottom - 2.5));
+            }
             if (screenExtras && IsAnnotated(image.Run, composition))
             {
                 var pen = new Pen(AnnotationMarkerBrush, 2.5);
-                dc.DrawRectangle(null, pen, new Rect(
-                    image.Rect.X - 1.25, image.Rect.Y - 1.25, image.Rect.Width + 2.5, image.Rect.Height + 2.5));
+                var hold = frame.Bounds;
+                dc.DrawRectangle(null, pen, new Rect(hold.X - 1.25, hold.Y - 1.25, hold.Width + 2.5, hold.Height + 2.5));
+            }
+        }
+
+        /// <summary>La bitmap dans son rectangle ; en attente, son aperçu (adouci) ou un fond neutre.</summary>
+        private static void DrawBitmap(DrawingContext dc, Avalonia.Media.Imaging.Bitmap source, bool pending, Rect rect)
+        {
+            if (source == null) { dc.DrawRectangle(PendingBrush, null, rect); return; }
+            if (!pending) { dc.DrawImage(source, rect); return; }
+            using (dc.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality }))
+                dc.DrawImage(source, rect);
+        }
+
+        private static Matrix About(double cx, double cy, Matrix matrix)
+        {
+            return Matrix.CreateTranslation(-cx, -cy) * matrix * Matrix.CreateTranslation(cx, cy);
+        }
+
+        internal static Color ParseColor(string hex, Color fallback)
+        {
+            Color color;
+            return !string.IsNullOrEmpty(hex) && Color.TryParse(hex, out color) ? color : fallback;
+        }
+
+        private static void DrawFramed(DrawingContext dc, Avalonia.Media.Imaging.Bitmap source, bool pending, ImageFrame frame, ProjectImage stored)
+        {
+            var box = frame.Frame.ToRect();
+            var rotation = Math.Abs(frame.Rotation) < 0.01 ? Matrix.Identity
+                : About(box.X + box.Width / 2, box.Y + box.Height / 2, Matrix.CreateRotation(frame.Rotation * Math.PI / 180));
+            // Une image DÉTOURÉE (05/12, Rémi) : l'ombre et la bordure suivent son tracé, pas le cadre.
+            // En attente de décodage, on ne décode pas son alpha pour si peu : le décor vient avec l'image.
+            var decor = pending || source == null ? null : ImageDecor.For(stored, frame);
+            if (decor != null && decor.Shadow != null)
+            {
+                // L'ombre tombe vers le bas de la PAGE, quelle que soit la rotation du cadre (comme dans le PDF).
+                using (dc.PushTransform(Matrix.CreateTranslation(0, ImageFrame.ShadowOffsetY)))
+                using (dc.PushTransform(rotation))
+                    dc.DrawImage(decor.Shadow, decor.AreaFor(frame));
+            }
+            using (dc.PushTransform(rotation))
+            {
+                var rounded = new RoundedRect(box, frame.Corner);
+                if (decor == null && frame.Shadow > 0.001)
+                {
+                    var alpha = (byte)Math.Round(255 * ImageFrame.ShadowDarkness * frame.Shadow);
+                    dc.DrawRectangle(null, null, rounded, new BoxShadows(new BoxShadow
+                    {
+                        OffsetX = 0, OffsetY = ImageFrame.ShadowOffsetY, Blur = ImageFrame.ShadowBlur * 2, Color = Color.FromArgb(alpha, 0, 0, 0)
+                    }));
+                }
+                using (dc.PushOpacity(frame.Opacity))
+                using (dc.PushClip(rounded))
+                {
+                    var content = frame.Content.ToRect();
+                    var flip = frame.FlipH || frame.FlipV
+                        ? About(content.X + content.Width / 2, content.Y + content.Height / 2, Matrix.CreateScale(frame.FlipH ? -1 : 1, frame.FlipV ? -1 : 1))
+                        : Matrix.Identity;
+                    using (dc.PushTransform(flip))
+                        DrawBitmap(dc, source, pending, content);
+                }
+                if (decor != null)
+                {
+                    if (decor.Ring != null) dc.DrawImage(decor.Ring, decor.AreaFor(frame));
+                }
+                else if (frame.BorderWidth > 0.01)
+                {
+                    var half = frame.BorderWidth / 2;
+                    var pen = new Pen(new SolidColorBrush(ParseColor(frame.BorderColor, Colors.Black)), frame.BorderWidth);
+                    dc.DrawRectangle(null, pen, new RoundedRect(box.Deflate(half), Math.Max(0, frame.Corner - half)));
+                }
             }
         }
 
@@ -291,8 +497,8 @@ namespace Marabook.App
             double contentWidth, bool isHeader, double top, double height, double bottom,
             PageSetup setup, double gapMm)
         {
-            var folio = composition.FolioOf(index);
-            var pages = composition.Pages.Count + composition.FolioOffset;
+            var folio = composition.PrintedFolioOf(index); // 0 hors pagination (chapitrage du 02/12)
+            var pages = composition.PrintedPages;
             var pieces = new List<FormattedText>();
             var align = decor.Align;
             if (decor.Rich != null)
@@ -519,8 +725,20 @@ namespace Marabook.App
 
         /// <summary>One composed line (body or footnote), pieces drawn through
         /// translations at page position <paramref name="top"/>.</summary>
+        /// <summary>Le corps du style d'un paragraphe (30/11) : ce qu'il faut
+        /// pour poser la marque « ¶ » d'une ligne VIDE, qui n'a aucune pièce
+        /// pour dire sa taille ni sa ligne de base. 0 : inconnu.</summary>
+        private static double StyleSizeOf(Composition composition, int paragraphIndex)
+        {
+            if (composition == null || paragraphIndex < 0 || paragraphIndex >= composition.Paragraphs.Count) return 0;
+            var layout = composition.Paragraphs[paragraphIndex];
+            return layout == null || layout.Style == null ? 0 : layout.Style.FontSize;
+        }
+
+        /// <summary>styleSize : le corps du style du paragraphe, pour la marque
+        /// d'une ligne vide (0 : inconnu).</summary>
         private static void DrawLine(DrawingContext dc, ComposedLine line, double left, double top,
-            bool screenExtras = true)
+            bool screenExtras = true, double styleSize = 0)
         {
             var baseline = top + line.Ascent;
 
@@ -546,12 +764,13 @@ namespace Marabook.App
                     w, size * 1.05));
             }
 
-            var lastSize = 14.0;
+            var lastSize = styleSize > 0 ? styleSize : 14.0;
             var lineEnd = 0.0;
+            var inked = false; // la ligne porte au moins une pièce de texte
             foreach (var piece in line.Pieces)
             {
                 DrawDecorations(dc, piece, left, baseline);
-                if (piece.FontSizePx > 0) lastSize = piece.FontSizePx;
+                if (piece.FontSizePx > 0) { lastSize = piece.FontSizePx; inked = true; }
                 lineEnd = Math.Max(lineEnd, piece.Origin.X + piece.VisualWidth());
                 if (piece.IsSpace)
                 {
@@ -607,9 +826,15 @@ namespace Marabook.App
                 }
             }
             // Fin de paragraphe « ¶ », saut de ligne forcé « ↵ ».
+            // UNE LIGNE VIDE (30/11, Rémi : « un léger décalage vertical des caractères d'impression sur les
+            // premières pages ou les sauts de lignes répétés ») n'a ni pièce ni ascendante : sa marque
+            // tombait contre la marge, une ligne trop haut, et plus petite que les autres. Elle prend
+            // l'abscisse de la ligne (alinéa, centrage) et la ligne de base qu'aurait son texte.
             if (screenExtras && ShowMarks && (line.EndsParagraph || line.ForcedBreak))
                 DrawMark(dc, line.ForcedBreak && !line.EndsParagraph ? "↵" : "¶",
-                    left + lineEnd + 2, baseline, lastSize * 0.85);
+                    left + (inked || lineEnd > 0 ? lineEnd : line.X) + 2,
+                    inked || line.Ascent >= 1 ? baseline : top + Math.Min(lastSize * 0.9, Math.Max(1, line.Height - 2)),
+                    lastSize * 0.85);
         }
 
         /// <summary>Underline and strikethrough, spaces included so the line
@@ -618,7 +843,9 @@ namespace Marabook.App
         private static void DrawDecorations(DrawingContext dc, ComposedPiece piece,
             double left, double baseline)
         {
-            if (!piece.Underline && !piece.Strike) return;
+            // Accessibilité (22/11) : les liens du texte (fiches, dates) soulignés À L'ÉCRAN, en plus de leur couleur.
+            var underline = piece.Underline || (Settings.AppSettings.UnderlineLinks && (piece.InkRole == Print.InkRole.Accent || piece.InkRole == Print.InkRole.Time));
+            if (!underline && !piece.Strike) return;
             var w = piece.VisualWidth();
             if (w < 0.1) return;
             var size = piece.FontSizePx > 0 ? piece.FontSizePx : 16;
@@ -626,7 +853,7 @@ namespace Marabook.App
             var ink = Geo.InkBrush(piece);
             var x = left + piece.Origin.X;
             var y = baseline + piece.Origin.Y;
-            if (piece.Underline)
+            if (underline)
             {
                 var offset = face != null ? -face.UnderlinePosition * size : size * 0.09;
                 var thickness = face != null

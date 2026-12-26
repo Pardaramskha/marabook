@@ -32,6 +32,9 @@ namespace Marabook.App
         private readonly SpinnerField _goal;
         private bool _accepted;
 
+        /// <summary>Sonde : le dialogue, sans attendre de réponse.</summary>
+        internal static SprintDialog NewForProbe(Window owner) { return new SprintDialog(owner); }
+
         private SprintDialog(Window owner)
         {
             Title = "Lancer un sprint";
@@ -94,6 +97,7 @@ namespace Marabook.App
                 Margin = new Thickness(0, 16, 0, 0)
             };
             var ok = new Button { Content = "Lancer", IsDefault = true, MinWidth = 80 };
+            ok.Classes.Add(AscensionArt.MagicClass); // ce qui LANCE : la magie bleue d'« Ascension » (25/11)
             ok.Click += delegate { _accepted = true; Close(); };
             var cancel = new Button { Content = "Annuler", IsCancel = true, MinWidth = 80, Margin = new Thickness(8, 0, 0, 0) };
             cancel.Click += delegate { Close(); }; // IsCancel ne ferme pas la fenêtre sur Avalonia (28/09)

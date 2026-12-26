@@ -29,7 +29,7 @@ namespace Marabook.App
     public static class SheetWiki
     {
         public static Control Build(BinderItem item, SheetTemplate template, Project project, string body,
-            bool column, Action<BinderItem> navigate, Action<string> linkClicked, Action<int> taskToggled)
+            bool column, Action<BinderItem> navigate, Action<string> linkClicked, Action<int> taskToggled, Action<Backlink> backlink = null)
         {
             SheetPreview.Project = project; // les aperçus au survol des liens (1/11)
             SheetPreview.Hide();
@@ -44,6 +44,9 @@ namespace Marabook.App
                 MaxWidth = column ? double.PositiveInfinity : 900
             };
             var papers = BuildPapers(item, template, project, navigate, linkClicked);
+            // Les rétroliens (20/11) : sans demandeur précis, un clic ouvre la source.
+            var cited = BuildBacklinks(item, project, backlink ?? (navigate == null ? (Action<Backlink>)null : delegate(Backlink link) { navigate(link.Item); }));
+            if (cited != null) papers.Add(Frame(cited));
             if (column)
             {
                 // En colonne : le titre, les papers, puis le corps — empilés.
@@ -54,7 +57,7 @@ namespace Marabook.App
                     papers[i].Margin = new Thickness(0, 10, 0, i == papers.Count - 1 ? 12 : 0);
                     stack.Children.Add(papers[i]);
                 }
-                stack.Children.Add(BuildBody(body, project, linkClicked, taskToggled));
+                stack.Children.Add(BuildBody(SheetSections.Expand(body ?? "", project, item), project, linkClicked, taskToggled));
                 page.Child = stack;
                 return page;
             }
@@ -72,7 +75,7 @@ namespace Marabook.App
             }
             var main = new StackPanel();
             main.Children.Add(BuildHead(item, template, project, false));
-            main.Children.Add(BuildBody(body, project, linkClicked, taskToggled));
+            main.Children.Add(BuildBody(SheetSections.Expand(body ?? "", project, item), project, linkClicked, taskToggled));
             layout.Children.Add(main);
             page.Child = layout;
             return page;
@@ -135,6 +138,46 @@ namespace Marabook.App
             return papers;
         }
 
+        /// <summary>« Rétroliens » : ce qui cite la fiche. Null s'il n'y a rien.</summary>
+        private static StackPanel BuildBacklinks(BinderItem item, Project project, Action<Backlink> open)
+        {
+            if (item == null || project == null || item.Kind != ItemKind.Sheet) return null;
+            var links = Backlinks.Of(project, item);
+            if (links.Count == 0) return null;
+            var paper = new StackPanel { Tag = "wiki-backlinks" };
+            paper.Children.Add(PaperCaption("Rétroliens"));
+            FillBacklinks(paper, links, open);
+            return paper;
+        }
+
+        /// <summary>Les lignes des rétroliens, rangées par genre (partagées
+        /// avec le paper de la fiche) : le nom cliquable, puis par quoi la
+        /// fiche est citée.</summary>
+        internal static void FillBacklinks(StackPanel panel, List<Backlink> links, Action<Backlink> open)
+        {
+            foreach (var group in Backlink.Groups)
+            {
+                var mine = Backlinks.In(links, group);
+                if (mine.Count == 0) continue;
+                // Le libellé du genre, puis un filet jusqu'au bord droit (24/11, Rémi) : les sections se détachent.
+                var header = new DockPanel { Margin = new Thickness(0, panel.Children.Count > 0 ? 8 : 0, 0, 0) };
+                var caption = new TextBlock { Text = Backlink.GroupLabel(group), Tag = "backlink-group", Foreground = Chrome.SoftText, FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(caption, Dock.Left);
+                header.Children.Add(caption);
+                header.Children.Add(new Border { Height = 1, Background = Chrome.BorderStrong, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 1, 0, 0), Tag = "backlink-rule" });
+                panel.Children.Add(header);
+                foreach (var link in mine)
+                {
+                    var linkRef = link;
+                    var line = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+                    line.Inlines.Add(Anchor(line, link.Label, link.Item, open == null ? (Action<BinderItem>)null : delegate { open(linkRef); }));
+                    var reason = link.Reason;
+                    if (reason.Length > 0) line.Inlines.Add(new Run(" (" + reason + ")") { Foreground = Chrome.SoftText });
+                    panel.Children.Add(line);
+                }
+            }
+        }
+
         /// <summary>Le cadre commun des papers : le dessin de l'infobox.</summary>
         private static Border Frame(StackPanel content)
         {
@@ -188,6 +231,12 @@ namespace Marabook.App
                         if (!string.Equals(SectionKey(names, field.Group), name, StringComparison.Ordinal)) continue;
                         string value;
                         item.FieldValues.TryGetValue(field.Id, out value);
+                        // L'âge à l'époque active (1.2.0, lot 2) : « (33 ans en E5.912) » à côté de l'âge.
+                        if (field.Name == SheetDefaults.FieldAge)
+                        {
+                            var epochAge = Epochs.AgeNote(project, item);
+                            if (epochAge != null) value = string.IsNullOrEmpty(value) ? epochAge : value + " " + epochAge;
+                        }
                         if (string.IsNullOrEmpty(value)) continue;
                         AddRow(paper, field.Name, field.Kind, value, project, navigate, linkClicked);
                     }
@@ -328,7 +377,7 @@ namespace Marabook.App
                 };
             }
             spans.Add(new LinkSpan { Start = TextLengthOf(line), Length = label.Length, Target = target, Title = title });
-            return new Run(label) { Foreground = Chrome.Accent, TextDecorations = TextDecorations.Underline };
+            return new Run(label) { Foreground = TimeLinks.IsTimeLink(title) ? Chrome.Time : Chrome.Accent, TextDecorations = TextDecorations.Underline }; // un lien de date a sa teinte (1.2.0)
         }
 
         private static int TextLengthOf(TextBlock line)
@@ -375,7 +424,19 @@ namespace Marabook.App
             infobox.Children.Add(new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = Chrome.SoftText, Margin = new Thickness(0, 4, 0, 0) }); // gras franc (29/09) : le demi-gras se lisait comme du maigre
             switch (FieldKinds.Normalize(kind))
             {
+                case FieldKinds.Color:
+                {
+                    // Une couleur : sa pastille, puis son code.
+                    var hex = FieldKinds.ColorOf(value);
+                    if (hex == null) { infobox.Children.Add(LinkedText(value ?? "", project, navigate, linkClicked)); return; }
+                    var swatch = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+                    swatch.Children.Add(new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Ink.Parse(hex).ToColor()), BorderBrush = Chrome.Border, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0), Tag = "wiki-color" });
+                    swatch.Children.Add(new TextBlock { Text = hex, FontSize = 12, Foreground = Chrome.Ink, VerticalAlignment = VerticalAlignment.Center });
+                    infobox.Children.Add(swatch);
+                    return;
+                }
                 case FieldKinds.List:
+                case FieldKinds.Multi:
                 {
                     // Une liste à puces (refonte 07/10 : plus de pastilles en
                     // lecture), chaque élément avec ses [[liens]] cliquables.

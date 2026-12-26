@@ -34,6 +34,8 @@ namespace Marabook.App
         private const double BodyFontSize = 14.5; // Georgia, comme l'aperçu wiki
 
         private readonly TextBlock _titleLabel, _categoryLabel;
+        private Border _epochSkull;      // le crâne d'un personnage mort à l'époque active (1.2.0)
+        private TextBlock _epochNote;    // son état à cette époque : « 4 ans en E5.912 »
         private readonly ToggleButton _previewToggle;
         private readonly Grid _body;
         private readonly TabControl _tabs;         // Général | Texte libre (b36) | Radar (b47 bis, si le modèle l'active)
@@ -59,6 +61,11 @@ namespace Marabook.App
         // deux SECTIONS EXTRAS (21/09) que le modèle active ; le suivi se
         // filtre par écrit, groupe ou livre depuis l'en-tête de son paper.
         private readonly Border _presencePaper, _evolutionPaper;
+        // Les rétroliens (20/11) : ce qui cite la fiche — le paper ne paraît que s'il y en a.
+        private readonly Border _backlinksPaper;
+        private readonly StackPanel _backlinksPanel;
+        private bool _showBacklinks;
+        public event Action<Backlink> BacklinkRequested; // ouvrir ce qui cite la fiche, à l'endroit précis
         private readonly StackPanel _presencePanel, _evolutionPanel;
         private readonly ComboBox _presenceFilter;
         private string _presenceFilterId;   // null = toute l'amplitude ; sinon l'id d'un écrit, groupe ou livre
@@ -122,7 +129,7 @@ namespace Marabook.App
 
         public SheetView()
         {
-            Background = Chrome.WindowBg;
+            Skin.Ground(this); // Chrome.WindowBg, ou transparent sur le fond d'un skin (21/11)
 
             // ================================================== le bandeau
             var banner = new Border
@@ -134,15 +141,11 @@ namespace Marabook.App
             };
             SetDock(banner, Dock.Top);
             var bannerRow = new DockPanel();
-            var back = new Button
-            {
-                Content = Icons.Label("arrow-left-bold", "Retour", 12, Chrome.Ink),
-                Padding = new Thickness(10, 4, 12, 4),
-                VerticalAlignment = VerticalAlignment.Center
-            };
+            var back = Buttons.Back("Fiches"); // le bouton de retour commun (26/12) : il porte le nom de la catégorie de la fiche
             back.Click += delegate { var h = BackRequested; if (h != null) h(); };
             DockPanel.SetDock(back, Dock.Left);
             bannerRow.Children.Add(back);
+            _backButton = back;
 
             var rightTools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             _moduleButtons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -150,7 +153,7 @@ namespace Marabook.App
             _previewToggle = new ToggleButton
             {
                 Classes = { Marabook.App.Theme.Owned },
-                Content = Icons.Label("apercu-wiki", "Mode wiki (F1)", 13, Chrome.Ink), // une icône du jeu : l'emoji 📖 sortait en « ??? » sur macOS (07/10)
+                Content = Icons.Label("apercu-wiki", "Mode wiki (F4)", 13, Chrome.Ink), // une icône du jeu : l'emoji 📖 sortait en « ??? » sur macOS (07/10)
                 FontWeight = FontWeight.SemiBold,
                 Padding = new Thickness(12, 4, 12, 4),
                 [ToolTip.TipProperty] = "Votre fiche, mais en plus stylé"};
@@ -174,11 +177,12 @@ namespace Marabook.App
                 var handler = NavigateRequested;
                 if (handler != null) handler(target);
             };
-            // F1 = mode wiki, F2 = généalogie (1.1.0, Rémi) : captés en tunnel,
+            // F4 = mode wiki (F1 jusqu'au 26/11 : il servira à l'aide), F2 = généalogie (1.1.0, Rémi) : captés en tunnel,
             // avant les zones de texte de la fiche.
             AddHandler(KeyDownEvent, new EventHandler<KeyEventArgs>(OnFunctionKey), RoutingStrategies.Tunnel);
             DockPanel.SetDock(rightTools, Dock.Right);
             bannerRow.Children.Add(rightTools);
+            _bannerTools = rightTools;
 
             var titles = new StackPanel { Margin = new Thickness(16, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
             _titleLabel = new TextBlock
@@ -189,17 +193,40 @@ namespace Marabook.App
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
             // Le crayon pour renommer la fiche sans passer par la Pile (b43).
-            var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
-            titleRow.Children.Add(_titleLabel);
+            // Un DockPanel (26/12) : le titre prend la place qui RESTE et s'abrège — dans une fenêtre étroite il
+            // passait par-dessus « Mode wiki » et « Généalogie ». Le crâne et le crayon restent collés à lui.
+            var titleRow = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left };
             var renameButton = Buttons.Icon("pencil-simple-line", "Renommer", Buttons.Compact, Buttons.Look.Calm);
             renameButton.Margin = new Thickness(6, 0, 0, 0);
             renameButton.Click += delegate { var h = RenameRequested; if (h != null) h(); };
+            DockPanel.SetDock(renameButton, Dock.Right);
             titleRow.Children.Add(renameButton);
+            // L'époque active (1.2.0) : le crâne des morts dans le titre, quelle que soit la vue.
+            _epochSkull = new Border
+            {
+                Child = Icons.Make("death-skull", 15, Chrome.SoftText), Margin = new Thickness(7, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center, IsVisible = false, Background = Brushes.Transparent, Tag = "sheet-epoch-skull"
+            };
+            DockPanel.SetDock(_epochSkull, Dock.Right);
+            titleRow.Children.Add(_epochSkull);
+            titleRow.Children.Add(_titleLabel);
             _categoryLabel = new TextBlock { Foreground = Chrome.SoftText, FontSize = 11 };
             titles.Children.Add(titleRow);
-            titles.Children.Add(_categoryLabel);
+            // Encre pleine, en demi-gras (12/11, Rémi : le bleu-vert fin ne se lisait dans aucun mode).
+            _epochNote = new TextBlock { Foreground = Chrome.Ink, FontWeight = FontWeight.SemiBold, FontSize = 11.5, IsVisible = false, Margin = new Thickness(8, 0, 0, 0), Tag = "sheet-epoch-note" };
+            // La note d'époque d'abord servie (12/11) : faute de place, c'est le libellé de
+            // catégorie qui se coupe (« Hors-temps en E3.25 · 12 ans en E3.20 » était rogné).
+            var categoryRow = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left };
+            _categoryLabel.TextTrimming = TextTrimming.CharacterEllipsis;
+            DockPanel.SetDock(_epochNote, Dock.Right);
+            categoryRow.Children.Add(_epochNote);
+            categoryRow.Children.Add(_categoryLabel);
+            titles.Children.Add(categoryRow);
             bannerRow.Children.Add(titles);
             banner.Child = bannerRow;
+            // Bandeau étroit (26/12) : « Mode wiki » et « Généalogie » passent en icônes, pour que le titre garde sa
+            // place entre le retour et eux. La seule largeur du bandeau en décide.
+            banner.SizeChanged += delegate(object sender, SizeChangedEventArgs e) { CompactBanner(e.NewSize.Width < BannerCompactBelow); };
             Children.Add(banner);
 
             // ================================================== le corps
@@ -302,6 +329,8 @@ namespace Marabook.App
             var addStep = AddButton("Ajouter une étape");
             addStep.Click += delegate { AddStep(); };
             _evolutionPaper = Paper("Évolution", _evolutionPanel, addStep);
+            _backlinksPanel = new StackPanel { Tag = "sheet-backlinks" };
+            _backlinksPaper = Paper("Rétroliens", _backlinksPanel, null);
 
             // Trois modes selon la largeur des papers : large (≥ 900 px) =
             // les trois colonnes ; moyen (≥ 560 px) = deux colonnes (image +
@@ -310,6 +339,7 @@ namespace Marabook.App
             Ui.OnSizeChanged(papers, delegate { LayoutPapers(false); });
             // Un paper n'est pas cliquable : pas de curseur main hérité (b42).
             var generalScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = papers, Cursor = new Cursor(StandardCursorType.Arrow) };
+            _generalScroll = generalScroll;
             _tabs.Items.Add(new TabItem { Header = "Général", Content = generalScroll });
 
             // — Texte libre : l'éditeur markdown.
@@ -440,6 +470,16 @@ namespace Marabook.App
             _spellOverlay = new SpellOverlay(_bodyBox);
             Grid.SetColumn(_spellOverlay, 0);
             _bodySplit.Children.Add(_spellOverlay);
+            // Les sections personnalisées (agrégats, 23/12) : un bloc par-dessus chaque marque.
+            _sectionOverlay = new SectionOverlay(_bodyBox, delegate(SheetSection section) { return SectionBlocks.Chip(section, _project, _item, SectionActionsOf(), _zoom); });
+            Grid.SetColumn(_sectionOverlay, 0);
+            _bodySplit.Children.Add(_sectionOverlay);
+            _bodyBox.TextChanged += delegate { _sectionOverlay.Refresh(); };
+            _bodyBox.AddHandler(InputElement.KeyDownEvent, new EventHandler<KeyEventArgs>(OnBodySectionKey), RoutingStrategies.Tunnel);
+            _bodyBox.PropertyChanged += delegate(object sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property == TextBox.CaretIndexProperty) WatchCaretAroundSections((int)e.OldValue);
+            };
             var divider = new Border { Width = 1, Background = Chrome.Border, IsVisible = false };
             Grid.SetColumn(divider, 1);
             _bodySplit.Children.Add(divider);
@@ -510,7 +550,74 @@ namespace Marabook.App
         /// markdown y ramène toujours : barre, Ctrl+F, insertions).</summary>
         internal void ShowTextTabPublic() { ShowTextTab(); } // capture (hotfix 1.0.3-a)
         internal void ShowGeneralTabPublic() { _tabs.SelectedIndex = 0; } // sonde des champs cross-fiche (07/10)
+        private ScrollViewer _generalScroll;
+        private Button _backButton;
+        public const double BannerCompactBelow = 640;
+        private bool _bannerCompact;
+
+        private void CompactBanner(bool compact)
+        {
+            if (compact == _bannerCompact) return;
+            _bannerCompact = compact;
+            CompactToggle(_previewToggle, compact, "Mode wiki (F4)", "Votre fiche, mais en plus stylé");
+            CompactToggle(_genealogyButton, compact, "Généalogie (F2)", null);
+        }
+
+        private static void CompactToggle(ToggleButton toggle, bool compact, string label, string tip)
+        {
+            var row = toggle.Content as Panel;
+            if (row != null) foreach (var child in row.Children) if (child is TextBlock) child.IsVisible = !compact;
+            toggle.Padding = compact ? new Thickness(8, 4, 8, 4) : new Thickness(12, 4, 12, 4);
+            ToolTip.SetTip(toggle, compact ? (tip == null ? label : label + " — " + tip) : tip);
+            Avalonia.Automation.AutomationProperties.SetName(toggle, label);
+        }
+
+        internal bool BannerCompactForProbe { get { return _bannerCompact; } }
+        internal Button BackButtonForProbe { get { return _backButton; } }
+        /// <summary>Sonde : de combien le titre dépasse sur les boutons de droite du bandeau (0 ou moins : il n'y touche pas).</summary>
+        internal double TitleWidthForProbe { get { return _titleLabel.Bounds.Width; } }
+        internal double TitleOverToolsForProbe
+        {
+            get
+            {
+                var end = _titleLabel.TranslatePoint(new Point(_titleLabel.Bounds.Width, 0), this);
+                var tools = _bannerTools.TranslatePoint(new Point(0, 0), this);
+                return end.HasValue && tools.HasValue ? end.Value.X - tools.Value.X : 0;
+            }
+        }
+
+        /// <summary>Dans la vue scindée (21/11), « Retour » n'a pas où mener et le bandeau est étroit : le bouton s'efface.</summary>
+        public bool BackShown
+        {
+            get { return _backButton != null && _backButton.IsVisible; }
+            set
+            {
+                if (_backButton != null) _backButton.IsVisible = value;
+                // Bandeau étroit : « Mode wiki » et « Généalogie » passent SOUS le titre au lieu de le recouvrir.
+                if (_bannerTools == null) return;
+                DockPanel.SetDock(_bannerTools, value ? Dock.Right : Dock.Bottom);
+                _bannerTools.HorizontalAlignment = value ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+                _bannerTools.Margin = value ? new Thickness(0) : new Thickness(0, 6, 0, 0);
+            }
+        }
+        private StackPanel _bannerTools;
+
+        /// <summary>Où l'on en est dans la fiche (21/11) : son onglet et le
+        /// défilement de son Général — ce qu'un onglet de travail retient.</summary>
+        public void GetViewPosition(out int pane, out double scroll)
+        {
+            pane = Math.Max(0, _tabs.SelectedIndex);
+            scroll = _generalScroll == null ? 0 : _generalScroll.Offset.Y;
+        }
+
+        public void SetViewPosition(int pane, double scroll)
+        {
+            if (pane >= 0 && pane < _tabs.Items.Count) _tabs.SelectedIndex = pane;
+            if (_generalScroll != null && scroll >= 0) _generalScroll.Offset = new Vector(0, Math.Min(scroll, Math.Max(0, _generalScroll.Extent.Height - _generalScroll.Viewport.Height)));
+        }
+
         internal bool GeneralTabShownForProbe { get { return _tabs.SelectedIndex == 0; } }
+        internal void ShowGeneralTabForProbe() { _tabs.SelectedIndex = 0; }
 
         private void ShowTextTab()
         {
@@ -624,21 +731,21 @@ namespace Marabook.App
             LayoutPapers(true);
         }
 
-        /// <summary>F1 bascule le mode wiki, F2 ouvre la généalogie quand la
+        /// <summary>F4 bascule le mode wiki, F2 ouvre la généalogie quand la
         /// fiche en a une (1.1.0).</summary>
         private void OnFunctionKey(object sender, KeyEventArgs e)
         {
             HandleFunctionKey(e);
         }
 
-        /// <summary>F1 / F2 de la fiche, aussi quand le clavier est AILLEURS
+        /// <summary>F4 / F2 de la fiche, aussi quand le clavier est AILLEURS
         /// (la Pile, après un clic sur la fiche — 29/10, Rémi : « F1 ne bascule
         /// pas, F2 renomme ») : la fenêtre les lui passe en tunnel tant que la
         /// fiche est à l'écran. Vrai si la touche a servi.</summary>
         public bool HandleFunctionKey(KeyEventArgs e)
         {
             if (_item == null || !IsVisible || e.Handled || e.KeyModifiers != KeyModifiers.None) return false;
-            if (e.Key == Key.F1)
+            if (e.Key == Key.F4)
             {
                 _previewToggle.IsChecked = _previewToggle.IsChecked != true;
                 e.Handled = true;
@@ -742,8 +849,9 @@ namespace Marabook.App
             var third = wantMode == 3 ? _columns[2] : second;
             if (_showTracking) third.Children.Add(_presencePaper);
             if (_showEvolution) third.Children.Add(_evolutionPaper);
+            if (_showBacklinks) third.Children.Add(_backlinksPaper);
             // Sans section extra, la troisième colonne se ferme.
-            if (wantMode == 3 && !_showTracking && !_showEvolution)
+            if (wantMode == 3 && !_showTracking && !_showEvolution && !_showBacklinks)
                 _papersGrid.ColumnDefinitions[2].Width = new GridLength(0);
         }
 
@@ -864,6 +972,56 @@ namespace Marabook.App
             return any;
         }
 
+        /// <summary>Les rétroliens (20/11) : les fiches, les écrits, les
+        /// événements, les cartes et les arbres qui citent la fiche, rangés
+        /// par genre ; un clic ouvre l'endroit précis. Sans rétrolien, pas de paper.</summary>
+        private void RebuildBacklinks()
+        {
+            _backlinksPanel.Children.Clear();
+            var links = _item == null ? new List<Backlink>() : Backlinks.Of(_project, _item);
+            var show = links.Count > 0;
+            if (show) SheetWiki.FillBacklinks(_backlinksPanel, links, OpenBacklink);
+            if (show == _showBacklinks) return;
+            _showBacklinks = show;
+            LayoutPapers(true);
+        }
+
+        private void OpenBacklink(Backlink link)
+        {
+            var handler = BacklinkRequested;
+            if (handler != null) handler(link);
+        }
+
+        /// <summary>Sonde : le nombre de filets posés à droite des genres de rétroliens.</summary>
+        internal int BacklinkRulesForProbe()
+        {
+            var count = 0;
+            foreach (var child in _backlinksPanel.Children)
+            {
+                var header = child as Panel;
+                if (header != null) foreach (var part in header.Children) if (part is Border && "backlink-rule".Equals(part.Tag)) count++;
+            }
+            return count;
+        }
+
+        internal List<string> BacklinksForProbe()
+        {
+            var lines = new List<string>();
+            if (!_showBacklinks) return lines;
+            foreach (var child in _backlinksPanel.Children)
+            {
+                var line = child as TextBlock;
+                // L'en-tête d'un genre : son libellé, suivi d'un filet (24/11).
+                var header = child as Panel;
+                if (header != null) foreach (var part in header.Children) if (part is TextBlock && "backlink-group".Equals(part.Tag)) line = (TextBlock)part;
+                if (line != null) lines.Add((line.Tag as string == "backlink-group" ? "# " : "") + (line.Inlines != null && line.Inlines.Count > 0 ? line.Inlines.Text : line.Text));
+            }
+            return lines;
+        }
+        internal bool BacklinksShownForProbe { get { return _showBacklinks && _backlinksPaper.IsEffectivelyVisible; } }
+        internal void OpenBacklinkForProbe(Backlink link) { OpenBacklink(link); }
+        internal void ShowGenealogyForBacklink() { if (_genealogyButton.IsVisible && _genealogyButton.IsChecked != true) _genealogyButton.IsChecked = true; }
+
         /// <summary>Les étapes, dans l'ordre du récit — le même que le wiki
         /// (Presence.OrderedSteps), rebâti dès qu'une étape change d'écrit.</summary>
         private void RebuildEvolution()
@@ -926,7 +1084,7 @@ namespace Marabook.App
                 NotifyEdited();
                 // L'étape reprend sa place dans l'ordre du récit et sa forme
                 // (nom libre ou non) — après le geste, hors du sélecteur.
-                Ui.Post(DispatcherPriority.Input, new Action(delegate
+                Ui.Post(DispatcherPriority.Normal, new Action(delegate
                 {
                     if (_item == null || !_item.Evolution.Contains(step)) return;
                     RebuildEvolution();
@@ -1057,6 +1215,8 @@ namespace Marabook.App
                     {
                         _item.FieldValues[fieldRef.Id] = text;
                     }, field.Id);
+                    // Les dissonances (1.2.0, 12/11, Rémi) : à droite du champ « Âge », l'icône de l'Époque.
+                    if (field.Name == SheetDefaults.FieldAge) editor = WithDissonances(editor);
                     PanelFor(field.Group).Children.Add(FieldRow(field.Name, editor, null));
                 }
             foreach (var entry in _item.FreeInfo)
@@ -1066,6 +1226,26 @@ namespace Marabook.App
                     pair.Value.Children.Add(Hint(pair.Key.Length == 0
                         ? "Aucune information — ajoutez un champ."
                         : "Aucun champ dans cette section — ajoutez-en un."));
+        }
+
+        private Control WithDissonances(Control editor)
+        {
+            var button = Buttons.Icon("pile-frises", "Dissonances", Buttons.Compact, Buttons.Look.Calm);
+            button.Tag = "sheet-dissonances";
+            button.Margin = new Thickness(6, 0, 0, 0);
+            button.VerticalAlignment = VerticalAlignment.Top;
+            button.Click += async delegate
+            {
+                if (_item == null || _project == null) return;
+                if (!await DissonanceDialog.Ask(Ui.OwnerOf(this), _project, _item)) return;
+                NotifyEdited();
+                RefreshEpoch();
+            };
+            var row = new DockPanel();
+            DockPanel.SetDock(button, Dock.Right);
+            row.Children.Add(button);
+            row.Children.Add(editor);
+            return row;
         }
 
         private static TextBlock Hint(string text)
@@ -1103,7 +1283,8 @@ namespace Marabook.App
                 if (_loading || _item == null) return;
                 onChanged(text);
                 NotifyEdited();
-            }, delegate(BinderItem target) { var h = NavigateRequested; if (h != null) h(target); });
+            }, delegate(BinderItem target) { var h = NavigateRequested; if (h != null) h(target); },
+               delegate(string target) { var h = LinkClicked; if (h != null) h(target); });
             var focus = FieldEditors.FocusTarget(editor);
             if (refId != null && focus != null) _fieldBoxes[refId] = focus;
             // Les champs cross-fiche (07/10) : TOUTE zone de texte — texte,
@@ -1197,7 +1378,7 @@ namespace Marabook.App
                 Padding = new Thickness(0, 1, 0, 1),
                 Margin = new Thickness(4, 0, 0, 0),
                 [ToolTip.TipProperty] = "Les options de ce choix (séparées par des virgules)",
-                IsVisible = FieldKinds.Normalize(entry.Kind) == FieldKinds.Choice ? true : false
+                IsVisible = FieldKinds.HasOptions(entry.Kind)
             };
             Action askOptions = async delegate
             {
@@ -1220,7 +1401,7 @@ namespace Marabook.App
                 // pendant son propre événement.
                 Ui.Post(DispatcherPriority.Background, new Action(delegate
                 {
-                    if (chosen == FieldKinds.Choice && entry.Options.Count == 0) askOptions();
+                    if (FieldKinds.HasOptions(chosen) && entry.Options.Count == 0) askOptions();
                     else RebuildFields();
                 }));
             };
@@ -1637,7 +1818,7 @@ namespace Marabook.App
         }
 
         /// <summary>La généalogie en vue (1.1.0) : à la place des papers (et du
-        /// mode wiki, qu'elle éteint), comme F1 pour le wiki.</summary>
+        /// mode wiki, qu'elle éteint), comme F4 pour le wiki.</summary>
         private void ShowGenealogy()
         {
             if (_item == null) { _genealogyButton.IsChecked = false; return; }
@@ -1656,6 +1837,23 @@ namespace Marabook.App
         /// <summary>L'apparence a changé : l'arbre ouvert reprend ses teintes (1.1.1).</summary>
         internal void OnThemeChanged() { _genealogy.OnThemeChanged(); }
 
+        /// <summary>L'état de la fiche à l'époque active (1.2.0) : le crâne des
+        /// morts dans le titre, l'âge à côté de la catégorie.</summary>
+        public void RefreshEpoch()
+        {
+            if (_epochSkull == null) return;
+            TimeSystem system = null;
+            BinderItem timeline;
+            var at = _item == null ? null : Epochs.Current(_project, out system, out timeline);
+            var status = at == null ? new LifeStatus() : Epochs.Evaluate(_project, _item, system, at);
+            _epochSkull.IsVisible = status.State == LifeState.Dead;
+            ToolTip.SetTip(_epochSkull, status.State == LifeState.Dead ? status.Label : null);
+            _epochNote.IsVisible = status.State != LifeState.Unknown;
+            if (status.State != LifeState.Unknown) _epochNote.Text = "·  " + Epochs.BannerNote(status, system.Format(at));
+        }
+        internal bool EpochSkullShownForProbe { get { return _epochSkull != null && _epochSkull.IsVisible; } }
+        internal string EpochNoteForProbe { get { return _epochNote == null || !_epochNote.IsVisible ? null : _epochNote.Text; } }
+
         private void SyncGenealogy()
         {
             if (_genealogyButton.IsChecked != true) return;
@@ -1671,9 +1869,9 @@ namespace Marabook.App
             // Les icônes de l'éditeur de texte, en boutons CARRÉS (batch 42) ;
             // ce qui n'a pas d'icône dans le jeu reste en lettres, carré aussi.
             var bar = new WrapPanel { Margin = new Thickness(10, 8, 10, 4) };
-            bar.Children.Add(IconTool("bold", "Gras (" + Ui.Keys("Ctrl+B") + ")", delegate { Wrap("**", "**"); }));
-            bar.Children.Add(IconTool("italic", "Italique (" + Ui.Keys("Ctrl+I") + ")", delegate { Wrap("*", "*"); }));
-            bar.Children.Add(IconTool("underline", "Souligné (" + Ui.Keys("Ctrl+U") + ")", delegate { Wrap("<u>", "</u>"); }));
+            bar.Children.Add(IconTool("bold", Ui.WithKeys("Gras", "bold"), delegate { Wrap("**", "**"); }));
+            bar.Children.Add(IconTool("italic", Ui.WithKeys("Italique", "italic"), delegate { Wrap("*", "*"); }));
+            bar.Children.Add(IconTool("underline", Ui.WithKeys("Souligné", "underline"), delegate { Wrap("<u>", "</u>"); }));
             bar.Children.Add(IconTool("strikethrough", "Barré", delegate { Wrap("~~", "~~"); }));
             bar.Children.Add(Gap());
             bar.Children.Add(TextTool("H1", "Titre de niveau 1", delegate { ApplyHeading(1); }));
@@ -1691,7 +1889,12 @@ namespace Marabook.App
             bar.Children.Add(IconTool("connection", "Lien hypertexte", delegate { InsertLink(); }));
             bar.Children.Add(IconTool("image-square-bold", "Image", delegate { InsertImage(); }));
             // Le dialogue du lien (07/10), cible et texte — plus de « [[ ]] » nus autour de la sélection.
-            bar.Children.Add(IconTool("fiche-individual", "Lien vers une fiche (" + Ui.Keys("Ctrl+K") + ")", delegate { var h = LinkEditRequested; if (h != null) h(); }));
+            bar.Children.Add(IconTool("fiche-individual", Ui.WithKeys("Lien vers une fiche", "insert-link"), delegate { var h = LinkEditRequested; if (h != null) h(); }));
+            // Les sections personnalisées (23/12, Rémi) : des blocs que Marabook calcule — l'agrégat d'abord.
+            bar.Children.Add(Gap());
+            _sectionTool = IconTool("section", "Section personnalisée (agrégat…)", ShowSectionMenu);
+            _sectionTool.Tag = "section-tool";
+            bar.Children.Add(_sectionTool);
             return bar;
         }
 
@@ -1729,9 +1932,9 @@ namespace Marabook.App
         {
             if (!_mirrorMode || _item == null) { _mirror.Content = null; return; }
             SheetPreview.Project = _project; // les aperçus au survol des [[liens]] du miroir aussi (1/11)
-            var flow = MarkdownRender.Build(_bodyBox.Text,
-                delegate(string target) { var handler = LinkClicked; if (handler != null) handler(target); },
-                ToggleTask, SheetWiki.ImagesOf(_project));
+            Action<string> open = delegate(string target) { var handler = LinkClicked; if (handler != null) handler(target); };
+            var flow = MarkdownRender.Build(_bodyBox.Text, open, ToggleTask, SheetWiki.ImagesOf(_project),
+                delegate(SheetSection section) { return SectionBlocks.Card(section, _project, _item, open, SectionActionsOf(), Ui.OwnerOf(this)); });
             _mirror.Content = new ScrollViewer { Content = flow,
                 [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Disabled,
                 Focusable = false
@@ -1764,10 +1967,10 @@ namespace Marabook.App
         private void OnBodyKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && ContinueList()) { e.Handled = true; return; }
-            if (!Ui.HasCommand(e.KeyModifiers)) return;
-            if (e.Key == Key.B) { Wrap("**", "**"); e.Handled = true; }
-            else if (e.Key == Key.I) { Wrap("*", "*"); e.Handled = true; }
-            else if (e.Key == Key.U) { Wrap("<u>", "</u>"); e.Handled = true; }
+            // Gras, italique, souligné : les raccourcis des Préférences, comme dans un écrit (02/12).
+            if (Ui.IsAction(e, "bold")) { Wrap("**", "**"); e.Handled = true; }
+            else if (Ui.IsAction(e, "italic")) { Wrap("*", "*"); e.Handled = true; }
+            else if (Ui.IsAction(e, "underline")) { Wrap("<u>", "</u>"); e.Handled = true; }
         }
 
         /// <summary>La sélection ORDONNÉE du corps (hotfix 1.0.3-a) : tirée de
@@ -2001,8 +2204,11 @@ namespace Marabook.App
             return null;
         }
         internal TextBox BodyBox { get { return _bodyBox; } } // sonde (hotfix 1.0.3-a)
+        internal SectionOverlay SectionOverlayForProbe { get { return _sectionOverlay; } } // sonde (23/12)
         internal bool HasFieldBoxForProbe(string fieldId) { return fieldId != null && _fieldBoxes.ContainsKey(fieldId); } // sonde (1.0.5)
         internal string CategoryLabelForProbe { get { return _categoryLabel.Text ?? ""; } }
+        /// <summary>Sonde (21/11) : le contrôle de saisie d'un champ, quelle que soit sa nature.</summary>
+        internal Control FieldControlForProbe(string fieldId) { Control box; return fieldId != null && _fieldBoxes.TryGetValue(fieldId, out box) ? box : null; }
 
         /// <summary>Sonde (07/10 soir) : la zone de saisie du premier champ de
         /// cette nature (liste, nombre…), ou null.</summary>
@@ -2031,6 +2237,8 @@ namespace Marabook.App
             var category = _project == null ? null : _project.SheetCategoryOf(item);
             _portraitIcon.Content = SheetLibraryView.CategoryPlaceholder(category, 48, _project);
             _titleLabel.Text = item.Title;
+            Buttons.SetBack(_backButton, item.Parent == null ? "Fiches" : item.Parent.Title); // le retour dit où il ramène (26/12)
+            RefreshEpoch();
             _categoryLabel.Text = (category != null ? "Fiche " + _project.CategoryPath(category) : "Fiche")
                 + (template != null ? " — modèle " + template.Name : " (modèle introuvable — champs libres uniquement)");
             RebuildPapers();
@@ -2038,6 +2246,7 @@ namespace Marabook.App
             RebuildRelations();
             RebuildPresence();
             RebuildEvolution();
+            RebuildBacklinks();
             RebuildRadar();
             RebuildModules();
             RefreshPortrait();
@@ -2051,6 +2260,7 @@ namespace Marabook.App
             _shadow = SheetSnapshot.Capture(_project, item); // l'état de départ du Ctrl+Z (1.0.4)
             _spellIgnoredHere.Clear();
             RunSpell(); // le corps vérifié à l'ouverture (1.0.4)
+            _sectionOverlay.Refresh(true); // les blocs de section relisent le projet (23/12)
             SetMirror(_mirrorMode); // le mode choisi suit d'une fiche à l'autre
             RefreshDictionaryBadge();
             if (_previewToggle.IsChecked == true) ShowPreview();
@@ -2220,7 +2430,7 @@ namespace Marabook.App
         private async void ChoosePortrait()
         {
             if (_item == null || _project == null) return;
-            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.gif;*.bmp");
+            var dialogPath = await Ui.PickOpenFile(this, "", "Images (*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff;*.heic;*.heif;*.avif;*.svg)|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tif;*.tiff;*.heic;*.heif;*.avif;*.svg");
             if (dialogPath == null) return;
             try
             {
@@ -2231,7 +2441,7 @@ namespace Marabook.App
                 // Recadrage, rotation, optimisation (1.0.6) ; null = l'utilisateur a renoncé.
                 var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(dialogPath));
                 if (edited == null || _item == null || _project == null) return;
-                SetPortrait(_project.AddImage(edited.Bytes, edited.Extension));
+                SetPortrait(_project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension));
             }
             catch (Exception error)
             {
@@ -2284,7 +2494,185 @@ namespace Marabook.App
             return SheetWiki.Build(_item, _template, _project, _bodyBox.Text, false,
                 delegate(BinderItem target) { var h = NavigateRequested; if (h != null) h(target); },
                 delegate(string target) { var handler = LinkClicked; if (handler != null) handler(target); },
-                ToggleTask);
+                ToggleTask, OpenBacklink);
+        }
+
+        // ================================================== sections personnalisées (23/12)
+
+        private SectionOverlay _sectionOverlay;
+        private Button _sectionTool;
+        private SectionActions _sectionActions;
+
+        private SectionActions SectionActionsOf()
+        {
+            if (_sectionActions == null)
+                _sectionActions = new SectionActions { Edit = EditSection, Remove = RemoveSection, Replace = ReplaceSection };
+            return _sectionActions;
+        }
+
+        /// <summary>Le menu du bouton « Section personnalisée » : ce que
+        /// Marabook sait poser — l'agrégat, pour commencer.</summary>
+        private void ShowSectionMenu()
+        {
+            var menu = new ContextMenu { PlacementTarget = _sectionTool, Placement = PlacementMode.Bottom };
+            var aggregate = new MenuItem { Header = "Agrégat — une liste de fiches filtrée…", Icon = Icons.Make("list-bullets", 14, Chrome.Ink), Tag = "section-new-aggregate" };
+            aggregate.Click += delegate { Ui.Post(DispatcherPriority.Background, new Action(InsertAggregate)); };
+            menu.Items.Add(aggregate);
+            Ui.ShowMenu(menu, _sectionTool);
+        }
+
+        /// <summary>Règle un nouvel agrégat et pose sa marque au caret, sur une ligne à elle.</summary>
+        internal async void InsertAggregate()
+        {
+            if (_item == null) return;
+            var host = _item;
+            var aggregate = await AggregateDialog.Ask(Ui.OwnerOf(this), _project, host, new Aggregate());
+            if (aggregate == null || !ReferenceEquals(_item, host)) return;
+            LeavePreview();
+            int at, length;
+            OrderedSelection(out at, out length);
+            var whole = _bodyBox.Text ?? "";
+            at = Math.Min(at, whole.Length);
+            var end = Math.Min(whole.Length, at + length);
+            // Jamais au milieu d'une autre marque.
+            var inside = SheetSections.At(whole, at);
+            if (inside != null && at > inside.Start && at < inside.End) at = end = inside.End;
+            // Sur une ligne à elle, une ligne blanche de part et d'autre : le bloc respire.
+            var before = at == 0 ? "" : whole[at - 1] != '\n' ? "\n\n" : at >= 2 && whole[at - 2] == '\n' ? "" : "\n";
+            var after = end >= whole.Length ? "\n" : whole[end] != '\n' ? "\n\n" : end + 1 < whole.Length && whole[end + 1] == '\n' ? "" : "\n";
+            var markup = aggregate.Markup();
+            _bodyBox.Text = whole.Substring(0, at) + before + markup + after + whole.Substring(end);
+            Ui.Select(_bodyBox, Math.Min(_bodyBox.Text.Length, at + before.Length + markup.Length + 1), 0);
+            _bodyBox.Focus();
+            AfterSectionChange();
+        }
+
+        private async void EditSection(SheetSection section)
+        {
+            if (_item == null || section == null) return;
+            var host = _item;
+            var aggregate = await AggregateDialog.Ask(Ui.OwnerOf(this), _project, host, Aggregate.From(section));
+            if (aggregate == null || !ReferenceEquals(_item, host)) return;
+            ReplaceSection(section, aggregate.Markup());
+        }
+
+        private void RemoveSection(SheetSection section)
+        {
+            ReplaceSection(section, null);
+        }
+
+        /// <summary>Réécrit (ou retire : markup null) la marque d'une section.
+        /// Le texte a pu bouger depuis qu'on l'a lue : elle est alors
+        /// retrouvée par sa marque, mot pour mot.</summary>
+        internal void ReplaceSection(SheetSection section, string markup)
+        {
+            if (_item == null || section == null) return;
+            var text = _bodyBox.Text ?? "";
+            var changed = SheetSections.Replace(text, section, markup);
+            if (changed == null)
+            {
+                foreach (var current in SheetSections.Find(text))
+                    if (current.Raw == section.Raw) { section = current; changed = SheetSections.Replace(text, current, markup); break; }
+                if (changed == null) return;
+            }
+            if (changed == text) return;
+            _bodyBox.Text = changed;
+            Ui.Select(_bodyBox, Math.Min(changed.Length, section.Start + (markup ?? "").Length), 0);
+            AfterSectionChange();
+        }
+
+        /// <summary>Vrai si la fiche montrée porte une section personnalisée (un agrégat).</summary>
+        internal bool HasSections { get { return _item != null && _sectionOverlay != null && _sectionOverlay.Sections.Count > 0; } }
+
+        /// <summary>Le projet a bougé AILLEURS (24/12, Rémi : un lien posé ou retiré dans une autre fiche) : la
+        /// liste d'un agrégat montré ici se recalcule — le bloc de l'éditeur, la vue miroir, le mode wiki.</summary>
+        internal void RefreshSections()
+        {
+            if (!HasSections) return;
+            _sectionOverlay.Refresh(true);
+            if (_mirrorMode) RefreshMirror();
+            if (_preview.IsVisible && _preview.Content != null) _preview.Content = BuildPreviewContent();
+        }
+
+        private void AfterSectionChange()
+        {
+            _sectionOverlay.Refresh(true);
+            if (_mirrorMode) RefreshMirror();
+        }
+
+        /// <summary>Une marque de section s'efface D'UN BLOC (23/12) : Retour
+        /// arrière juste après elle, Suppr juste avant — jamais une accolade
+        /// rongée qui laisserait la marque à nu dans le texte.</summary>
+        private void OnBodySectionKey(object sender, KeyEventArgs e)
+        {
+            if (_item == null || (e.Key != Key.Back && e.Key != Key.Delete)) return;
+            if (_sectionOverlay == null || _sectionOverlay.Sections.Count == 0) return;
+            if (_bodyBox.SelectionStart != _bodyBox.SelectionEnd) return;
+            var text = _bodyBox.Text ?? "";
+            var caret = _bodyBox.CaretIndex;
+            foreach (var section in SheetSections.Find(text))
+            {
+                var alone = SheetSections.AloneOnLine(text, section);
+                bool hit;
+                if (e.Key == Key.Back)
+                    hit = caret > section.Start && caret <= section.End
+                        || alone && caret == section.End + 1 && section.End < text.Length && text[section.End] == '\n';
+                else
+                    hit = caret >= section.Start && caret < section.End
+                        || alone && caret == section.Start - 1 && text[caret] == '\n';
+                if (!hit) continue;
+                e.Handled = true;
+                RemoveSection(section);
+                return;
+            }
+        }
+
+        private bool _snappingCaret;
+        private bool _caretWatched;
+        private int _caretCameFrom;
+
+        /// <summary>Le caret vient de bouger. Le TextBox pose le caret PUIS la
+        /// sélection : on ne juge qu'une fois le geste fini (tâche différée),
+        /// en gardant d'où le caret est parti.</summary>
+        private void WatchCaretAroundSections(int from)
+        {
+            if (_snappingCaret || _loading || _item == null || _sectionOverlay == null || _sectionOverlay.Sections.Count == 0) return;
+            if (_caretWatched) return;
+            _caretWatched = true;
+            _caretCameFrom = from;
+            Ui.Post(DispatcherPriority.Normal, new Action(delegate
+            {
+                _caretWatched = false;
+                KeepCaretOutOfSections(_caretCameFrom, _bodyBox.CaretIndex);
+            }));
+        }
+
+        /// <summary>Le caret ne s'arrête jamais DANS une marque de section : il
+        /// la saute dans le sens où l'on allait — et, quand elle occupe sa
+        /// ligne, passe à la ligne d'après (ou d'avant) : le bloc la recouvre,
+        /// un caret posé dessous ne se verrait pas.</summary>
+        private void KeepCaretOutOfSections(int from, int to)
+        {
+            if (_snappingCaret || _loading || _item == null) return;
+            if (_bodyBox.SelectionStart != _bodyBox.SelectionEnd) return;
+            var text = _bodyBox.Text ?? "";
+            if (to < 0 || to > text.Length) return;
+            foreach (var section in SheetSections.Find(text))
+            {
+                var alone = SheetSections.AloneOnLine(text, section);
+                var inside = alone ? to >= section.Start && to <= section.End : to > section.Start && to < section.End;
+                if (!inside) continue;
+                int target;
+                if (to >= from)
+                    target = alone && section.End < text.Length && text[section.End] == '\n' ? section.End + 1 : section.End;
+                else
+                    target = alone && section.Start > 0 ? section.Start - 1 : section.Start;
+                if (target == to) return;
+                _snappingCaret = true;
+                try { Ui.Select(_bodyBox, target, 0); }
+                finally { _snappingCaret = false; }
+                return;
+            }
         }
 
         private void ToggleTask(int index)
@@ -2310,7 +2698,12 @@ namespace Marabook.App
         {
             _zoom = Math.Max(0.5, Math.Min(3.0, factor));
             _bodyBox.FontSize = BodyFontSize * _zoom;
+            if (_sectionOverlay != null) _sectionOverlay.Refresh(true);
         }
+
+        /// <summary>Ce que TryUndo et TryRedo feraient, sans le faire (l'état du menu Édition, 24/12).</summary>
+        public bool CanUndo { get { return _bodyBox.IsFocused && _bodyBox.CanUndo; } }
+        public bool CanRedo { get { return _bodyBox.IsFocused && _bodyBox.CanRedo; } }
 
         public bool TryUndo()
         {
@@ -2378,7 +2771,7 @@ namespace Marabook.App
             {
                 Title = "Insérer une image",
                 AllowMultiple = false,
-                FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Images") { Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.gif", "*.bmp" } } }
+                FileTypeFilter = new[] { new Avalonia.Platform.Storage.FilePickerFileType("Images") { Patterns = Exchange.ImportedImages.Patterns() } }
             });
             var fileName = picked == null || picked.Count == 0 ? null : picked[0].TryGetLocalPath();
             if (fileName == null || _item == null || _project == null) return;
@@ -2390,7 +2783,7 @@ namespace Marabook.App
                 var bytes = System.IO.File.ReadAllBytes(fileName);
                 var edited = await ImageEditDialog.Show(Ui.OwnerOf(this), bytes, System.IO.Path.GetExtension(fileName)); // 1.0.6
                 if (edited == null || _item == null || _project == null) return;
-                InsertStoredImage(_project.AddImage(edited.Bytes, edited.Extension),
+                InsertStoredImage(_project.AddImage(edited.Bytes, edited.Extension, edited.Original, edited.OriginalExtension),
                     System.IO.Path.GetFileNameWithoutExtension(fileName));
             }
             catch (Exception error)
@@ -2632,11 +3025,17 @@ namespace Marabook.App
 
         /// <summary>LE menu du clic droit d'une zone de texte (10/10) — le
         /// même pour le corps Markdown et les champs, calqué sur celui de
-        /// l'éditeur composé : l'édition d'abord, le lien sous le clic, le
-        /// signalement sous le clic (corps seulement) avec ses suggestions.</summary>
+        /// l'éditeur composé : le signalement sous le clic (corps seulement) avec
+        /// ses suggestions, puis l'édition, puis le lien sous le clic.</summary>
         private ContextMenu BuildTextBoxMenu(TextBox box, int index, Correction.Finding finding)
         {
             var menu = new ContextMenu { PlacementTarget = box };
+            // L'orthographe d'abord (29/11, Rémi) : sur un mot mal écrit, ses propositions avant l'édition.
+            if (finding != null && box == _bodyBox)
+            {
+                AddSpellItems(menu, finding);
+                if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+            }
             var hasSelection = box.SelectionStart != box.SelectionEnd;
             var cut = new MenuItem { Header = "Couper", InputGesture = new KeyGesture(Key.X, KeyModifiers.Control), IsEnabled = hasSelection && !box.IsReadOnly };
             cut.Click += delegate { box.Cut(); };
@@ -2655,11 +3054,6 @@ namespace Marabook.App
             {
                 menu.Items.Add(new Separator());
                 AddLinkItems(menu, box, link, index);
-            }
-            if (finding != null && box == _bodyBox)
-            {
-                menu.Items.Add(new Separator());
-                AddSpellItems(menu, finding);
             }
             return menu;
         }
@@ -2764,6 +3158,7 @@ namespace Marabook.App
         {
             if (string.IsNullOrEmpty(text)) return text ?? "";
             MatchEvaluator blank = delegate(Match m) { return new string(' ', m.Length); };
+            text = SheetSections.Mask(text); // la marque d'une section (agrégat, 23/12) n'est pas du texte à corriger
             text = Regex.Replace(text, @"```[\s\S]*?(```|$)", blank);
             text = Regex.Replace(text, @"`[^`\n]*`", blank);
             text = Regex.Replace(text, @"\[\[[^\]\n]*\]\]", blank);
@@ -2782,8 +3177,12 @@ namespace Marabook.App
         {
             var checker = Spell();
             if (checker == null || _item == null) return;
-            menu.Items.Add(new MenuItem { Header = finding.Message, IsEnabled = false, Foreground = ComposedRenderer.FindingPen(finding.Category).Brush });
-            var suggestions = checker.Suggestions(finding.Word);
+            menu.Items.Add(Ui.MenuNote(finding.Message, ComposedRenderer.FindingPen(finding.Category).Brush));
+            var body = _bodyBox == null ? null : _bodyBox.Text;
+            var written = body != null && finding.Start >= 0 && finding.Start + finding.Word.Length <= body.Length
+                && string.CompareOrdinal(body, finding.Start, finding.Word, 0, finding.Word.Length) == 0;
+            var suggestions = Correction.SuggestionOrder.Arrange(finding.Word, checker.Suggestions(finding.Word),
+                written && Correction.SuggestionOrder.MidSentence(body, finding.Start));
             var shown = 0;
             foreach (var suggestion in suggestions)
             {

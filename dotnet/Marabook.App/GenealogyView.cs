@@ -32,7 +32,13 @@ namespace Marabook.App
     /// fiche qui le déclare ; et, ouvert depuis une fiche, l'arbre trace ses
     /// liens progressivement à partir du personnage (Préférences › Général ›
     /// Animations). Les natures libres en bande, en bas. Un nœud lié s'ouvre
-    /// au clic.</summary>
+    /// au clic.
+    ///
+    /// 2.0.0 (21/12, Rémi) : les liens DU MÊME NIVEAU ont leur code couleur —
+    /// époux, amoureux, amants, ex (en pointillé), fratrie, cousins : une
+    /// teinte par famille de relation, rappelée dans la légende ; et les
+    /// RELATIONS ÉTENDUES (ce que disent les fiches liées, pas celle du
+    /// personnage) portent une pastille dans le coin de leur tuile.</summary>
     public class GenealogyView : Border
     {
         private const double TileW = 136, TileHPlain = 64, TileHPhoto = 112, PhotoH = 44, RowGap = 58, ColumnGap = 28, LabelW = 130, Pad = 28;
@@ -63,6 +69,8 @@ namespace Marabook.App
         private Stopwatch _clock;
         private double _reachTotal, _duration;
         private int _dashedCount; // les tirets se décalent d'un cran l'un de l'autre
+        private readonly List<Placed> _tiles = new List<Placed>();                    // les tuiles posées : un lien les contourne
+        private readonly Dictionary<int, int> _bridges = new Dictionary<int, int>();  // les ponts d'une rangée s'étagent
 
         public event Action<BinderItem> NavigateRequested;
 
@@ -186,6 +194,55 @@ namespace Marabook.App
             }
         }
 
+        /// <summary>La teinte d'un lien du même niveau, par famille de relation
+        /// (2.0.0) : époux en vieux rose, amoureux en corail, amants en violet,
+        /// ex en gris (et en pointillé), fratrie en sauge, cousins en ocre ; une
+        /// relation de couple créée dans le projet prend une teinte à elle.</summary>
+        internal static Color BondColor(string family)
+        {
+            switch (family)
+            {
+                case "spouse": return Color.FromRgb(0xC0, 0x84, 0x97);
+                case "lover": return Color.FromRgb(0xD9, 0x6F, 0x5C);
+                case "amant": return Color.FromRgb(0xA4, 0x62, 0xB8);
+                case "ex": return Color.FromRgb(0x8E, 0x8E, 0x99);
+                case "sibling": return NatureColor(GenealogyNature.Sibling);
+                case "cousin": return NatureColor(GenealogyNature.Collateral);
+                case "double": return Color.FromRgb(0x4F, 0x9F, 0xB8);
+            }
+            var hash = 0;
+            foreach (var c in family ?? "") hash = (hash * 31 + c) & 0x7FFF;
+            return CustomBondColors[hash % CustomBondColors.Length];
+        }
+
+        private static readonly Color[] CustomBondColors =
+        {
+            Color.FromRgb(0xC9, 0xA0, 0x4E), // or
+            Color.FromRgb(0x5E, 0x8F, 0xCF), // bleu
+            Color.FromRgb(0x5F, 0xAF, 0x8A), // jade
+            Color.FromRgb(0xB0, 0x7A, 0x4F)  // cuivre
+        };
+
+        /// <summary>Le nom d'une famille de liens dans la légende.</summary>
+        private static string BondName(string family)
+        {
+            switch (family)
+            {
+                case "spouse": return "Époux";
+                case "sibling": return "Fratrie";
+                case "cousin": return "Cousins";
+            }
+            var name = RelationKinds.Gendered(family, 'n');
+            return name.Length > 0 ? name : "Autre lien";
+        }
+
+        /// <summary>L'ordre des familles de liens dans la légende.</summary>
+        private static int BondOrder(string family)
+        {
+            var at = Array.IndexOf(new[] { "spouse", "lover", "amant", "ex", "sibling", "cousin", "double" }, family);
+            return at < 0 ? 99 : at;
+        }
+
         private static readonly Color[] LineageColors =
         {
             Color.FromRgb(0x9A, 0x86, 0xB8), // lavande
@@ -216,6 +273,8 @@ namespace Marabook.App
             public string TileA, TileB;
             public IBrush Brush;
             public bool Dashed;
+            public bool Dotted; // le lien d'un couple défait (« ex ») : en pointillé
+            public string Family; // la famille d'un lien du même niveau (sonde)
             public Line Line;
             public double DA = double.PositiveInfinity, DB = double.PositiveInfinity;
             public double Length { get { return Math.Abs(B.X - A.X) + Math.Abs(B.Y - A.Y); } }
@@ -229,6 +288,8 @@ namespace Marabook.App
             _segments.Clear();
             _reachTotal = 0;
             _dashedCount = 0;
+            _tiles.Clear();
+            _bridges.Clear();
             if (_item == null)
             {
                 _legend.IsVisible = false;
@@ -243,7 +304,7 @@ namespace Marabook.App
             var nodes = Genealogy.Build(_project, _item);
             var rows = Genealogy.Rows(nodes);
             var couples = Genealogy.Couples(nodes, rows);
-            var pairs = Genealogy.PartnerPairs(nodes);
+            var bonds = Genealogy.Bonds(nodes);
             var others = new List<GenealogyNode>();
             foreach (var node in nodes) if (node.Lane == RelationLane.Other && !node.IsSelf) others.Add(node);
 
@@ -271,6 +332,7 @@ namespace Marabook.App
                 }
                 AddLabel(GenerationCaption(row.Generation), y);
             }
+            _tiles.AddRange(placed.Values);
             Placed self = null;
             foreach (var p in placed.Values) if (p.Node.IsSelf) { self = p; break; }
             _selfAt = self != null ? self.Center : new Point(0, _tileH / 2);
@@ -278,12 +340,12 @@ namespace Marabook.App
             // — Les traits, SOUS les tuiles. Les couples et leurs enfants d'abord,
             //   une teinte par lignée ; les bus d'une même rangée se décalent un
             //   peu pour ne pas se confondre.
-            var declared = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var pair in pairs) declared.Add(PairKey(pair.Key.Key, pair.Value.Key));
+            var bondOf = new Dictionary<string, GenealogyBond>(StringComparer.Ordinal);
+            foreach (var bond in bonds) bondOf[PairKey(bond.A.Key, bond.B.Key)] = bond;
+            var families = new List<string>(); // les familles de liens dessinées, pour la légende
             var linked = new HashSet<string>(StringComparer.Ordinal);
             var unions = new HashSet<string>(StringComparer.Ordinal);
             if (self != null) linked.Add(self.Node.Key);
-            var partnerBrush = new SolidColorBrush(NatureColor(GenealogyNature.Partner));
             var perRow = new Dictionary<int, int>();
             var lineage = 0;
             foreach (var couple in couples)
@@ -297,15 +359,34 @@ namespace Marabook.App
                 perRow.TryGetValue(group[0].Node.Generation, out index);
                 perRow[group[0].Node.Generation] = index + 1;
                 var brush = new SolidColorBrush(LineageColors[lineage++ % LineageColors.Length]);
-                Couple(group, children, brush, partnerBrush, declared, linked, unions, ((index % 3) - 1) * 9);
+                Couple(group, children, brush, bondOf, families, linked, unions, ((index % 3) - 1) * 9);
             }
-            // Les partenaires déclarés sans enfant : un trait d'union, simple
-            // (le trait double du personnage se lisait comme un lien en trop).
-            foreach (var pair in pairs)
+            // Les liens du même niveau (2.0.0), une teinte par famille : les
+            // couples toujours (un trait d'union, simple) ; la fratrie, les
+            // cousins… seulement quand un bus ne les réunit pas déjà sous leurs
+            // parents, et sans refermer une chaîne (A–B et B–C suffisent).
+            var bussed = new HashSet<string>(linked, StringComparer.Ordinal);
+            var chains = new Dictionary<string, string>(StringComparer.Ordinal);
+            var drawn = new List<GenealogyBond>();
+            foreach (var bond in bonds)
             {
-                Placed a, b;
-                if (!placed.TryGetValue(pair.Key.Key, out a) || !placed.TryGetValue(pair.Value.Key, out b)) continue;
-                Union(a, b, partnerBrush, unions);
+                if (!placed.ContainsKey(bond.A.Key) || !placed.ContainsKey(bond.B.Key)) continue;
+                if (!bond.Partner)
+                {
+                    if (bussed.Contains(bond.A.Key) && bussed.Contains(bond.B.Key)) continue;
+                    if (!Chain(chains, bond.Family + "/" + bond.A.Key, bond.Family + "/" + bond.B.Key)) continue;
+                }
+                drawn.Add(bond);
+            }
+            // Les plus courts d'abord : leurs ponts passent sous ceux des plus longs.
+            var spans = new Dictionary<GenealogyBond, double>();
+            var ranks = new Dictionary<GenealogyBond, int>();
+            foreach (var bond in drawn) { spans[bond] = Math.Abs(placed[bond.A.Key].Center.X - placed[bond.B.Key].Center.X); ranks[bond] = ranks.Count; }
+            drawn.Sort(delegate(GenealogyBond x, GenealogyBond y) { return spans[x] != spans[y] ? spans[x].CompareTo(spans[y]) : ranks[x].CompareTo(ranks[y]); });
+            foreach (var bond in drawn)
+            {
+                var a = placed[bond.A.Key]; var b = placed[bond.B.Key];
+                if (Union(a, b, new SolidColorBrush(BondColor(bond.Family)), unions, bond.Family == "ex", bond.Family) && !families.Contains(bond.Family)) families.Add(bond.Family);
                 linked.Add(a.Node.Key); linked.Add(b.Node.Key);
             }
             // Ce que l'arbre ne sait pas placer pend en tirets coudés de la fiche
@@ -323,8 +404,10 @@ namespace Marabook.App
             Materialize();
 
             var natures = new List<GenealogyNature>();
+            var extended = false;
             foreach (var p in placed.Values)
             {
+                if (p.Node.Inferred && !p.Node.Placeholder) extended = true;
                 _canvas.Children.Add(Tile(p));
                 var nature = Genealogy.NatureOf(p.Node);
                 if (nature != GenealogyNature.Self && nature != GenealogyNature.Other && !natures.Contains(nature)) natures.Add(nature);
@@ -349,7 +432,7 @@ namespace Marabook.App
             _contentW = widest;
             _contentH = height;
 
-            FillLegend(natures, lineage > 1, dashed);
+            FillLegend(natures, families, extended, lineage > 1, dashed);
             if (!_userMoved) Center(); else ApplyOrigin();
 
             Measure(self != null ? self.Node.Key : null);
@@ -377,25 +460,50 @@ namespace Marabook.App
             _labels.Children.Add(caption);
         }
 
-        /// <summary>Le trait d'union entre deux membres d'un couple, une seule fois
+        /// <summary>Le trait d'union entre deux nœuds du même niveau, une seule fois
         /// par paire. Voisins : droit, de bord à bord ; séparés par d'autres
-        /// tuiles : un pont par-dessus, pour ne pas passer derrière elles.</summary>
-        private void Union(Placed a, Placed b, IBrush brush, HashSet<string> unions)
+        /// tuiles : un pont par-dessus, pour ne pas passer derrière elles — les
+        /// ponts d'une même rangée s'étagent. Rend vrai si le trait est posé.</summary>
+        private bool Union(Placed a, Placed b, IBrush brush, HashSet<string> unions, bool dotted = false, string family = null)
         {
             var left = a.Center.X <= b.Center.X ? a : b;
             var right = left == a ? b : a;
-            if (!unions.Add(PairKey(left.Node.Key, right.Node.Key))) return;
+            if (!unions.Add(PairKey(left.Node.Key, right.Node.Key))) return false;
+            var from = _segments.Count;
             var y = left.Center.Y;
-            if (Adjacent(left, right))
+            if (Adjacent(left, right)) Add(new Point(left.Right, y), new Point(right.Left, y), left.Node.Key, right.Node.Key, brush, false);
+            else
             {
-                Add(new Point(left.Right, y), new Point(right.Left, y), left.Node.Key, right.Node.Key, brush, false);
-                return;
+                int level;
+                var row = (int)Math.Round(y);
+                _bridges.TryGetValue(row, out level);
+                _bridges[row] = level + 1;
+                level %= 6;
+                var x1 = left.Center.X + TileW / 4 - level * 7; var x2 = right.Center.X - TileW / 4 + level * 7;
+                var bridge = left.Top - 8 - level * 3.5;
+                Add(new Point(x1, left.Top), new Point(x1, bridge), left.Node.Key, null, brush, false);
+                Add(new Point(x1, bridge), new Point(x2, bridge), null, null, brush, false);
+                Add(new Point(x2, bridge), new Point(x2, right.Top), null, right.Node.Key, brush, false);
             }
-            var x1 = left.Center.X + TileW / 4; var x2 = right.Center.X - TileW / 4;
-            var bridge = left.Top - 12;
-            Add(new Point(x1, left.Top), new Point(x1, bridge), left.Node.Key, null, brush, false);
-            Add(new Point(x1, bridge), new Point(x2, bridge), null, null, brush, false);
-            Add(new Point(x2, bridge), new Point(x2, right.Top), null, right.Node.Key, brush, false);
+            for (var i = from; i < _segments.Count; i++) { _segments[i].Dotted = dotted; _segments[i].Family = family; }
+            return true;
+        }
+
+        /// <summary>Réunit deux bouts d'une chaîne de liens de même famille ; faux
+        /// s'ils se tenaient déjà (le lien refermerait une boucle).</summary>
+        private static bool Chain(Dictionary<string, string> chains, string a, string b)
+        {
+            var ra = Root(chains, a); var rb = Root(chains, b);
+            if (ra == rb) return false;
+            chains[ra] = rb;
+            return true;
+        }
+
+        private static string Root(Dictionary<string, string> chains, string key)
+        {
+            string next;
+            while (chains.TryGetValue(key, out next) && next != key) key = next;
+            return key;
         }
 
         private static bool Adjacent(Placed left, Placed right)
@@ -404,16 +512,24 @@ namespace Marabook.App
         }
 
         /// <summary>Un couple et ses enfants : le trait d'union entre les membres
-        /// du groupe (rose pour des conjoints déclarés, sinon la teinte de la
-        /// lignée), la branche qui descend du MILIEU du couple (ou du seul
+        /// du groupe (la teinte de leur lien pour un couple déclaré, sinon celle
+        /// de la lignée), la branche qui descend du MILIEU du couple (ou du seul
         /// membre), le bus à mi-hauteur, un pied vers chaque enfant.</summary>
-        private void Couple(List<Placed> group, List<Placed> children, IBrush brush, IBrush partnerBrush, HashSet<string> declared,
+        private void Couple(List<Placed> group, List<Placed> children, IBrush brush, Dictionary<string, GenealogyBond> bondOf, List<string> families,
             HashSet<string> linked, HashSet<string> unions, double stagger)
         {
             group.Sort(delegate(Placed a, Placed b) { return a.Center.X.CompareTo(b.Center.X); });
             var y = group[0].Center.Y;
             for (var i = 0; i + 1 < group.Count; i++)
-                Union(group[i], group[i + 1], declared.Contains(PairKey(group[i].Node.Key, group[i + 1].Node.Key)) ? partnerBrush : brush, unions);
+            {
+                // Un couple déclaré prend la teinte de son lien (époux, amants, ex…) ; des co-parents que rien ne dit en couple, celle de la lignée.
+                GenealogyBond bond;
+                if (bondOf.TryGetValue(PairKey(group[i].Node.Key, group[i + 1].Node.Key), out bond))
+                {
+                    if (Union(group[i], group[i + 1], new SolidColorBrush(BondColor(bond.Family)), unions, bond.Family == "ex", bond.Family) && !families.Contains(bond.Family)) families.Add(bond.Family);
+                }
+                else Union(group[i], group[i + 1], brush, unions);
+            }
             // D'où part la branche : du bas du seul parent ; du milieu du trait
             // d'union de deux voisins ; du bas du membre qui tient le milieu ;
             // à défaut (le milieu tombe sous une tuile étrangère), du premier.
@@ -457,7 +573,7 @@ namespace Marabook.App
             if (Math.Abs(from.Center.Y - to.Center.Y) < 1)
             {
                 var side = to.Center.X >= from.Center.X ? 1 : -1;
-                var x1 = from.Center.X + side * TileW / 4; var x2 = to.Center.X - side * TileW / 4;
+                var x1 = from.Center.X + side * (TileW / 4 + 14); var x2 = to.Center.X - side * (TileW / 4 + 14);
                 var over = from.Top - 16 + shift;
                 Add(new Point(x1, from.Top), new Point(x1, over), from.Node.Key, null, brush, true);
                 Add(new Point(x1, over), new Point(x2, over), null, null, brush, true);
@@ -467,18 +583,54 @@ namespace Marabook.App
             var upper = from.Center.Y < to.Center.Y ? from : to;
             var lower = upper == from ? to : from;
             var dx = lower.Center.X - upper.Center.X;
+            var toward = dx > 0 ? 1 : -1;
+            if (lower.Top - upper.Bottom > RowGap + 1)
+            {
+                // Plus d'une rangée d'écart (2.0.0 : le grand-père dont on ne sait
+                // pas de quel parent il est le père) : la descente passe ENTRE les
+                // tuiles des rangées traversées, jamais derrière elles.
+                var near = Math.Abs(dx) < TileW / 2;
+                var xu = near ? upper.Center.X : upper.Center.X + toward * TileW / 4;
+                var xl = near ? lower.Center.X : lower.Center.X - toward * TileW / 4;
+                var xg = FreeColumn(upper.Bottom + 1, lower.Top - 1, (xu + xl) / 2);
+                var laneA = upper.Bottom + 8 + shift * 0.8; var laneB = lower.Top - 16 + shift;
+                Add(new Point(xu, upper.Bottom), new Point(xu, laneA), upper.Node.Key, null, brush, true);
+                Add(new Point(xu, laneA), new Point(xg, laneA), null, null, brush, true);
+                Add(new Point(xg, laneA), new Point(xg, laneB), null, null, brush, true);
+                Add(new Point(xg, laneB), new Point(xl, laneB), null, null, brush, true);
+                Add(new Point(xl, laneB), new Point(xl, lower.Top), null, lower.Node.Key, brush, true);
+                return;
+            }
             if (Math.Abs(dx) < TileW / 2)
             {
                 var x = (upper.Center.X + lower.Center.X) / 2;
                 Add(new Point(x, upper.Bottom), new Point(x, lower.Top), upper.Node.Key, lower.Node.Key, brush, true);
                 return;
             }
-            var toward = dx > 0 ? 1 : -1;
             var xa = upper.Center.X + toward * TileW / 4; var xb = lower.Center.X - toward * TileW / 4;
             var lane = lower.Top - 16 + shift;
             Add(new Point(xa, upper.Bottom), new Point(xa, lane), upper.Node.Key, null, brush, true);
             Add(new Point(xa, lane), new Point(xb, lane), null, null, brush, true);
             Add(new Point(xb, lane), new Point(xb, lower.Top), null, lower.Node.Key, brush, true);
+        }
+
+        /// <summary>L'abscisse la plus proche de « preferred » où un trait vertical
+        /// descend de top à bottom sans passer derrière une tuile.</summary>
+        private double FreeColumn(double top, double bottom, double preferred)
+        {
+            var blockers = new List<Placed>();
+            foreach (var tile in _tiles) if (tile.Bottom > top && tile.Top < bottom) blockers.Add(tile);
+            var candidates = new List<double> { preferred };
+            // À 7 px du bord d'une tuile : dans l'entre-deux d'un couple, le milieu est pris par sa branche.
+            foreach (var tile in blockers) { candidates.Add(tile.Right + 7); candidates.Add(tile.Left - 7); }
+            var best = preferred; var bestGap = double.PositiveInfinity;
+            foreach (var x in candidates)
+            {
+                var free = true;
+                foreach (var tile in blockers) if (x > tile.Left - 3 && x < tile.Right + 3) { free = false; break; }
+                if (free && Math.Abs(x - preferred) < bestGap) { best = x; bestGap = Math.Abs(x - preferred); }
+            }
+            return best;
         }
 
         private void Add(Point a, Point b, string tileA, string tileB, IBrush brush, bool dashed)
@@ -510,7 +662,7 @@ namespace Marabook.App
                         if (Inside(s, other.A)) at = other.A;
                         else if (Inside(s, other.B)) at = other.B;
                         else continue;
-                        _segments.Add(new Segment { A = at, B = s.B, TileB = s.TileB, Brush = s.Brush, Dashed = s.Dashed });
+                        _segments.Add(new Segment { A = at, B = s.B, TileB = s.TileB, Brush = s.Brush, Dashed = s.Dashed, Dotted = s.Dotted, Family = s.Family });
                         s.B = at; s.TileB = null;
                         cut = true;
                         break;
@@ -523,10 +675,11 @@ namespace Marabook.App
                 s.Line = new Line
                 {
                     StartPoint = s.A, EndPoint = s.B,
-                    Stroke = s.Brush, StrokeThickness = s.Dashed ? 1.7 : 1.6, Opacity = 0.95,
-                    Tag = s.Dashed ? "genealogy-dashed" : null // sonde
+                    Stroke = s.Brush, StrokeThickness = s.Dashed ? 1.7 : s.Family != null ? 2 : 1.6, Opacity = 0.95,
+                    Tag = s.Dashed ? "genealogy-dashed" : s.Family != null ? "genealogy-bond:" + s.Family : null // sonde
                 };
                 if (s.Dashed) s.Line.StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 4.5, 3 };
+                else if (s.Dotted) { s.Line.StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 0.1, 2.4 }; s.Line.StrokeLineCap = PenLineCap.Round; }
                 _canvas.Children.Add(s.Line);
             }
         }
@@ -736,9 +889,9 @@ namespace Marabook.App
 
         // ------------------------------------------------------------ la légende
 
-        private void FillLegend(List<GenealogyNature> natures, bool lineages, bool dashed)
+        private void FillLegend(List<GenealogyNature> natures, List<string> families, bool extended, bool lineages, bool dashed)
         {
-            var column = new StackPanel { Spacing = 4 };
+            var column = new StackPanel { Spacing = 5 };
             if (natures.Count > 0)
             {
                 natures.Sort();
@@ -757,6 +910,37 @@ namespace Marabook.App
                     chips.Children.Add(chip);
                 }
                 column.Children.Add(chips);
+            }
+            if (families.Count > 0)
+            {
+                // Les liens du même niveau : un bout de trait dans la teinte de chaque famille.
+                families.Sort(delegate(string a, string b)
+                {
+                    var oa = BondOrder(a); var ob = BondOrder(b);
+                    return oa != ob ? oa.CompareTo(ob) : string.CompareOrdinal(a, b);
+                });
+                var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Tag = "genealogy-legend-bonds" };
+                foreach (var family in families)
+                {
+                    var chip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                    var stroke = new Line
+                    {
+                        StartPoint = new Point(1, 5), EndPoint = new Point(19, 5), Width = 20, Height = 10,
+                        Stroke = new SolidColorBrush(BondColor(family)), StrokeThickness = 2.4, VerticalAlignment = VerticalAlignment.Center
+                    };
+                    if (family == "ex") { stroke.StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 0.1, 2 }; stroke.StrokeLineCap = PenLineCap.Round; }
+                    chip.Children.Add(stroke);
+                    chip.Children.Add(new TextBlock { Text = BondName(family), FontSize = 11, Foreground = Chrome.SoftText, VerticalAlignment = VerticalAlignment.Center });
+                    links.Children.Add(chip);
+                }
+                column.Children.Add(links);
+            }
+            if (extended)
+            {
+                var chip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                chip.Children.Add(ExtendedBadge(false));
+                chip.Children.Add(new TextBlock { Text = "Relation étendue : absente de la fiche, déduite des fiches liées", FontSize = 11, Foreground = Chrome.SoftText, VerticalAlignment = VerticalAlignment.Center });
+                column.Children.Add(chip);
             }
             var notes = new List<string>();
             if (lineages) notes.Add("traits : une teinte par lignée");
@@ -824,6 +1008,14 @@ namespace Marabook.App
                 TextAlignment = TextAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
+            Control content = column;
+            if (node.Inferred && !node.IsSelf && !missing)
+            {
+                var layers = new Panel();
+                layers.Children.Add(column);
+                layers.Children.Add(ExtendedBadge(true));
+                content = layers;
+            }
             var color = NatureColor(nature);
             var tile = new Border
             {
@@ -839,7 +1031,7 @@ namespace Marabook.App
                 BorderThickness = new Thickness(node.IsSelf ? 2 : missing ? 0 : tinted ? 1.5 : 1),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(8, 4, 8, 4),
-                Child = column,
+                Child = content,
                 Tag = node.IsSelf ? "genealogy-self" : missing ? "genealogy-missing" : "genealogy-node", // sonde
                 [ToolTip.TipProperty] = node.IsSelf ? "Le personnage de la fiche"
                     : missing ? "Étape manquante : aucune fiche ne dit qui relie ces deux générations"
@@ -867,7 +1059,12 @@ namespace Marabook.App
                 tile.BoxShadow = new BoxShadows(new BoxShadow { Blur = 8, OffsetY = 2, Color = Color.FromArgb(0x22, 0, 0, 0) });
                 CardLift.Attach(tile); // la tuile se soulève au survol, comme les cartes de la bibliothèque (1.1.1)
             }
-            if (node.Inferred && !node.IsSelf) tile.Opacity = 0.92;
+            if (node.Inferred && !node.IsSelf && !missing)
+            {
+                // Une relation étendue (2.0.0) : la fiche du personnage n'en dit
+                // rien — une pastille dans le coin de la tuile le signale.
+                tile.Opacity = 0.92;
+            }
             if (node.TargetId != null && !node.IsSelf)
             {
                 tile.Cursor = new Cursor(StandardCursorType.Hand);
@@ -883,6 +1080,28 @@ namespace Marabook.App
             Canvas.SetLeft(tile, p.Left);
             Canvas.SetTop(tile, p.Top);
             return tile;
+        }
+
+        /// <summary>La pastille des relations étendues : une flèche coudée (« par
+        /// rebond ») dans un rond — dans le coin de la tuile, et dans la légende.</summary>
+        private static Control ExtendedBadge(bool onTile)
+        {
+            var badge = new Border
+            {
+                Width = 16, Height = 16, CornerRadius = new CornerRadius(8),
+                Background = Chrome.CanvasBg, BorderBrush = Chrome.SoftText, BorderThickness = new Thickness(1),
+                VerticalAlignment = onTile ? VerticalAlignment.Top : VerticalAlignment.Center,
+                HorizontalAlignment = onTile ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                Margin = onTile ? new Thickness(0, 0, -4, 0) : new Thickness(0),
+                Tag = onTile ? "genealogy-extended" : null, // sonde
+                Child = new Path
+                {
+                    Data = Geometry.Parse("M3.5,10.5 L3.5,5.5 L10,5.5 M7.5,3 L10,5.5 L7.5,8"),
+                    Stroke = Chrome.SoftText, StrokeThickness = 1.3, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round,
+                    Width = 14, Height = 14
+                }
+            };
+            return badge;
         }
     }
 

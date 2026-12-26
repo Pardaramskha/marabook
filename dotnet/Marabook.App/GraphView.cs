@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
+using Marabook.Settings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -127,22 +128,20 @@ namespace Marabook.App
 
         public GraphView()
         {
-            Background = Chrome.WindowBg;
+            Skin.Ground(this); // Chrome.WindowBg, ou transparent sur le fond d'un skin (21/11)
             foreach (GraphEdgeKind kind in Enum.GetValues(typeof(GraphEdgeKind)))
-                _kinds[kind] = kind == GraphEdgeKind.Relation || kind == GraphEdgeKind.Wiki || kind == GraphEdgeKind.Tag;
+                _kinds[kind] = kind == GraphEdgeKind.Relation || kind == GraphEdgeKind.Wiki || kind == GraphEdgeKind.Tag || kind == GraphEdgeKind.Field;
 
             // L'en-tête : le titre à gauche, les facettes calées tout à droite
             // (31/10, Rémi), les filtres de la matrice dessous.
-            var header = new StackPanel { Margin = new Thickness(24, 18, 24, 8), Spacing = 8 };
-            var titleRow = new DockPanel();
-            DockPanel.SetDock(_facetButtons, Dock.Right);
+            _banner = new ViewBanner();
+            _banner.Actions.Children.Add(_summary);
             _facetButtons.VerticalAlignment = VerticalAlignment.Center;
-            titleRow.Children.Add(_facetButtons);
-            var title = new StackPanel();
-            title.Children.Add(new TextBlock { Text = "Graphe relationnel", Foreground = Chrome.Ink, FontSize = 20, FontWeight = FontWeight.SemiBold });
-            title.Children.Add(_summary);
-            titleRow.Children.Add(title); // le dernier enfant prend le reste : le titre, pas les boutons
-            header.Children.Add(titleRow);
+            _banner.Actions.Children.Add(_facetButtons);
+            DockPanel.SetDock(_banner, Dock.Top);
+            Children.Add(_banner);
+            SetBanner(false);
+            var header = new StackPanel { Margin = new Thickness(24, 10, 24, 4), Spacing = 8 };
             AddFacet("Carte", "La carte des liens : relations, liens, présences, structure");
             AddFacet("Présences", "Qui paraît dans quel écrit — et depuis quand on ne l'a plus vu");
 
@@ -159,7 +158,22 @@ namespace Marabook.App
             export.Tag = "graph-export";
             export.Click += async delegate { await Export(); };
             actions.Children.Add(export);
+            // LES FORCES (21/11) : trois curseurs dans un volet replié — la carte se redispose quand on lâche.
+            var forces = Buttons.Icon("gear-six-bold", "Les forces de la disposition : écartement, répulsion, gravité", Buttons.Compact, Buttons.Look.Calm);
+            forces.Tag = "graph-forces";
+            actions.Children.Add(forces);
             ToolsPanel.Children.Add(actions);
+            _forcesPanel = new StackPanel { IsVisible = false, Margin = new Thickness(0, 4, 0, 4), Tag = "graph-forces-panel" };
+            _forceSpacing = ForceSlider("Écartement", Marabook.Settings.AppSettings.GraphSpacing, "La distance entre deux nœuds reliés : plus haut, la carte respire ; plus bas, elle se resserre");
+            _forceRepulsion = ForceSlider("Répulsion", Marabook.Settings.AppSettings.GraphRepulsion, "Ce qui écarte les nœuds les uns des autres : plus haut, les grappes s'ouvrent");
+            _forceGravity = ForceSlider("Gravité", Marabook.Settings.AppSettings.GraphGravity, "Ce qui ramène tout vers le centre : plus haut, les îlots isolés se rapprochent");
+            var resetForces = Buttons.Text("Rétablir", "Revenir aux forces d'office", Buttons.Compact, Buttons.Look.Calm);
+            resetForces.HorizontalAlignment = HorizontalAlignment.Left;
+            resetForces.Tag = "graph-forces-reset";
+            resetForces.Click += delegate { SetForces(1, 1, 1); };
+            _forcesPanel.Children.Add(resetForces);
+            ToolsPanel.Children.Add(_forcesPanel);
+            forces.Click += delegate { _forcesPanel.IsVisible = !_forcesPanel.IsVisible; };
             _search = new TextBox { Watermark = "Chercher un nœud…", Tag = "graph-search", HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 4, 0, 0) };
             ToolTip.SetTip(_search, "Les nœuds dont le titre contient ce texte restent en lumière, les autres s'estompent (Échap efface)");
             _search.TextChanged += delegate { ApplySearch(); };
@@ -178,11 +192,12 @@ namespace Marabook.App
             // Structure (cochée d'office) et l'Écriture (décochée).
             ToolsPanel.Children.Add(ToolsLabel("Structure", 8));
             AddKindToggle(GraphEdgeKind.Relation, "Relations", "Les relations typées entre fiches (diagramme relationnel)");
+            AddKindToggle(GraphEdgeKind.Field, "Champs", "Les champs « Fiche liée » : une fiche qui en désigne une autre dans l'un de ses champs");
             AddKindToggle(GraphEdgeKind.Wiki, "Liens", "Les liens [[…]] posés dans les fiches et les écrits");
             AddKindToggle(GraphEdgeKind.Tag, "Tags", "Deux fiches qui partagent un tag (pointillé)");
             ToolsPanel.Children.Add(ToolsLabel("Écriture", 8));
             AddKindToggle(GraphEdgeKind.Structure, "Livres", "Un livre et ses chapitres");
-            var texts = new CheckBox { Content = "Écrits", IsChecked = _showTexts, Tag = "graph-texts" };
+            var texts = new CheckBox { Content = "Écrits", IsChecked = _showTexts, Tag = "graph-texts", HorizontalAlignment = HorizontalAlignment.Left }; // à gauche : une case étirée sur la colonne centrait son infobulle (21/11)
             ToolTip.SetTip(texts, "Montrer les écrits, livres et plans — décoché : les fiches seules");
             texts.IsCheckedChanged += delegate { _showTexts = texts.IsChecked == true; RefreshVisibility(); };
             ToolsPanel.Children.Add(texts);
@@ -267,6 +282,8 @@ namespace Marabook.App
             body.Children.Add(_mapHost);
             _matrix = new PresenceMatrix(this);
             _matrixHost = new ScrollViewer { Content = _matrix, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, IsVisible = false };
+            // 2.0.0 (Rémi) : l'en-tête des écrits reste en haut quand le tableau défile.
+            _matrixHost.ScrollChanged += delegate { _matrix.ScrollY = _matrixHost.Offset.Y; };
             body.Children.Add(_matrixHost);
             _busy = new BusyIndicator(26);
             _loaderText = new TextBlock { Foreground = Chrome.SoftText, FontSize = 13, Margin = new Thickness(0, 10, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
@@ -305,9 +322,70 @@ namespace Marabook.App
             _facetButtons.Children.Add(button);
         }
 
+        private StackPanel _forcesPanel;
+        private Slider _forceSpacing, _forceRepulsion, _forceGravity;
+        private DispatcherTimer _forcesTimer;
+        private bool _settingForces;
+
+        /// <summary>Un curseur de force : son nom, sa valeur (× 1,0), de 0,3 à 3.</summary>
+        private Slider ForceSlider(string label, double value, string tip)
+        {
+            var fr = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
+            var caption = new TextBlock { Foreground = Chrome.SoftText, FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
+            var slider = new Slider { Minimum = GraphForces.Min, Maximum = GraphForces.Max, Value = GraphForces.Clamp(value), SmallChange = 0.1, LargeChange = 0.5, Tag = "graph-force:" + label };
+            ToolTip.SetTip(slider, tip);
+            Action name = delegate { caption.Text = label + "  × " + slider.Value.ToString("0.0", fr); };
+            name();
+            slider.PropertyChanged += delegate(object sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property != Slider.ValueProperty) return;
+                name();
+                if (!_settingForces) ForcesChanged();
+            };
+            _forcesPanel.Children.Add(caption);
+            _forcesPanel.Children.Add(slider);
+            return slider;
+        }
+
+        /// <summary>Un curseur a bougé : les forces sont retenues, et la carte
+        /// se redispose une fois le geste fini (un tiers de seconde sans mouvement).</summary>
+        private void ForcesChanged()
+        {
+            Marabook.Settings.AppSettings.GraphSpacing = _forceSpacing.Value;
+            Marabook.Settings.AppSettings.GraphRepulsion = _forceRepulsion.Value;
+            Marabook.Settings.AppSettings.GraphGravity = _forceGravity.Value;
+            if (_forcesTimer == null)
+            {
+                _forcesTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+                _forcesTimer.Tick += delegate { _forcesTimer.Stop(); Marabook.Settings.AppSettings.Save(); Relayout(); };
+            }
+            _forcesTimer.Stop();
+            _forcesTimer.Start();
+        }
+
+        /// <summary>Pose les trois forces d'un coup et redispose sans attendre.</summary>
+        internal void SetForces(double spacing, double repulsion, double gravity)
+        {
+            _settingForces = true;
+            _forceSpacing.Value = GraphForces.Clamp(spacing);
+            _forceRepulsion.Value = GraphForces.Clamp(repulsion);
+            _forceGravity.Value = GraphForces.Clamp(gravity);
+            _settingForces = false;
+            Marabook.Settings.AppSettings.GraphSpacing = _forceSpacing.Value;
+            Marabook.Settings.AppSettings.GraphRepulsion = _forceRepulsion.Value;
+            Marabook.Settings.AppSettings.GraphGravity = _forceGravity.Value;
+            if (_forcesTimer != null) _forcesTimer.Stop();
+            Marabook.Settings.AppSettings.Save();
+            Relayout();
+        }
+
+        internal bool ForcesShownForProbe { get { return _forcesPanel.IsVisible; } }
+        internal void ToggleForcesForProbe() { _forcesPanel.IsVisible = !_forcesPanel.IsVisible; }
+        internal bool KindOnForProbe(GraphEdgeKind kind) { return _kinds[kind]; }
+
         private void AddKindToggle(GraphEdgeKind kind, string label, string tip)
         {
-            var toggle = new CheckBox { Content = label, IsChecked = _kinds[kind], Tag = "graph-kind:" + kind };
+            var toggle = new CheckBox { Content = label, IsChecked = _kinds[kind], Tag = "graph-kind:" + kind, HorizontalAlignment = HorizontalAlignment.Left };
             ToolTip.SetTip(toggle, tip);
             var kindRef = kind;
             toggle.IsCheckedChanged += delegate { _kinds[kindRef] = toggle.IsChecked == true; RefreshVisibility(); };
@@ -333,6 +411,65 @@ namespace Marabook.App
             if (name == "Présences") _matrix.InvalidateMeasure();
             var handler = FacetChanged;
             if (handler != null) handler();
+        }
+
+        // ================================================================ le Gros Graph et le Profiler
+
+        /// <summary>LE GROS GRAPH SE SCINDE (26/11/2026, Rémi) : la Carte reste le « Gros Graph » ; le tableau des
+        /// présences devient une page à part de la Pile, le « PROFILER ». La même vue sert les deux : chacune de ses
+        /// deux pages montre UNE facette, et le sélecteur de facettes disparaît.</summary>
+        private ViewBanner _banner;
+        private void SetBanner(bool profiler)
+        {
+            _banner.SetItem(new BinderItem { Kind = ItemKind.Category, Icon = profiler ? "svg:flying-flag" : "svg:gg", Title = profiler ? "Profiler" : "Gros Graph" });
+        }
+        internal string TitleForProbe { get { return _banner.Title; } }
+        private Control _lock;
+        public bool ProfilerShown { get; private set; }
+        /// <summary>Le lien « Fiches » du Profiler verrouillé.</summary>
+        public event Action SheetsRequested;
+
+        public void ShowAs(bool profiler)
+        {
+            ProfilerShown = profiler;
+            SetBanner(profiler);
+            _facetButtons.IsVisible = false;
+            ShowFacet(profiler ? "Présences" : "Carte");
+            RefreshLock();
+        }
+
+        /// <summary>Le Profiler a besoin d'au moins un personnage fiché et d'un écrit.</summary>
+        public static bool ProfilerUnlocked(Project project)
+        {
+            if (project == null) return false;
+            if (UniverseLock.CharacterCount(project) < 1) return false; // le même compte que le verrou de l'Univers (26/12)
+            foreach (var item in project.AllItems())
+            {
+                if (item.IsCategory || !item.IsStory) continue;
+                var root = item.RootCategory();
+                if (root != null && root.CategoryKey == Project.KeyWritings) return true;
+            }
+            return false;
+        }
+
+        internal bool LockedForProbe { get { return _lock != null && _lock.IsVisible; } }
+
+        /// <summary>« Tableau verrouillé » : le cadenas, le message, et un lien vers les Fiches — à la place du tableau.</summary>
+        private void RefreshLock()
+        {
+            var locked = ProfilerShown && !ProfilerUnlocked(_project);
+            if (_lock == null && locked)
+            {
+                // Le composant commun aux écrans verrouillés (26/12) : le même que l'Univers.
+                var screen = new LockScreen("profiler-lock", "profiler-sheets", "Aller aux Fiches", "Ouvrir la bibliothèque des fiches");
+                screen.Set("Tableau verrouillé", "Créez au moins un personnage et un écrit pour utiliser le profiler", null);
+                screen.ButtonClicked += delegate { var handler = SheetsRequested; if (handler != null) handler(); };
+                _lock = screen;
+                var host = _matrixHost.Parent as Panel;
+                if (host != null) host.Children.Add(_lock);
+            }
+            if (_lock != null) _lock.IsVisible = locked;
+            if (ProfilerShown) { _matrixHost.IsVisible = !locked; _matrixTools.IsVisible = !locked; }
         }
 
         /// <summary>La Carte est-elle devant ? Ses outils ont alors leur place dans le Général.</summary>
@@ -375,6 +512,7 @@ namespace Marabook.App
                 Content = category.Name,
                 IsChecked = !_hiddenCategories.Contains(category.Id),
                 Margin = new Thickness(depth * 18, 0, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Left,
                 Tag = "graph-type-filter:" + category.Id
             };
             ToolTip.SetTip(box, depth == 0 ? "Montrer ou cacher les fiches de cette catégorie (et de ses sous-catégories)" : "Montrer ou cacher les fiches de cette sous-catégorie");
@@ -466,6 +604,7 @@ namespace Marabook.App
             var known = new Dictionary<string, GraphPosition>();
             foreach (var pair in project.GraphLayout) known[pair.Key] = new GraphPosition { X = pair.Value.X, Y = pair.Value.Y, Pinned = pair.Value.Pinned };
             var options = new GraphOptions { Tags = true, Texts = true }; // tout : les filtres jouent à l'affichage
+            var forcesNow = Marabook.Settings.AppSettings.GraphForcesNow;
             var completion = new TaskCompletionSource<bool>();
             _loading = completion.Task;
             Task.Run(delegate
@@ -477,7 +616,7 @@ namespace Marabook.App
                 {
                     graph = RelationGraph.Build(entries, options);
                     var warm = known.Count >= graph.Nodes.Count * 0.9 && known.Count > 0;
-                    positions = GraphLayout.Arrange(graph, known, GraphLayout.IterationsFor(graph.Nodes.Count, warm), Seed);
+                    positions = GraphLayout.Arrange(graph, known, GraphLayout.IterationsFor(graph.Nodes.Count, warm), Seed, forcesNow);
                     foreach (var image in portraits) ImageCache.Thumbnail(image, PortraitWidth); // la table est verrouillée : sûr hors du fil d'interface
                 }
                 catch (Exception error) { failure = error; }
@@ -554,7 +693,7 @@ namespace Marabook.App
                 _items.TryGetValue(node.Id, out item);
                 var view = new NodeView(this, node, item, NodeBrush(node));
                 _nodes[node.Id] = view;
-                _world.Children.Add(view.Label);
+                _world.Children.Add(view.Caption);
                 _world.Children.Add(view);
                 view.Place(at.X, at.Y);
             }
@@ -589,6 +728,7 @@ namespace Marabook.App
                 case GraphEdgeKind.Presence: return Chrome.AccentSoft;
                 case GraphEdgeKind.Structure: return Chrome.Warn;
                 case GraphEdgeKind.Plan: return Chrome.Ok;
+                case GraphEdgeKind.Field: return Chrome.AccentStrong;
                 default: return Chrome.FaintText;
             }
         }
@@ -602,6 +742,7 @@ namespace Marabook.App
                 case GraphEdgeKind.Presence: return "présence";
                 case GraphEdgeKind.Structure: return "livre";
                 case GraphEdgeKind.Plan: return "plan";
+                case GraphEdgeKind.Field: return "champ";
                 default: return "tag";
             }
         }
@@ -652,10 +793,10 @@ namespace Marabook.App
             {
                 var shown = NodeShown(pair.Key);
                 pair.Value.IsVisible = shown;
-                pair.Value.Label.IsVisible = shown && labels;
+                pair.Value.Caption.IsVisible = shown && labels;
                 var lit = NodeLit(pair.Key);
                 pair.Value.Opacity = lit ? 1 : 0.18;
-                pair.Value.Label.Opacity = lit ? 1 : 0.25;
+                pair.Value.Caption.Opacity = lit ? 1 : 0.25;
                 pair.Value.SetSelected(pair.Key == _selectedId);
             }
             _edges.Invalidate();
@@ -775,12 +916,13 @@ namespace Marabook.App
             foreach (var pair in _positions) if (pair.Value.Pinned) pinned[pair.Key] = pair.Value;
             var graph = _graph;
             var generation = _generation;
+            var forcesNow = Marabook.Settings.AppSettings.GraphForcesNow;
             _loader.IsVisible = true;
             _loaderText.Text = "Disposition…";
             _busy.Begin();
             Task.Run(delegate
             {
-                var positions = GraphLayout.Arrange(graph, pinned, GraphLayout.IterationsFor(graph.Nodes.Count, false), Seed + 1);
+                var positions = GraphLayout.Arrange(graph, pinned, GraphLayout.IterationsFor(graph.Nodes.Count, false), Seed + 1, forcesNow);
                 Dispatcher.UIThread.Post(delegate
                 {
                     if (generation != _generation) return;
@@ -1029,6 +1171,7 @@ namespace Marabook.App
         public string ScopeLabelForProbe { get { return _scopeBox.SelectedItem as string ?? ""; } }
         public string TypeLabelForProbe { get { return _typeBox.SelectedItem as string ?? ""; } }
         public bool NodeShowsPortraitForProbe(string id) { NodeView view; return _nodes.TryGetValue(id, out view) && view.HasPortrait; }
+        public bool NodeCartelForProbe(string id) { NodeView view; return _nodes.TryGetValue(id, out view) && view.CartelForProbe; }
 
         /// <summary>Sonde/capture : la carte centrée, au zoom donné, sur la
         /// première fiche à portrait (ou le premier nœud à défaut).</summary>
@@ -1167,6 +1310,12 @@ namespace Marabook.App
         {
             public readonly GraphNode Node;
             public readonly TextBlock Label;
+            /// <summary>Ce qui se pose sous la pastille : le titre nu, ou — sous un skin « Museum » (26/11/2026,
+            /// Rémi) — son CARTEL, la plaquette au filet de la couleur du nœud, comme sous une pièce exposée.</summary>
+            public readonly Control Caption;
+            internal const double CartelWidth = 168;
+            public bool CartelForProbe { get { return Caption != Label; } }
+            internal double CartelContrastForProbe { get { var holder = Caption as Panel; var plate = holder == null || holder.Children.Count == 0 ? null : holder.Children[0] as Border; var fill = plate == null ? null : plate.Background as SolidColorBrush; return fill == null ? 0 : Chrome.ContrastRatio(Chrome.Ink.Color, Color.FromRgb(fill.Color.R, fill.Color.G, fill.Color.B)); } }
             public readonly bool HasPortrait; // la pastille est l'image de la fiche
             private readonly GraphView _owner;
             private readonly double _radius;
@@ -1243,6 +1392,31 @@ namespace Marabook.App
                     Width = 140,
                     IsHitTestVisible = false
                 };
+                Caption = Label;
+                if (Skin.Museum)
+                {
+                    Label.Width = double.NaN;
+                    Label.MaxWidth = CartelWidth - 16;
+                    Label.TextTrimming = TextTrimming.CharacterEllipsis;
+                    var titleFont = Skin.TitleFont;
+                    if (titleFont != null) Label.FontFamily = titleFont;
+                    // Le fond des CARTES, pas celui du papier (26/11, Rémi) : au sombre avec « papier blanc », le papier
+                    // reste blanc sous une encre claire — le cartel était illisible.
+                    var paper = Chrome.CardBg.Color;
+                    var plate = new Border
+                    {
+                        Background = new SolidColorBrush(Color.FromArgb(0xEC, paper.R, paper.G, paper.B)),
+                        BorderBrush = fill,
+                        BorderThickness = new Thickness(1, 2, 1, 1),
+                        CornerRadius = new CornerRadius(2),
+                        Padding = new Thickness(7, 1, 7, 2),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Child = Label
+                    };
+                    var holder = new Panel { Width = CartelWidth, IsHitTestVisible = false, Tag = "graph-cartel" };
+                    holder.Children.Add(plate);
+                    Caption = holder;
+                }
                 ToolTip.SetTip(this, node.Title + " — " + node.Degree + (node.Degree > 1 ? " liens" : " lien") + (node.IsSheet ? ", présente dans " + node.Presence + (node.Presence > 1 ? " écrits" : " écrit") : ""));
                 PointerPressed += OnPressed;
                 PointerMoved += OnMoved;
@@ -1253,8 +1427,8 @@ namespace Marabook.App
             {
                 Canvas.SetLeft(this, x - _radius);
                 Canvas.SetTop(this, y - _radius);
-                Canvas.SetLeft(Label, x - 70);
-                Canvas.SetTop(Label, y + _radius + 2);
+                Canvas.SetLeft(Caption, x - (Caption == Label ? 70 : CartelWidth / 2));
+                Canvas.SetTop(Caption, y + _radius + (Caption == Label ? 2 : 4));
             }
 
             public void SetSelected(bool selected)
@@ -1384,6 +1558,25 @@ namespace Marabook.App
             private string _hint;      // la bulle maison : le texte…
             private Point _hintAt;     // …et le point sous la souris (les infobulles d'Avalonia visaient à côté, 28/10)
 
+            private double _scrollY;
+
+            /// <summary>Le défilement vertical de la page (2.0.0, Rémi) : l'en-tête des écrits s'y
+            /// accroche — il reste en haut de ce qu'on voit, les lignes passent dessous.</summary>
+            public double ScrollY
+            {
+                get { return _scrollY; }
+                set
+                {
+                    var y = Math.Max(0, value);
+                    if (Math.Abs(y - _scrollY) < 0.01) return;
+                    _scrollY = y;
+                    InvalidateVisual();
+                }
+            }
+
+            /// <summary>Le point est-il sur l'en-tête (là où il est dessiné, défilement compris) ?</summary>
+            private bool InHeader(double y) { return y - _scrollY < Top + ColHead; }
+
             public PresenceMatrix(GraphView owner)
             {
                 _owner = owner;
@@ -1395,9 +1588,10 @@ namespace Marabook.App
                     var row = RowAt(at.Y);
                     var col = ColAt(at.X);
                     string id = null;
-                    if (row >= 0 && row < _rows.Count && at.X < Left + RowHead) id = _rows[row].Id;
-                    else if (col >= 0 && col < _cols.Count && at.Y < Top + ColHead) id = _cols[col].Id;
-                    else if (row >= 0 && row < _rows.Count && col >= 0 && col < _cols.Count) id = _rows[row].Id;
+                    var head = InHeader(at.Y);
+                    if (!head && row >= 0 && row < _rows.Count && at.X < Left + RowHead) id = _rows[row].Id;
+                    else if (head && col >= 0 && col < _cols.Count) id = _cols[col].Id;
+                    else if (!head && row >= 0 && row < _rows.Count && col >= 0 && col < _cols.Count) id = _rows[row].Id;
                     if (id == null) return;
                     if (e.ClickCount >= 2) { _owner.Open(id, false); e.Handled = true; return; }
                     _owner.Select(id);
@@ -1474,7 +1668,8 @@ namespace Marabook.App
             {
                 var row = RowAt(at.Y);
                 var col = ColAt(at.X);
-                if (row < 0 || row >= _rows.Count) row = -1;
+                var head = InHeader(at.Y);
+                if (row < 0 || row >= _rows.Count || head) row = -1;
                 if (col < 0 || col >= _cols.Count || at.X < Left + RowHead) col = -1;
                 var graph = _owner.Graph;
                 string hint = null;
@@ -1484,8 +1679,7 @@ namespace Marabook.App
                     hint = _rows[row].Title + " — " + _cols[col].Title + " : " + (count == 0 ? "absente" : count + (count > 1 ? " occurrences" : " occurrence"));
                 }
                 else if (row >= 0) hint = _rows[row].Title;
-                else if (col >= 0 && at.Y < Top + ColHead) hint = _cols[col].Title;
-                if (col >= 0 && at.Y < Top + ColHead) row = -1; // l'en-tête d'une colonne : la colonne seule
+                else if (col >= 0 && head) hint = _cols[col].Title;
                 var changed = row != _hoverRow || col != _hoverCol || hint != _hint;
                 _hoverRow = row; _hoverCol = col; _hint = hint; _hintAt = at;
                 if (changed || hint != null) InvalidateVisual();
@@ -1510,19 +1704,7 @@ namespace Marabook.App
                     context.FillRectangle(Chrome.AccentTint, new Rect(Left + RowHead + _hoverCol * Cell, Top, Cell, ColHead + gridHeight));
                 if (_hoverRow >= 0)
                     context.FillRectangle(Chrome.AccentTint, new Rect(Left, Top + ColHead + _hoverRow * Cell, RowHead + _cols.Count * Cell + TotalWidth, Cell));
-                // Les en-têtes de colonnes, inclinés.
-                for (var c = 0; c < _cols.Count; c++)
-                {
-                    var x = Left + RowHead + c * Cell + Cell / 2;
-                    var text = new FormattedText(Shorten(_cols[c].Title, 22), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, c == _hoverCol ? Chrome.Ink : Chrome.SoftText);
-                    var m = Matrix.CreateRotation(-Math.PI / 3) * Matrix.CreateTranslation(x - 4, Top + ColHead - 6);
-                    using (context.PushTransform(m))
-                        context.DrawText(text, new Point(0, -text.Height / 2));
-                }
-                // L'en-tête de la colonne des totaux, à plat.
                 var totalsX = Left + RowHead + _cols.Count * Cell + 8;
-                var totalHead = new FormattedText("Total", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, Chrome.SoftText);
-                context.DrawText(totalHead, new Point(totalsX, Top + ColHead - totalHead.Height - 4));
                 for (var r = 0; r < _rows.Count; r++)
                 {
                     var y = Top + ColHead + r * Cell;
@@ -1546,6 +1728,29 @@ namespace Marabook.App
                     // Le nombre d'occurrences total, en bout de ligne (29/10, Rémi).
                     var sum = new FormattedText(total.ToString("N0", CultureInfo.CurrentCulture), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 12, r == _hoverRow ? Chrome.Ink : Chrome.SoftText);
                     context.DrawText(sum, new Point(totalsX, y + (Cell - sum.Height) / 2));
+                }
+                // L'en-tête, PAR-DESSUS les lignes et accroché au défilement (2.0.0, Rémi) : on sait toujours
+                // de quel écrit est la colonne. Un fond plein dès que des lignes passent dessous.
+                using (context.PushTransform(Matrix.CreateTranslation(0, _scrollY)))
+                {
+                    if (_scrollY > 0)
+                    {
+                        context.FillRectangle(Chrome.WindowBg, new Rect(0, -1, Bounds.Width, Top + ColHead + 1));
+                        context.FillRectangle(Chrome.Border, new Rect(0, Top + ColHead - 1, Bounds.Width, 1));
+                        if (_hoverCol >= 0) context.FillRectangle(Chrome.AccentTint, new Rect(Left + RowHead + _hoverCol * Cell, Top, Cell, ColHead - 1));
+                    }
+                    // Les en-têtes de colonnes, inclinés.
+                    for (var c = 0; c < _cols.Count; c++)
+                    {
+                        var x = Left + RowHead + c * Cell + Cell / 2;
+                        var text = new FormattedText(Shorten(_cols[c].Title, 22), CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, c == _hoverCol ? Chrome.Ink : Chrome.SoftText);
+                        var m = Matrix.CreateRotation(-Math.PI / 3) * Matrix.CreateTranslation(x - 4, Top + ColHead - 6);
+                        using (context.PushTransform(m))
+                            context.DrawText(text, new Point(0, -text.Height / 2));
+                    }
+                    // L'en-tête de la colonne des totaux, à plat.
+                                    var totalHead = new FormattedText("Total", CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11, Chrome.SoftText);
+                    context.DrawText(totalHead, new Point(totalsX, Top + ColHead - totalHead.Height - 4));
                 }
                 // La bulle, posée près de la souris et retenue dans la zone.
                 if (!string.IsNullOrEmpty(_hint))

@@ -1,99 +1,102 @@
-(tableau Accueil)
-Bienvenue dans **Marabook** ! Une application offline beaucoup trop vaste pour son propre bien !
+LE TUTORIEL GÉNÉRAL DE MARABOOK — une fenêtre par puce de premier rang.
+Balise de chaque étape : T = passe dans le tutoriel général ; 1 = Écrivain, 2 = Éditeur, 3 = Cinglé.
+« (image fichier : mise en scène) » : l'image montrée en tête de l'étape (assets/tutoriel/images). La mise en scène ne sert qu'à refabriquer l'image avec « Marabook --images-aide <dossier> » ; plusieurs images dans une étape s'enchaînent comme une animation. Un .gif posé à la main dans le dossier marche aussi.
 
-Marabook combine des fonctionnalités de **traitement de texte** avancé, un **correcteur** orthographique, grammatical et typographique personnalisable, un système **d'encyclopédie d'univers** regroupant fiches, lexique, graphs et export, des **outils PAO** pour produire un manuscrit PDF ou EPUB dans les règles de l'art, des **notes et synopsis** par écrit, des **outils métriques** pour s'adapter aux appels à textes, un système de **planification visuelle** pour visualiser vos futurs manuscrits, et même des **DLC** (gratuits) pour pousser vos obsessions encore plus loin !
+# Le tutoriel général
+(clé : tutoriel)
+(résumé : Le tour d'horizon de Marabook, court, au niveau de votre choix.)
 
-Tout est **gratuit**, hors-ligne, sans IA embarquée ou "aide à l'écriture" (faites votre bordel vous-même, croyez-moi c'est mieux) et fortement personnalisable pour pouvoir s'adapter à votre cas d'usage précis !
+* (T123) Bienvenue dans Marabook
+  * (image t-bienvenue.jpg : nav:home)
+  * Vous qui entrez en ces terres, bienvenue dans l'un des logiciels les plus tentaculaires que vous ayez jamais vus. N'ayez crainte ! Je vais vous guider au long de votre périple, et le saint bouton `F1` ou le **Centre d'aide** vous donneront accès à tous les tutos dont vous aurez besoin !
 
-*Note : Marabook est une application créée par un seul couillon (moi), elle est donc en développement actif ! N'hésitez pas à me laisser des tickets (issue) sur Github si vous souhaitez voir de nouvelles fonctionnalités émerger !*
+* (T123) Comment ça fonctionne
+  * (image t-pile.jpg : nav:writings ; highlight:pile)
+  * (image t-rail.jpg : nav:chapter ; rail:open ; highlight:rail ; highlight:rail-panel)
+  * (image t-ruban.jpg : nav:chapter ; highlight:ribbon)
+  * (image t-onglets.jpg : nav:writings ; highlight:tabs)
+  * Marabook est un logiciel d'écriture, de création d'univers, de correction, de gestion des comités de lecture, d'édition et de PAO. Oui, ça fait beaucoup ! Selon le mode de difficulté choisi, vous aurez accès à plus ou moins de fonctionnalités, et vous pouvez en changer à tout moment depuis les Préférences `F12`.
+  * Le cœur de Marabook, c'est la navigation. À gauche, vous avez la **pile** `Ctrl+1`, qui comprend toutes les sections et tous les outils de l'app. À droite, vous avez le **rail** `Ctrl+2`, qui comprend les options et les données propres à l'outil que vous utilisez. Vous pouvez masquer ou déplier ces zones à tout moment avec leurs raccourcis. En haut, selon les cas, vous aurez aussi un **ruban**, à la manière des éditeurs de texte classiques, avec ses options en accès rapide. Il tient toujours sur une ligne : si la fenêtre est étroite, les onglets en trop se rangent derrière le bouton « … » et les outils en trop derrière le bouton « ⋮ ».
+  * Marabook a aussi des **onglets** ! Ouvrez-en avec `Ctrl+T` pour mieux gérer vos espaces !
+  * Réglez plein de petites choses de l'app depuis les Préférences `F12`. N'ayez pas peur de regarder les options pour rendre votre expérience plus cool !
 
-Passons ensemble sur le gros des fonctionnalités de ce fat motherfucker!
+* (T123) Les écrits
+  * (image t-ecrits.jpg : nav:writings ; highlight:center)
+  * Ça, c'est un **tableau**, et il contient des **tuiles**. Tous vos éléments se présentent ainsi : on les réordonne en les glissant, et un clic droit en change la couleur, l'icône, le statut, et bien d'autres choses. N'hésitez jamais à faire de petits clics droits, vous ne savez pas ce que vous pourrez trouver !
+  * Dans vos écrits, il peut y avoir trois choses : des **textes**, des **dossiers** et des **Livres**. Un Livre, c'est un dossier dont le contenu finira dans un joli fichier prêt pour votre imprimeur. Marabook vous encourage à découper vos textes longs en chapitres : il est fait pour ça.
 
-1. La base
-* (highlight pile + ouvrir la pile) A gauche se trouve **la pile** où se rangeront toutes vos créations par catégories. C'est votre point de navigation principal ! Vous pouvez aussi faire une recherche rapide avec `Ctrl+,`.
-* (highlight rail + menu général du rail + ouvrir le rail) A droite se trouve **le rail**, qui est l'endroit à partir duquel vous pourrez modifier beaucoup d'options, faire des recherches dans votre lexique personnalisé, ou encore épingler des textes pour les garder sous la main !
-* (highlight onglets) Vous pouvez **créer et gérer vos onglets** pour être plus organisé ! J'espère que vous avez confiance en votre ordi, cependant...
-* (switch vers le tableau écrits, highlight tableau) Ca, c'est un **tableau** qui contient des **tuiles**. Tous vos éléments se présenteront ainsi. Les tuiles peuvent être réordonnées, et leurs options permettent d'en changer la couleur, l'icône, le statut, et bien d'autres choses ! N'hésitez jamais à faire de petits clics droits, vous ne savez pas ce que vous pourrez trouver !
+* (T123) L'éditeur de texte
+  * (image t-editeur.jpg : nav:chapter ; ribbon-tab:Texte ; highlight:ribbon)
+  * (image t-correction.jpg : nav:chapter ; seed:correction ; rail:correction ; highlight:rail-panel)
+  * **Là où la magie se fait !** Les onglets du **ruban** rangent tout ce qu'il vous faut : le texte et ses styles, les images, les insertions (notes de bas de page, liens vers vos fiches avec `Ctrl+K`), le formatage typographique, la révision et la correction.
+  * Le **correcteur** souligne l'orthographe, la grammaire et la typographie pendant que vous écrivez ; ses relevés restent à portée de main dans le rail. Le rail garde aussi les **versions** de votre écrit `Ctrl+Maj+H`, pour revenir en arrière ou comparer.
 
-2. Les écrits
-* (tableau écrits - highlight trois lignes Livre Dossiers Ecrits) Il peut y avoir trois choses dans vos écrits : des **textes** (classique), des **dossiers** (classique) et des **Livres**. Les Livres sont comme des dossiers, mais dont l'objectif est de contenir uniquement ce qui sera compilé dans un joli PDF prêt pour votre imprimeur ! Gardez en tête que Marabook vous encourage à séparer vos textes longs en chapitres - le logiciel est fait pour ça !
-* (switch dans un livre - highlight tableau) Vos textes sont tous là, indépendants, et sauvegardés dans un seul fichier .plot ! Mais regardons la star du moment : le **Livre** ! Il fonctionne comme un dossier, à ceci près qu'il vient avec plein d'options de formatage et ses métriques pour vous aider à tout structurer de manière cohérente et publier l'ensemble !
-* (highlight boutons) Ajoutez automatiquement des **liminaires**, **pages de fin**, ou **annexes** que vous pourrez remplir. Elles se placeront à l'endroit standard voulu, mais un glisser/déposer les fera bouger ! La numérotation des pages est automatique à l'échelle du livre.
-* (switch onglet - highlight tableau) L'onglet **édition** permet de rentrer tout ce qui est utile à avoir niveau éditorial. La couverture reste purement esthétique ! Marabook n'en est pas encore au stade où il peut gérer les visuels directement dans le PDF :(
-* (switch onglet - highlight tableau) L'onglet **Gabarit et format** détermine la taille de votre livre et ses marges. Tout nouvel écrit prendra automatiquement ces proportions. Vous pouvez également créer des **gabarits**, applicables avec un clic droit à vos textes, qui détermine les en-tête et pieds de page plus facilement (typiquement, pour les sections avec ou sans numéro de page).
-* (switch onglet - highlight tableau) L'onglet **styles** permet de gérer vos styles de caractère et paragraphe à l'échelle du livre, ainsi que le style des **séparateurs de texte** (vous savez, les trucs pour faire des ellipses, là...).
-* (switch onglet - highlight tableau) L'onglet **Publication** permet de passer en revue les métriques de votre beau bébé, les éléments (potentiellement) manquants, les irrégularités et autres broutilles que vous ne voulez pas laisser fuir avant d'envoyer tout ça à imprimer ! 
+* (T23) Le Livre, côté édition
+  * (image t-livre.jpg : nav:book ; book-tab:Gabarits & Format ; highlight:center)
+  * Un Livre vient avec ses propres onglets : **Édition** pour tout ce qui relève de l'éditorial, **Gabarits & Format** pour la taille des pages, les marges et les en-têtes, **Styles** pour les styles de tout l'ouvrage, **Publication** pour vérifier que rien ne manque avant d'imprimer.
+  * Ajoutez des **liminaires**, des **pages de fin** ou des **annexes** : elles se rangent à leur place d'usage, et la numérotation des pages se fait toute seule à l'échelle du livre.
 
-3. L'éditeur de texte
-* (Ouverture Chapitre 1 - highlight ruban + fenêtre) **Là où la magie se fait** ! L'éditeur de texte est votre surface de travail principale ! On retrouve différents onglets du **ruban**, où sont toutes les options !
-* (switch onglet - highlight onglets + ruban) L'onglet **texte** comprend toutes les options classiques pour écrire, insérer des listes, des séparateurs de scène, points médians, et gérer vos styles de paragraphe !
-* (switch onglet - highlight onglets + ruban) L'onglet **image** est assez parlant. Vous pourrez insérer vos images ici et les travailler du besoin, même si les fonctionnalités restent assez limitées.
-* (switch onglet - highlight onglets + ruban) L'onglet **Insertion** permet d'insérer les notes de bas de page, les sauts de page, ou les **liens vers les fiches** (raccourci CTRL+K).
-* (switch onglet - highlight onglets + ruban) L'onglet **Formatage** vous permet de faire des repasses typographiques sur votre texte ou vos dialogues pour uniformiser les espaces, gérer les insécables, standardiser les dialogues, et plus encore ! Vous pourrez tout régler au détail dans les Options, et la repasse vous proposera une vue différencielle des deux versions du texte.
-* (switch onglet - highlight onglets + ruban) L'onglet **Mise en page** permet de changer tout ce qui a rapport au support du livre, mais aussi d'afficher des indicateurs de marge, les numéros de ligne et un folio (pages numérotées automatiquement). Vous pourrez aussi afficher ou masquer les indicateurs de veuves et orphelines (PAO uniquement). Notez que bien des options sont indisponibles dans un Livre... parce qu'elles sont gérées à échelle du livre entier !
-* (switch onglet - highlight onglets + ruban) Il en va de même pour le **Gabarit**, qui est simplement votre gestion des en-tête et des pieds de page ! 
-* (switch onglet - highlight onglets + ruban) L'onglet **Révision** vous permet de créer des notes dans la marge ! Simple, efficace, et surtout portable dans vos exports si vous le souhaitez !
-* (switch onglet - highlight onglets + ruban) L'onglet **Correction** vous donne la main sur votre correcteur ortho-typo-grammatical ! Vous pouvez choisir votre seuil d'exigences, et obtenir quelques métriques sur votre style avec le **bilan de style** ! Un clic droit sur un relevé vous donnera des suggestions...
-* (switch vers rail > détails de correction, highlight rail + détails de correction) ...et ce menu du rail vous laisse vos relevés à portée de main !
-* (switch onglet - highlight onglets + ruban) L'onglet **Prépresse**, c'est votre crash-test pré-export ! Regardez à quoi votre livre va ressembler, exportez votre texte ouvert en PDF ou tout autre format, ou imprimez si vous êtes un vieux et avez toujours cette vieille imprimante qui sert trois fois par an. Notez que ça ne vaut que pour le texte ouvert ! On a bien d'autres solutions pour les livres entiers...
-* (switch vers rail > versions, highlight rail + menu Versions) Et finalement, vous pourrez ici sauvegarder plusieurs versions de votre écrit pour avoir soit des points de retour, soit des comparatifs !
+* (T123) Exporter
+  * (image t-export.jpg : nav:chapter ; ribbon-tab:Prépresse ; highlight:ribbon)
+  * Le **gestionnaire d'export** `Ctrl+E` sort vos écrits, vos fiches et vos plans en PDF, Word, EPUB, ODT ou Markdown, avec des préréglages pour les cas courants. Pressé ? `Ctrl+Maj+E` exporte l'écrit ouvert en Word, sans rien demander.
+  * L'onglet **Prépresse** du ruban montre à quoi ressembleront vos pages avant de les envoyer où que ce soit. C'est aussi là que se règlent l'**en-tête** et le **pied de page** d'un écrit qui n'est pas dans un Livre.
 
+* (T13) Les fiches
+  * (image t-fiches.jpg : nav:sheets ; highlight:center)
+  * (image t-fiche.jpg : nav:sheet ; sheet-tab:Général)
+  * Créez votre **encyclopédie** : personnages, lieux, objets, et toutes les catégories que vous inventerez. Chaque fiche a ses champs, un texte libre en Markdown, ses **relations** avec les autres fiches, et même son arbre généalogique.
+  * Depuis un écrit, `Ctrl+K` pose un lien vers une fiche. Marabook retient où chacune apparaît.
 
-4. La recherche
-* (tableau recherche - highlight tableau) Que dire de plus ? **Un tableau blanc et un bouton Importer**. Emmenez ici tout ce que vous voudriez avoir sous la main pour vos recherches, vos fichiers resteront là. Notez qu'importer des fichiers locaux en réalise une copie dans Marabook, votre projet va donc grossir de manière exponentielle ! Attention à ne pas voir trop grand !
-* (switch sur Le pigeon - highlight contenu de la page) Et bien sur, **cliquer dessus** vous ouvrira le fichier en question ! S'il a besoin d'un autre logiciel, celui-ci s'ouvrira automatiquement.
+* (T13) Les plans
+  * (image t-plan.jpg : nav:plan ; highlight:plan-columns)
+  * Un **plan** range votre histoire en colonnes — un chapitre par colonne, dans l'idée — et en **briques** : un moment, une action, une note. Tout se glisse, d'une place à l'autre et d'une colonne à l'autre. Le **graph d'intensité** montre où ça s'emballe et où ça ronronne, avant même d'avoir écrit une ligne.
 
-5. Les fiches
-* (tableau fiches - highlight tableau) Créez votre **bibliothèque de fiches**, gérez vos modèles et catégories personnalisées, et faites-vous une vraie encyclopédie de vos écrits ! Les fiches viennent avec des catégories par défaut (personnage, lieu, etc.) que vous pouvez voir en survolant les icones-filtres.
-* (highlight boutons) Vous pouvez **créer de nouvelles catégories** au besoin : cela créera également un modèle de fiche associé que vous pourrez changer depuis **l'éditeur de modèles** ! Vous pouvez également créer des sous-catégories pour gagner en précision.
-* (switch vers une fiche de personnage onglet général - highlight page) Les modèles de fiche personnage sont les plus complets, alors prenons-le pour exemple. Dans l'onglet **général**, Chaque grande zone est une **section de fiche** qui représente un bloc ou une utilité distincte dans la fiche. Les champs sont variés, et vous pouvez rajouter des champs **par fiche** depuis la fiche concernée.
-* (switch vers le texte libre - highlight éditeur de texte) L'onglet **Texte libre** vous laisse la possibilité d'écrire le contenu de votre fiche en **markdown**, séparé en gros titres, à la manière d'une page Wikipédia. Renseignez-vous sur le markdown pour gagner rapidement les réflexes d'écriture ! (Promis c'est pas une esbroufe, ça s'apprend très vite).
-* (switch vue miroir - highlight boutons mode) Vous pouvez cliquer sur le bouton **vue miroir** pour voir à quoi ressemble votre texte !
-* (switch mode wiki - highlight bouton vue wiki) Cliquez sur le bouton **Mode Wiki** (ou F1) pour avoir un aperçu de votre fiche mise en forme ! Sexy, hein ?
-* (switch vers onglet général, highlight Relations) Vous pouvez également déterminer des **relations** ! Elles se mettront à jour sur les différentes fiches concernées selon le genre du personnage. Vous pouvez également juste écrire des noms, même s'ils ne renvoient pas vers des fiches. L'intérêt principal ici : l'arbre généalogique !
-* (highlight bouton éditeur de relations) Ce bouton là vous renvoi vers le **diagramme des relations**, qui vous permet de rajouter des types de relations à tout votre projet, que vous pourrez réutiliser partout...
-* (switch généalogie - highlight arbre généalogique) ...pour finir par les retrouver dans l'arbre généalogique du personnage en cliquant sur **Généalogie** ou en appuyant sur F2 depuis la fiche !
+* (T123) La recherche et le dictionnaire
+  * (image t-recherche.jpg : nav:research ; highlight:center)
+  * (image t-dictionnaire.jpg : nav:dictionary ; highlight:center)
+  * La **Recherche** est un tableau blanc avec un bouton Importer : emmenez-y vos documents, vos images, vos références. Les fichiers importés sont copiés dans le projet — attention à ne pas voir trop grand !
+  * Le **Dictionnaire** retient vos mots inventés, leurs variantes et leurs définitions. Le correcteur les connaît aussitôt, et le rail les garde sous la main.
 
-6. L'éditeur de modèles
-* (highlight bouton éditeur de modèles) Depuis le tableau Fiches, vous avez accès à **l'éditeur de modèles** ! Cette fenêtre vous permet d'éditer les modèles de fiches existants ou d'en créer des nouveaux pour vos besoins !
-* (fenêtre éditeur de modèle > personnage > sections) Ici, vous pouvez éditer ou ajouter des **sections** ! Vous savez, ce qu'il y a sous l'image de votre perso, dans son wiki ?
-* (sections extras) Les sections extras se placent au même endroit, mais relèvent de fonctionnalités précises : relations, suivi de la présence d'un personnage dans vos écrits, ou paliers d'évolution personnalisables pour vous souvenir d'où en est votre personnage à un moment T.
-* (champs) Ici, vous verrez tous les champs de chacune de vos sections classiques. Editez, rajoutez, réordonnez - le monde est à vous ! Prenez le temps d'essayer les différents types de champs pour voir lesquels vous correspondent le mieux !
-* (graph) Le graph statistique ! Cette petite fonctionnalité est surtout utile pour les rôlistes ou les dingues de stats. Créez un graph statistique pour vos personnages (ou autres) afin de savoir qui peut casser les dents à qui.
+* (T13) Créer un monde
+  * (image t-astrolabe.jpg : nav:astrolabe ; highlight:center)
+  * (image t-frise.jpg : nav:timeline)
+  * (image t-carte.jpg : nav:map)
+  * L'**Astrolabe** fabrique vos calendriers et vos mondes : des mois à vous, des ères, des lunes, des saisons. Par-dessus, les **Frises** posent vos événements dans le temps, et les **Cartes** transforment une image en carte vivante, avec ses zones, ses repères et ses distances.
+  * Rien de tout ça n'est obligatoire. Mais si vous aimez savoir quel jour de la semaine tombe la bataille finale, vous êtes chez vous.
 
-7. Le dictionnaire
-* (tableau dictionnaire - highlight tableau) Depuis le **dictionnaire**, vous pouvez rajouter autant de mots que souhaité, créer leurs variations et leur donner des définitions ! Le dictionnaire est accessible à tout moment depuis le rail à droite.
-* (switch nouvelle entrée - highlight bouton) Créez vos entrées, et elles seront **automatiquement ajoutées dans le correcteur ortho-grammatical** des éditeurs de texte des Ecrits et des Fiches !
-* (switch Mots Inconnus - highlight bouton) La fenêtre **Mots inconnus** relève tout ce qui ressemble de trop près à un mot qui n'est pas encore présent dans le dico. Vous pouvez changer le lieu de détection, et automatiquement rajouter les mots concernés !
+* (T1) Un univers à déverrouiller
+  * (image t-univers-verrou.jpg : univers:verrou ; nav:astrolabe ; highlight:center)
+  * Au niveau Écrivain·e, l'**Univers** commence fermé : sa ligne porte un cadenas dans la pile, et un clic dessus vous dit où vous en êtes. Créez **cinq fiches de personnages** et il s'ouvre aussitôt, pour de bon — supprimer une fiche ou changer de projet ne le referme pas.
+  * Trop pressé·e ? Les niveaux Éditeur·ice et Cinglé·e l'ouvrent d'office, depuis les Préférences `F12`.
 
-8. Les plans
-* (tableau plans - highlight tableau) Les **plans** sont une manière d'ordonner vos éléments narratifs et de prévoir une histoire sur différents mouvements, que ce soient des chapitres ou des livres entiers.
-* (plan ouvert - highlight colonnes) Dans l'idée, **chaque colonne est un chapitre**. Dans chaque colonne, vous pouvez ajouter des briques qui correspondent à des moments, des actions, etc. avec différentes intensités. Vous pouvez également rajouter des notes, et tout réordonner avec un glissé-déposé.
-* (nouvelle brique ouverte - ouvrir brique "Azi se réveille" et highlight le contenu) Donnez-leur nom, couleur, et intensité ici.
-* (highlight bouton graph intensité) Depuis votre plan, vous pouvez également regarder le **graph d'intensité** de l'histoire.
-* (graph d'intensité ouvert - highlight graph) Cette vue permet de repérer rapidement quels chapitres sont plus intenses ou, à l'inverse, plus mous. Faites-vous une idée des potentiels temps-morts de votre histoire avant même de l'avoir écrite ! Ca, c'est de la planification !
+* (T13) Le Gros Graph et le Profiler
+  * (image t-graphe.jpg : nav:graph)
+  * (image t-profiler.jpg : nav:profiler)
+  * Le **Gros Graph** dessine tout ce qui se relie dans votre projet : relations, liens, présences. C'est le bordel… et c'est normal : c'est de la data !
+  * Le **Profiler** dit quelle fiche apparaît dans quel écrit. Une belle manière de vous souvenir de qui apparaît quand — ou de qui vous avez oublié en route.
 
-9. Le GG (ou Gros Graph)
-* (tableau gros graph - highlight tableau) Maintenant, le **gros graph** ! Cet outil est la meilleure manière de visualiser la dynamique globale entre vos fiches finies !
-* (highlight onglet général du rail et son contenu avec les filtres) Vous pouvez modifier les options de visualisation à tout moment depuis le rail pour **filtrer ce qui apparaît** ! C'est le bordel... et c'est normal ! C'estd e la data, qu'est-ce que vous croyez ?
-* (switch écran présences, option de filtre "Tous les écrits", highlight tableau des présences). Dans l'onglet **Présences**, vous pourrez voir rapidement quelle fiche est détectée où ! Une belle manière de vous souvenir de quel personnage apparaît quand... ou de si vous avez oublié quelqu'un en route !
+* (T123) Les relectures
+  * (image t-relectures.jpg : nav:reviews)
+  * Envoyez un livre ou quelques écrits à vos **bêta-lecteurs** dans un fichier .beta : ils l'annotent dans Marabook sans pouvoir toucher au texte, vous rapatriez leurs retours et vous les reportez sur votre texte d'aujourd'hui. Les **fiches de relecture** font de même pour un comité de lecture, notes et avis compris.
 
-10. La base de connaissances
-(section à venir, à ne pas implémenter vide)
+* (T23) L'Atelier
+  * (image t-atelier.jpg : nav:atelier)
+  * L'**Atelier**, dans la section Outils — repliée au premier lancement : un clic sur son nom la déplie, et Marabook s'en souvient —, range des boîtes à outils : le conjugueur et vos liens utiles, et celles qu'apportent les DLC. Le DLC **Toolbox** y ajoute des outils pour vos PDF, vos textes et vos images : scinder ou compresser un PDF, convertir un texte, alléger des photos… Ils travaillent sur des fichiers de votre disque, pas sur votre projet.
 
-11. Le journal perso
-* (highlight le journal perso + le bouton en bas de la pile) Le journal perso, c'est votre **tableau de bord** ! Si vous êtes un giga prouveur, fixez-vous des objectifs de mots, regardez vos stats, ou paramétrez des Sprints pour vous mettre un petit chrono sous l'oeil !
-* (switch vue succès - highlight succès) Vous pourrez également débloquer des **succès** ! Ca change rien à votre expérience, mais eh, on a toustes besoin d'un petit sucre de temps en temps !
+* (T123) Le journal perso
+  * (image t-journal.jpg : nav:journal)
+  * Le **journal perso**, en bas de la pile, c'est votre tableau de bord : objectifs de mots, statistiques, sprints d'écriture pour vous mettre un petit chrono sous l'œil. Vous y débloquerez aussi des **succès** — ça ne change rien à votre expérience, mais on a toustes besoin d'un petit sucre de temps en temps !
 
-12. Quelques dernières notes...
-* (switch accueil - centrer la fenêtre du tuto) Retenez quelques petites choses qui vous faciliteront la vie :
-(les points qui suivent sont de petits blocs liste avec le raccourci en gras, le texte en dessous en couleur plus légère)
+* (T123) Quelques dernières notes…
+  * Merci d'avoir lu ce tuto ! Sur chaque page, `F1` ouvre une aide plus détaillée, et le **Centre d'aide** de la section Outils les rassemble toutes, avec une FAQ. Avant de filer, retenez ces quelques raccourcis. Bonne écriture, petit nerd ! <3
+  * (raccourcis)
+  * F1 : Ouvrir l'aide de la page
   * Ctrl/Cmd+, : Ouvrir la barre de recherche fichier
   * Ctrl/Cmd+K : Insérer un lien vers une fiche
+  * Ctrl/Cmd+! : Insérer un lien vers la temporalité
   * Ctrl/Cmd+1 : Ouvrir/Fermer la pile
   * Ctrl/Cmd+2 : Ouvrir/Fermer le rail
   * Ctrl/Cmd+Maj+F : Ouvrir la recherche avancée
   * Ctrl/Cmd+T : Ouvrir un nouvel onglet
   * Ctrl/Cmd+Maj+L : Mode sombre <3
   * F12 : Ouvrir les Préférences
-* Merci d'avoir lu ce tuto ! Vous allez dès à présent revenir à l'écran d'accueil et pouvoir créer votre premier **projet** ! Bonne écriture, petit nerd ! <3

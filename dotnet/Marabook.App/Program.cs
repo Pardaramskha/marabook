@@ -1,6 +1,8 @@
 using System;
 using System.IO;
 using Avalonia;
+using System.Collections.Generic;
+using Avalonia.Media;
 
 namespace Marabook.App
 {
@@ -66,8 +68,55 @@ namespace Marabook.App
             // Les .plot s'ouvrent d'un double-clic si rien ne les ouvrait (22/09) —
             // jamais depuis une sonde ou une capture.
             if (!Launch.Parse(Args).Isolated) FileAssociation.EnsureRegistered();
-            var code = BuildAvaloniaApp().StartWithClassicDesktopLifetime(Args);
+            var code = (Silent ? BuildSilentApp() : BuildAvaloniaApp()).StartWithClassicDesktopLifetime(Args);
             return Probes.Failures > 0 ? Probes.Failures : code;
+        }
+
+        /// <summary>LA SONDE SILENCIEUSE (25/11/2026, Rémi : « faire tourner la sonde vole mon focus et
+        /// bourre mon écran de fenêtres ») : la sonde et ses cousines (--probe, --save-probe, --capture,
+        /// --maj-test, --police, --pages…) tournent SANS ÉCRAN, sur les trois systèmes — la plateforme
+        /// « headless » d'Avalonia à la place de celle du système : aucune fenêtre n'est créée chez lui,
+        /// donc rien ne s'affiche, rien ne prend le clavier ni la souris, rien n'entre au Dock ou dans la
+        /// barre des tâches. Le dessin reste le vrai (Skia) : les mesures de texte, les images de
+        /// MARABOOK_PROBE_SHOTS et les captures sont celles de l'application.
+        /// « --visible » (ou MARABOOK_PROBE_VISIBLE=1) rend les fenêtres, pour regarder une sonde tourner
+        /// — ou pour jouer le vrai fenêtrage du système (la CI le fait : personne n'y travaille).
+        /// « --demo » seul reste visible : c'est l'application que l'on regarde, elle ne quitte pas d'elle-même.
+        /// Ce que le sans-écran ne joue pas : les fenêtres à part des menus et des infobulles (ils sont
+        /// posés dans la fenêtre de l'application) — la sonde le dit quand elle saute un contrôle.</summary>
+        public static bool Silent
+        {
+            get
+            {
+                if (!Launch.Parse(Args ?? new string[0]).Unattended) return false;
+                if (Array.IndexOf(Args, "--visible") >= 0) return false;
+                return Environment.GetEnvironmentVariable("MARABOOK_PROBE_VISIBLE") != "1";
+            }
+        }
+
+        private static AppBuilder BuildSilentApp()
+        {
+            var builder = AppBuilder.Configure<App>().UseSkia();
+            return Avalonia.Headless.AvaloniaHeadlessPlatformExtensions.UseHeadless(builder, new Avalonia.Headless.AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                .WithInterFont()
+                .With(Fallbacks())
+                .LogToTrace();
+        }
+
+        /// <summary>LES POLICES DE SECOURS (25/11/2026) : où chercher un caractère que la police en cours n'a
+        /// pas (« → », « ○ », « ✦ »…), AVANT de s'en remettre au système. Sans elles, sur macOS, un seul
+        /// caractère introuvable faisait entrer la police « LastResort » (des cases à point d'interrogation,
+        /// pour TOUS les caractères) dans les polices connues d'Avalonia ; de là, selon l'ordre de ses tables,
+        /// elle pouvait servir de secours à des caractères que d'autres polices avaient pourtant — des flèches
+        /// et des puces en cases, au hasard des polices déjà chargées (vu sous « Ascension »). Inter d'abord
+        /// (embarquée : la même sur les trois systèmes), puis les polices de symboles de chaque système ;
+        /// une police absente est simplement passée.</summary>
+        private static FontManagerOptions Fallbacks()
+        {
+            var families = new[] { "fonts:Inter#Inter", "Apple Symbols", "Zapf Dingbats", "Arial Unicode MS", "Segoe UI Symbol", "Segoe UI", "DejaVu Sans", "Noto Sans Symbols", "Noto Sans Symbols 2" };
+            var fallbacks = new List<FontFallback>();
+            foreach (var family in families) fallbacks.Add(new FontFallback { FontFamily = new FontFamily(family) });
+            return new FontManagerOptions { FontFallbacks = fallbacks };
         }
 
         /// <summary>La configuration Avalonia (aussi lue par le concepteur et
@@ -78,6 +127,7 @@ namespace Marabook.App
             return AppBuilder.Configure<App>()
                 .UsePlatformDetect()
                 .WithInterFont()
+                .With(Fallbacks())
                 .LogToTrace();
         }
     }
@@ -86,11 +136,14 @@ namespace Marabook.App
     public sealed class Launch
     {
         public string PlotPath;     // un projet à ouvrir
+        public string BetaPath;     // une relecture à ouvrir (2.0.0) : Marabook n'ouvre alors QUE le mode relecture
         public string CapturePath;  // rendre la fenêtre en PNG puis quitter
         public bool Demo;           // un projet d'exemple en mémoire (sondes, captures)
         public bool Probe;          // la sonde en place, puis quitter
+        public bool AnimateGlobe;   // --animer-globe : ouvrir la premiere carte du monde entier au globe et lancer « Animer » (captures)
         public bool Dark;           // thème sombre forcé (captures)
         public bool Prefs;          // la capture montre les Préférences
+        public string HelpImages;   // --images-aide <dossier> : fabrique les images des fenêtres d'aide sur le projet d'exemple, puis quitte (21/12)
         public string OpenTitle;    // --open <titre> : l'élément ouvert avant la capture (« journal » = le Journal)
         public string PinTitle;     // --pin <titre> : l'élément épinglé sur le côté avant la capture (hotfix 1.0.3-a)
         public bool PlanChart;      // --intensite : le plan ouvert montre son graphique d'intensité (hotfix 1.0.3-a)
@@ -114,6 +167,9 @@ namespace Marabook.App
         public string SpellingProbe; // --ortho <fichier.plot> : les mots inconnus de chaque écrit (MARABOOK_ORTHO_FIND filtre les titres), puis quitte (10/10)
         public bool UpdateProbe;    // --maj-test : interroge GitHub, télécharge et déballe la dernière release comme au lancement, dit le résultat, quitte (01/10)
 
+        /// <summary>Vrai pour un lancement qui fait son travail SEUL puis quitte (sonde, capture, diagnostic) :
+        /// personne n'a besoin de le voir — il tourne sans écran (Program.Silent, 25/11).</summary>
+        public bool Unattended { get { return Probe || CapturePath != null || SaveProbe || FontProbe != null || UpdateProbe || PagesProbe != null || GraphProbe != null || EncyclopediaProbe != null || WordProbe != null || SpellingProbe != null || NamesProbe != null; } }
         public bool Isolated { get { return Demo || Probe || CapturePath != null || SaveProbe || FontProbe != null || UpdateProbe || PagesProbe != null || GraphProbe != null || EncyclopediaProbe != null || WordProbe != null || SpellingProbe != null || NamesProbe != null; } }
 
         public static Launch Parse(string[] args)
@@ -125,9 +181,11 @@ namespace Marabook.App
                 if (arg == "--capture" && i + 1 < args.Length) { launch.CapturePath = args[++i]; continue; }
                 if (arg == "--settings" && i + 1 < args.Length) { launch.SettingsPath = args[++i]; continue; }
                 if (arg == "--demo") { launch.Demo = true; continue; }
+                if (arg == "--images-aide" && i + 1 < args.Length) { launch.HelpImages = args[++i]; launch.Demo = true; launch.CapturePath = System.IO.Path.Combine(launch.HelpImages, "_fabrique.png"); continue; } // sans écran, isolé, comme une capture
                 if (arg == "--probe") { launch.Probe = true; continue; }
                 if (arg == "--dark") { launch.Dark = true; continue; }
                 if (arg == "--prefs") { launch.Prefs = true; continue; }
+                if (arg == "--animer-globe") { launch.AnimateGlobe = true; continue; } // capture : la premiere carte du monde entier, au globe, animee (lot 15)
                 if (arg == "--maj-annulee") { launch.UpdateRolledBack = true; continue; }
                 if (arg == "--open" && i + 1 < args.Length) { launch.OpenTitle = args[++i]; continue; }
                 if (arg == "--select" && i + 1 < args.Length) { launch.SelectTitle = args[++i]; continue; }
@@ -150,6 +208,7 @@ namespace Marabook.App
                 if (arg == "--maj-test") { launch.UpdateProbe = true; continue; } // diagnostic de la mise à jour (01/10)
                 if (arg == "--scale" && i + 1 < args.Length) { double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out launch.Scale); continue; }
                 if (arg.StartsWith("--", StringComparison.Ordinal)) continue;
+                if (File.Exists(arg) && string.Equals(Path.GetExtension(arg), ".beta", StringComparison.OrdinalIgnoreCase)) { launch.BetaPath = Path.GetFullPath(arg); continue; }
                 if (File.Exists(arg)) launch.PlotPath = Path.GetFullPath(arg);
             }
             if (launch.SettingsPath == null && launch.Isolated)

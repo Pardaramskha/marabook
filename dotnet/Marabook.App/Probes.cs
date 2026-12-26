@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -19,7 +19,7 @@ namespace Marabook.App
     /// la Pile, l'inspecteur, les Préférences, la boîte de message, le thème.
     /// Chaque vérification écrit OK ou ÉCHEC ; le code de retour du processus
     /// est le nombre d'échecs. Tourne sur Windows et sous WSLg.</summary>
-    public static class Probes
+    public static partial class Probes
     {
         public static int Failures;
         private static int _checks;
@@ -32,7 +32,7 @@ namespace Marabook.App
         }
 
         /// <summary>La fenêtre ouverte de ce type, ou null (dialogues modaux de la sonde).</summary>
-        private static T OpenWindow<T>() where T : Window
+        internal static T OpenWindow<T>() where T : Window
         {
             var lifetime = Avalonia.Application.Current.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
             if (lifetime == null) return null;
@@ -82,7 +82,8 @@ namespace Marabook.App
                 using (var shot = new Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96)))
                 {
                     shot.Render(visual);
-                    shot.Save(System.IO.Path.Combine(shots, name));
+                    // 22/12 : un nom donné sans extension (les images de l'aide) sortait sans « .png ».
+                    shot.Save(System.IO.Path.Combine(shots, System.IO.Path.HasExtension(name) ? name : name + ".png"));
                 }
             }
             catch (Exception error) { Console.Error.WriteLine("[sonde] image " + name + " : " + error.Message); }
@@ -160,6 +161,111 @@ namespace Marabook.App
             finally { RelationKinds.Active = saved; }
         }
 
+        /// <summary>2.0.0 (21/12, Rémi) — sonde ciblée MARABOOK_PROBE_ONLY=genealogie :
+        /// pas de filiation d'office (le grand-père maternel), les relations
+        /// étendues et leur pastille, le code couleur des liens du même niveau.</summary>
+        private static async Task ProbeGenealogyBonds()
+        {
+            var saved = RelationKinds.Active;
+            RelationKinds.Active = null;
+            Window window = null;
+            try
+            {
+                var project = Project.CreateNew();
+                var template = project.CharacterTemplate();
+                var sheets = project.Category(Project.KeySheets);
+                Func<string, string, BinderItem> make = delegate(string title, string gender)
+                {
+                    var item = new BinderItem { Kind = ItemKind.Sheet, Title = title, TemplateId = template.Id };
+                    foreach (var field in template.Fields)
+                        if (field.Name == SheetDefaults.FieldGender) item.FieldValues[field.Id] = gender;
+                    sheets.Children.Add(item);
+                    project.RelinkParents();
+                    return item;
+                };
+                Action<BinderItem, string, BinderItem> link = delegate(BinderItem from, string kind, BinderItem to)
+                {
+                    var relation = new SheetRelation { Kind = kind, TargetId = to.Id };
+                    from.Relations.Add(relation);
+                    RelationSync.Mirror(project, from, relation, null);
+                };
+                var view = new GenealogyView();
+                window = new Window { Width = 1500, Height = 900, Content = view, Title = "Généalogie (sonde)", ShowInTaskbar = false };
+                window.Show();
+                await Settle();
+                Func<string, int> tagged = delegate(string tag) { return view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Count(l => Equals(l.Tag, tag)); };
+                Func<string, int> badges = delegate(string tag) { return view.GetVisualDescendants().OfType<Border>().Count(b => Equals(b.Tag, tag)); };
+
+                // — Le grand-père côté mère ; un autre grand-père dont on ne sait pas le côté.
+                var lina = make("Lina", "Femme"); var paul = make("Paul", "Homme"); var marie = make("Marie", "Femme");
+                var georges = make("Georges", "Homme"); var odette = make("Odette", "Femme");
+                link(lina, "Père", paul); link(lina, "Mère", marie); link(paul, "Femme", marie);
+                link(marie, "Père", georges); link(georges, "Femme", odette);
+                view.Load(project, lina);
+                await Settle();
+                Check(tagged("genealogy-dashed") == 0 && tagged("genealogy-bond:spouse") >= 2, "grand-père maternel seul : tout se rattache, deux couples d'époux, aucun tiret (" + tagged("genealogy-dashed") + " tirets)");
+                Check(badges("genealogy-extended") == 2, "…Georges et Odette, que la fiche de Lina ne nomme pas, portent la pastille « relation étendue » (" + badges("genealogy-extended") + ")");
+                Shot(view, "genealogie-2-grand-pere-maternel.png");
+                lina.Relations.Add(new SheetRelation { Kind = "Grand-père", Name = "Léon" });
+                view.Refresh();
+                await Settle();
+                Check(tagged("genealogy-dashed") >= 3, "un grand-père sans côté connu, deux parents : il pend en tirets du personnage, sans filiation d'office (" + tagged("genealogy-dashed") + " traits)");
+                Shot(view, "genealogie-2-grand-pere-sans-cote.png");
+
+                // — Les relations étendues : l'ex de la mère, et le fils de l'ex.
+                var keira = make("Keira", "Femme"); var zoe = make("Zoé", "Femme"); var judith = make("Judith", "Femme"); var ugo = make("Ugo", "Homme");
+                link(keira, "Mère", zoe); link(zoe, "Ex", judith); link(judith, "Fils", ugo);
+                view.Load(project, keira);
+                await Settle();
+                var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+                Check(texts.Contains("Judith") && texts.Contains("Ex de Zoé") && texts.Contains("Ugo"), "Keira, fille de Zoé ; Zoé, ex de Judith : Judith (« Ex de Zoé ») et son fils sont dans l'arbre de Keira");
+                Check(badges("genealogy-extended") == 2, "…tous deux marqués d'une pastille (" + badges("genealogy-extended") + ")");
+                var exLines = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Where(l => Equals(l.Tag, "genealogy-bond:ex")).ToList();
+                Check(exLines.Count >= 1 && exLines.All(l => l.StrokeDashArray != null && l.StrokeDashArray.Count == 2), "…le lien Zoé–Judith est celui des ex : gris, en pointillé (" + exLines.Count + ")");
+                Check(texts.Any(t => t != null && t.StartsWith("Relation étendue")) && view.GetVisualDescendants().OfType<StackPanel>().Any(p => Equals(p.Tag, "genealogy-legend-bonds")), "…la légende explique la pastille et la couleur des liens");
+                Shot(view, "genealogie-2-relations-etendues.png");
+
+                // — Le code couleur des liens du même niveau.
+                var ada = make("Ada", "Femme"); var bo = make("Bo", "Homme"); var cy = make("Cy", "Homme"); var dee = make("Dee", "Femme");
+                var eve = make("Eve", "Femme"); var gus = make("Gus", "Homme"); var hal = make("Hal", "Homme"); var ivy = make("Ivy", "Femme");
+                link(ada, "Mari", bo); link(ada, "Ex", cy); link(ada, "Sœur", dee); link(ada, "Cousine", eve);
+                link(ada, "Amoureux", gus); link(ada, "Amant", hal); link(ada, "Sœur", ivy); link(dee, "Sœur", ivy);
+                view.Load(project, ada);
+                await Settle();
+                var missingTags = new List<string>();
+                foreach (var family in new[] { "spouse", "ex", "sibling", "cousin", "lover", "amant" })
+                    if (tagged("genealogy-bond:" + family) == 0) missingTags.Add(family);
+                Check(missingTags.Count == 0, "mari, ex, sœur, cousine, amoureux, amant : un lien par famille" + (missingTags.Count > 0 ? " (manque : " + string.Join(", ", missingTags.ToArray()) + ")" : ""));
+                var colors = new HashSet<Avalonia.Media.Color>();
+                foreach (var family in new[] { "spouse", "ex", "sibling", "cousin", "lover", "amant" }) colors.Add(GenealogyView.BondColor(family));
+                Check(colors.Count == 6, "…et six teintes distinctes");
+                Check(tagged("genealogy-dashed") == 0, "…la sœur et la cousine sans parents connus ne pendent plus en tirets : leur lien est tracé (" + tagged("genealogy-dashed") + ")");
+                var legend = view.GetVisualDescendants().OfType<StackPanel>().FirstOrDefault(p => Equals(p.Tag, "genealogy-legend-bonds"));
+                Check(legend != null && legend.Children.Count == 6, "…la légende nomme les six familles de liens (" + (legend == null ? 0 : legend.Children.Count) + ")");
+                Shot(view, "genealogie-2-code-couleur-des-liens.png");
+            }
+            catch (Exception error) { Failures++; Console.WriteLine("  ÉCHEC  sonde de la généalogie 2.0.0 : " + error); }
+            finally
+            {
+                RelationKinds.Active = saved;
+                if (window != null) { window.Close(); await Settle(); }
+            }
+        }
+
+        /// <summary>Attend qu'une condition tienne, au plus ce délai (25/12) : sur une machine lente ou sous un vrai
+        /// fenêtrage, un menu, une animation ou une peinture n'arrivent pas toujours dans le tour d'après.</summary>
+        private static async Task<bool> ProbeUntil(Func<bool> met, int milliseconds)
+        {
+            var started = DateTime.UtcNow;
+            while (true)
+            {
+                await Settle();
+                if (met()) return true;
+                if ((DateTime.UtcNow - started).TotalMilliseconds >= milliseconds) return false;
+                await Task.Delay(40);
+            }
+        }
+
         private static async Task Settle()
         {
             await Task.Delay(120);
@@ -169,13 +275,16 @@ namespace Marabook.App
         public static async Task Run(MainWindow shell)
         {
             Console.WriteLine("== Sonde Avalonia P1-P2 (" + AppPlatform.OsName + ")");
+            ToolsCollapsedAtStart = BinderView.CollapsedSections.Contains("Outils"); // lot 30 : avant tout geste
             try
             {
                 await Settle();
+                // Sonde ciblée (MARABOOK_PROBE_ONLY) : voir ProbesCibles.cs.
+                if (await RunTargeted(shell)) throw new OperationCanceledException();
                 // — La coquille sur le projet d'exemple.
                 Check(shell.Project != null, "le projet d'exemple est ouvert");
                 var roots = shell.Project.Roots;
-                Check(roots != null && roots.Count == 8, "la Pile montre les huit racines (" + (roots == null ? "-" : roots.Count.ToString()) + ")");
+                Check(roots != null && roots.Count == 11, "la Pile montre les onze racines (Chronologie, Astrolabe et Cartes depuis la 2.0.0) (" + (roots == null ? "-" : roots.Count.ToString()) + ")");
                 var writings = shell.Project.Category(Project.KeyWritings);
                 var book = writings.Children.Count > 1 ? writings.Children[1] : null;
                 Check(book != null && book.Kind == ItemKind.Book && book.Children.Count == 3, "le livre d'exemple a trois chapitres");
@@ -442,21 +551,28 @@ namespace Marabook.App
                             await Settle();
                             var bookView = shell.BookViewPublic;
                             Check(bookView.FlowWarningsBoxForProbe.IsChecked == true, "Gabarits & Format › Contenu & Fichiers : la case suit le livre (cochée)");
-                            bookView.SelectedTab = 4;
+                            bookView.SelectedTab = 5;
                             await Settle();
                             var publication = bookView.PublicationForProbe;
                             Check(publication.RowIsRedForProbe("flow-row") == true, "check-list : la ligne d'enchaînement est là, en rouge (critique)");
                             Check(publication.RowIsRedForProbe("template-row") != null, "check-list : la ligne du gabarit est là");
                             Check(publication.DividersForProbe() == publication.RowsForProbe() - 1, "les lignes sont séparées par des filets (" + publication.DividersForProbe() + " filets pour " + publication.RowsForProbe() + " lignes)");
+                            // L'onglet « Statistiques » (27/11, 2.0.0), entre Styles et Publication.
+                            Check(bookView.SelectTabForTutorial("Statistiques") && bookView.SelectedTab == 4, "le livre a son onglet Statistiques, entre Styles et Publication (rang " + bookView.SelectedTab + ")");
+                            await Settle();
+                            var stats = bookView.StatsForProbe;
+                            stats.ChartToggleForProbe.IsChecked = false;
+                            await Settle();
+                            Check(!stats.HasExpanderForProbe && stats.ListShownForProbe, "…la liste y est dépliée d'office, sans accordéon à refermer");
                             var ordered = new List<BinderItem>();
                             Marabook.Model.BookFlow.Texts(flowBook, ordered);
-                            Check(publication.StatsRowsForProbe() == ordered.Count, "Tailles › Statistiques : une ligne par texte (" + publication.StatsRowsForProbe() + ")");
-                            Check(publication.HoverStatsRowForProbe(0, true) && publication.HoverStatsRowForProbe(0, false), "…la ligne entière se surligne au survol, et s'éteint");
+                            Check(stats.StatsRowsForProbe() == ordered.Count, "onglet Statistiques : une ligne par texte (" + stats.StatsRowsForProbe() + ")");
+                            Check(stats.HoverStatsRowForProbe(0, true) && stats.HoverStatsRowForProbe(0, false), "…la ligne entière se surligne au survol, et s'éteint");
                             // L'ordre des lignes (29/10) : apparition d'office, puis mots décroissants.
                             var byPages = new List<string>();
                             foreach (var t in ordered) byPages.Add(t.Title);
-                            Check(string.Join("|", publication.StatsTitlesForProbe().ToArray()) == string.Join("|", byPages.ToArray()), "…dans l'ordre d'apparition d'office");
-                            publication.SetStatsOrderForProbe(2); // Mots, décroissant
+                            Check(string.Join("|", stats.StatsTitlesForProbe().ToArray()) == string.Join("|", byPages.ToArray()), "…dans l'ordre d'apparition d'office");
+                            stats.SetStatsOrderForProbe(2); // Mots, décroissant
                             await Settle();
                             var byWords = new List<BinderItem>(ordered);
                             var wordCounts = new Dictionary<string, int>();
@@ -464,8 +580,42 @@ namespace Marabook.App
                             byWords.Sort(delegate(BinderItem a, BinderItem b) { var by = wordCounts[b.Id].CompareTo(wordCounts[a.Id]); return by != 0 ? by : ordered.IndexOf(a).CompareTo(ordered.IndexOf(b)); });
                             var expected = new List<string>();
                             foreach (var t in byWords) expected.Add(t.Title);
-                            Check(string.Join("|", publication.StatsTitlesForProbe().ToArray()) == string.Join("|", expected.ToArray()), "…« Mots, décroissant » réordonne les lignes (" + string.Join(", ", expected.ToArray()) + ")");
-                            publication.SetStatsOrderForProbe(0);
+                            Check(string.Join("|", stats.StatsTitlesForProbe().ToArray()) == string.Join("|", expected.ToArray()), "…« Mots, décroissant » réordonne les lignes (" + string.Join(", ", expected.ToArray()) + ")");
+                            stats.SetStatsOrderForProbe(0);
+                            await Settle();
+                            // « Graphique » (27/11) : la courbe des signes remplace la liste.
+                            var chart = stats.ChartForProbe;
+                            stats.ChartToggleForProbe.IsChecked = true;
+                            await Settle();
+                            Check(chart.IsVisible && !stats.ListShownForProbe, "« Graphique » remplace la liste par le graphique");
+                            if (chart.LaidOutForProbe)
+                            {
+                                Check(chart.PointsForProbe == ordered.Count && chart.CrossesForProbe == ordered.Count, "…un point et une croix par texte (" + chart.PointsForProbe + ")");
+                                long longest = 0;
+                                foreach (var t in ordered) longest = Math.Max(longest, Marabook.Correction.TextStats.Compute(t.Document.ToPlainText()).Sec);
+                                Check(chart.CeilingForProbe >= longest && chart.CeilingForProbe == Marabook.Model.BookChart.Ceiling(longest), "…l'échelle monte au nombre rond au-dessus du plus long texte (" + chart.CeilingForProbe + " pour " + longest + " signes)");
+                                Check(chart.ScrollsForProbe, "…la courbe défile à l'horizontale quand elle dépasse");
+                                Shot(shell, "livre-statistiques-graphique.png");
+                                // La croix écarte un texte ; sa pastille le remet.
+                                var dirtyBefore = shell.DirtyForProbe;
+                                chart.ExcludeForProbe(0);
+                                await Settle();
+                                Check(Marabook.Model.BookChart.IsExcluded(flowBook, ordered[0]) && chart.PointsForProbe == ordered.Count - 1, "la croix écarte le texte du graphique (" + chart.PointsForProbe + " points)");
+                                Check(stats.ExcludedChipsForProbe().Count == 1, "…il attend dans « Écartés du graphique »");
+                                Check(shell.DirtyForProbe || dirtyBefore, "…et le fichier est à enregistrer");
+                                stats.ChartToggleForProbe.IsChecked = false;
+                                await Settle();
+                                Check(stats.StatsRowsForProbe() == ordered.Count, "…la liste, elle, garde tous les textes");
+                                stats.ChartToggleForProbe.IsChecked = true;
+                                await Settle();
+                                Check(stats.RestoreForProbe(0), "la pastille se clique");
+                                await Settle();
+                                Check(!Marabook.Model.BookChart.IsExcluded(flowBook, ordered[0]) && chart.PointsForProbe == ordered.Count && stats.ExcludedChipsForProbe().Count == 0, "…et remet le texte dans le graphique");
+                            }
+                            else Check(true, "(graphique sans place à l'écran : tracé non vérifié)");
+                            stats.ChartToggleForProbe.IsChecked = false;
+                            await Settle();
+                            bookView.SelectedTab = 5;
                             await Settle();
                             bookView.FlowWarningsBoxForProbe.IsChecked = false;
                             await Settle();
@@ -1179,7 +1329,7 @@ namespace Marabook.App
                     kinds.Add(item.Kind);
                     var expected = item.Kind == ItemKind.Text ? "editor" : item.Kind == ItemKind.Sheet ? "sheet"
                         : item.Kind == ItemKind.Book ? "book" : item.Kind == ItemKind.Plan ? "plan" : item.Kind == ItemKind.Media ? "media"
-                        : item.Kind == ItemKind.MindMap ? "mindmap" : item.Kind == ItemKind.PageTemplate ? "template"
+                        : item.Kind == ItemKind.MindMap ? "mindmap" : item.Kind == ItemKind.Timeline ? "timeline" : item.Kind == ItemKind.Map ? "worldmap" : item.Kind == ItemKind.PageTemplate ? "template"
                         : item.Kind == ItemKind.Folder && item.RootCategory().CategoryKey == Project.KeySheets ? "library" : "corkboard";
                     if (shell.VisibleView != expected) wrong.Add(item.Title + " : " + shell.VisibleView + " au lieu de " + expected);
                 }
@@ -1237,6 +1387,35 @@ namespace Marabook.App
                     planView.Refresh();
                     await Settle();
                     Check(planItem.Plan.Columns.Count == columnsBefore && planView.ColumnControls == Math.Max(1, columnsBefore), "plan : les colonnes de la sonde sont retirées");
+                    // 2.0.0 (21/12, Rémi) : une colonne se déplace par sa tête, une brique passe d'une colonne à l'autre.
+                    if (planItem.Plan.Columns.Count >= 2)
+                    {
+                        var plan = planItem.Plan;
+                        var grips = planView.GetVisualDescendants().OfType<Border>().Count(delegate(Border b) { return "plan-column-grip".Equals(b.Tag); });
+                        Check(grips == plan.Columns.Count, "plan : chaque colonne porte sa poignée, en tête (" + grips + " pour " + plan.Columns.Count + " colonnes)");
+                        var firstColumn = plan.Columns[0];
+                        var secondColumn = plan.Columns[1];
+                        var carried = new PlanEntry { Kind = PlanEntry.KindElement, Text = "Brique de la sonde", Intensity = 1 };
+                        firstColumn.Entries.Add(carried);
+                        planView.Refresh();
+                        await Settle();
+                        var inSecond = secondColumn.Entries.Count;
+                        planView.MoveEntry(firstColumn, carried, secondColumn, 0);
+                        await Settle();
+                        Check(!firstColumn.Entries.Contains(carried) && secondColumn.Entries.Count == inSecond + 1 && secondColumn.Entries[0] == carried,
+                            "plan : une brique glissée passe dans une AUTRE colonne, à la place visée");
+                        var shownBricks = planView.GetVisualDescendants().OfType<Border>().Count(delegate(Border b) { return ReferenceEquals(b.Tag, carried); });
+                        Check(shownBricks == 1, "…et ne paraît qu'une fois à l'écran (" + shownBricks + ")");
+                        planView.MoveColumnTo(firstColumn, plan.Columns.Count);
+                        await Settle();
+                        Check(plan.Columns[plan.Columns.Count - 1] == firstColumn && plan.Columns[0] == secondColumn && planView.ColumnControls == plan.Columns.Count,
+                            "plan : une colonne glissée par sa tête se pose en bout de plan, les autres se resserrent");
+                        planView.MoveColumnTo(firstColumn, 0);
+                        secondColumn.Entries.Remove(carried);
+                        planView.Refresh();
+                        await Settle();
+                        Check(plan.Columns[0] == firstColumn && plan.Columns[1] == secondColumn && !secondColumn.Entries.Contains(carried), "plan : tout est remis en place");
+                    }
                 }
 
                 BinderItem sheet = null;
@@ -1557,7 +1736,9 @@ namespace Marabook.App
                         // 1.0.5-b : une image du magasin insérée dans le corps —
                         // « ![nom](image:ID) » seule sur sa ligne, gardée par la
                         // sauvegarde, rendue en vraie image par le miroir.
-                        var imageId = shell.Project.AddImage(ProbePng(), ".png");
+                        var probePng = ProbePng();
+                        var imageWasThere = shell.Project.FindSameImage(probePng, ".png") != null; // le magasin dédoublonne (lot A des images, 05/12) : ne retirer que ce que la sonde y met
+                        var imageId = shell.Project.AddImage(probePng, ".png");
                         sheetView.BodyBox.Text = "Avant";
                         Ui.Select(sheetView.BodyBox, 5, 0);
                         sheetView.InsertStoredImage(imageId, "Le phare");
@@ -1580,7 +1761,7 @@ namespace Marabook.App
                                 }
                             }
                         Check(pictures == 1, "…et le rendu Markdown la montre en vraie image (" + pictures + ")");
-                        shell.Project.Images.Remove(imageId);
+                        if (!imageWasThere) shell.Project.Images.Remove(imageId);
                         sheetView.BodyBox.Text = kept;
                         await Settle();
                     }
@@ -2075,8 +2256,8 @@ namespace Marabook.App
                     await Settle();
                     Check(shell.MissingFontsForProbe.Contains("Police Imaginaire XYZ"), "une police inconnue du catalogue est signalée manquante");
                     var alert = shell.FontAlertForProbe; // plus d'infobulle sur la barre (10/10, Rémi)
-                    Check(alert != null && alert.IsVisible && shell.FontAlertTextForProbe.Contains("manquante") && ToolTip.GetTip(alert) == null,
-                        "la barre d'état montre la pastille rouge « " + (baselineUnresolved + 1) + " police(s) manquante(s) », sans infobulle (« " + shell.FontAlertTextForProbe + " »)");
+                    Check(alert != null && alert.IsVisible && shell.FontAlertTextForProbe.Contains("remplacée") && !shell.FontAlertTextForProbe.Contains("manquante") && ToolTip.GetTip(alert) == null,
+                        "la barre d'état montre une pastille ORANGE qui dit ce qui est fait — « " + shell.FontAlertTextForProbe + " » (" + (baselineUnresolved + 1) + " police(s)) —, plus une alarme rouge ; sans infobulle");
                     string replacement = null;
                     var substitutionTask = FontSubstitutionDialog.Show(shell, new List<string> { "Police Imaginaire XYZ" }, shell.Project);
                     await Settle();
@@ -2118,8 +2299,8 @@ namespace Marabook.App
                     await Settle();
                     var ghostFace = new AvaloniaFontEngine().Resolve("Police Imaginaire XYZ", 400, false);
                     Check(replacement != null && string.Equals(ghostFace.Family, replacement, StringComparison.OrdinalIgnoreCase) && ghostFace.HasGlyphs, "le moteur de polices sert la remplaçante partout (" + ghostFace.Family + ")");
-                    var calm = baselineUnresolved > 0 ? shell.FontAlertTextForProbe.Contains("manquante") : shell.FontAlertTextForProbe == "Tout va bien"; // d'autres manquent encore (Linux) : la pastille reste rouge
-                    Check(alert != null && alert.IsVisible && calm, "la pastille s'apaise, toujours cliquable (" + baselineUnresolved + " autre(s) manquante(s))");
+                    var calm = baselineUnresolved > 0 ? shell.FontAlertTextForProbe.Contains("remplacée") : shell.FontAlertTextForProbe == "Tout va bien"; // d'autres manquent encore (Linux) : la pastille reste orange et dit « remplacée », depuis le 26/11
+                    Check(alert != null && alert.IsVisible && calm, "la pastille s'apaise, toujours cliquable (" + baselineUnresolved + " autre(s) manquante(s) ; elle dit « " + shell.FontAlertTextForProbe + " », visible : " + (alert != null && alert.IsVisible) + ")");
                     Check(baselineUnresolved > 0 || shell.FontAlertTextForProbe == "Tout va bien", "…et dit « Tout va bien » quand tout est remplacé (« " + shell.FontAlertTextForProbe + " »)");
                     AppSettings.FontSubstitutions.Remove("Police Imaginaire XYZ");
                     shell.Project.Styles.Styles.Remove(ghost);
@@ -2200,6 +2381,9 @@ namespace Marabook.App
                 catch (Exception error) { Check(false, "aller-retour .plot : " + error.Message); }
                 finally
                 {
+                    // Le projet reste ouvert après la suppression de son fichier (06/12) : ses
+                    // images, lues à la demande depuis A10 b, sont réveillées avant.
+                    foreach (var stored in shell.Project.Images.Values) { stored.Data.Materialize(); stored.PrintData.Materialize(); }
                     try { System.IO.File.Delete(plotPath); } catch { }
                     try { System.IO.Directory.Delete(Persistence.Backups.FolderFor(plotPath), true); } catch { }
                     try { if (System.IO.File.Exists(plotPath + ".bak")) { System.IO.File.SetAttributes(plotPath + ".bak", System.IO.FileAttributes.Normal); System.IO.File.Delete(plotPath + ".bak"); } } catch { }
@@ -2268,7 +2452,9 @@ namespace Marabook.App
 
                 shell.ShowJournalPublic();
                 await Settle();
-                Check(true, "le Journal perso s'ouvre");
+                Check(shell.JournalWindowShownForProbe, "le Journal perso s'ouvre, dans sa fenêtre (25/11)");
+                shell.CloseJournalForProbe();
+                await Settle();
                 foreach (RightPanel panel in Enum.GetValues(typeof(RightPanel)))
                 {
                     shell.SetRightPanelPublic(panel);
@@ -2294,7 +2480,7 @@ namespace Marabook.App
                 prefs.Show(shell);
                 await Settle();
                 // …plus ceux des modules chargés (le filet « DLC » et l'onglet de chaque DLC, 26/10 soir).
-                Check(prefs.Tabs.Items.Count == 9 + prefs.ModuleTabCount, "les Préférences ont neuf onglets (" + prefs.Tabs.Items.Count + ", dont " + prefs.ModuleTabCount + " des modules)");
+                Check(prefs.Tabs.Items.Count == 12 + prefs.ModuleTabCount, "les Préférences ont douze onglets — Accessibilité et Dépendances depuis le lot 30 (" + prefs.Tabs.Items.Count + ", dont " + prefs.ModuleTabCount + " des modules)");
                 Check(prefs.Tabs.TabStripPlacement == Dock.Left && prefs.Tabs.Classes.Contains("column"), "…en colonne à gauche (24/10)");
                 Check(prefs.Height >= 420 && Math.Abs(prefs.Height - Math.Max(420, Dialogs.AvailableHeight(shell))) < 1 && prefs.Bounds.Height <= Dialogs.AvailableHeight(shell) + 1, "…et la fenêtre prend toute la hauteur disponible de l'écran sans en sortir (" + prefs.Bounds.Height.ToString("0") + " px sur " + Dialogs.AvailableHeight(shell).ToString("0") + ")");
                 var titles = new List<string>();
@@ -2303,8 +2489,9 @@ namespace Marabook.App
                     "…Raccourcis, DLC et Catalogue de polices en font partie");
                 // — 1.0.6 : le premier onglet s'appelle « Général » (« Personnalisation »
                 //   avant) et porte la case « Animations », cochée par défaut.
-                Check(titles.Count > 0 && titles[0] == "Général" && !titles.Contains("Personnalisation"), "le premier onglet est « Général » (" + (titles.Count > 0 ? titles[0] : "-") + ")");
-                prefs.Tabs.SelectedIndex = 0;
+                // 2.0.0 (21/11) : « Projet » passe devant ; « Général » est le deuxième.
+                Check(titles.Count > 1 && titles[0] == "Projet" && titles[1] == "Personnalisation" && !titles.Contains("Général"), "les premiers onglets sont « Projet » puis « Personnalisation » (" + (titles.Count > 1 ? titles[0] + ", " + titles[1] : "-") + ")");
+                prefs.Tabs.SelectedIndex = 1;
                 await Settle();
                 CheckBox animationsBox = null;
                 foreach (var box in prefs.GetVisualDescendants().OfType<CheckBox>())
@@ -2316,7 +2503,7 @@ namespace Marabook.App
                     await Settle();
                 }
                 Check(prefs.Tabs.SelectedIndex == prefs.Tabs.Items.Count - 1, "chaque onglet s'ouvre sans erreur");
-                prefs.Tabs.SelectedIndex = 0;
+                prefs.Tabs.SelectedIndex = 1; // « Général » (21/11 : « Projet » est passé devant)
                 await Settle();
                 // Diagnostic de rendu : la graisse et la police que voit un
                 // texte courant de l'onglet (le contenu ne doit pas hériter
@@ -2696,12 +2883,50 @@ namespace Marabook.App
                 await ProbeTabs(shell);
                 // ================================================== 1.1.0 : le graphe relationnel (28/10)
                 await ProbeGraph(shell);
+                await ProbeTimelines(shell); // les frises (1.2.0)
+                await ProbeMaps(shell);      // fragment, parallélisme, cartes, analyseur (2.0.0, lot 11)
+                await ProbeExport(shell);    // la refonte de l'export : menu, gestionnaire, fichiers (2.0.0, 18/11)
+                await ProbeCatchUp(shell);   // un fichier par écrit, rétroliens, liste des événements, cartes en image, conjugueur (2.0.0, 20/11)
+                await ProbeSplit(shell);     // la vue scindée : deux éléments au travail, la croix du bas (2.0.0, 21/11)
+                await ProbeScenes(shell);    // un seul caret, fiches de scène, Tableau, Préférences › Projet et modèles (2.0.0, 21/11)
+                await ProbeLot28(shell);     // repasse du Tableau, « Précédent » sur les écrans basculés, sélection multiple, skins (2.0.0, 21/11)
+                await ProbeAtelier(shell);   // la section Outils : l'Atelier sans le DLC Toolbox, la tuile qui le propose (2.0.0, 21/11 — 24/12)
+                await ProbeLot30(shell);     // clic droit, palette, Préférences, Atelier en tuiles, WGYC (2.0.0, 22/11)
+                await ProbeModuleTools(shell); // le contrat des outils : un module apporte une boîte et des outils (24/12)
+                await ProbeRevue2412(shell); // revue 2.0.0 : le clavier reste dans la fenêtre ouverte, et la suite (24/12)
+                await ProbeAccessibility(shell); // zoom, focus, daltonisme, police, curseur, liens, lecteur d'écran (2.0.0, 22/11)
+                await ProbeLot31(shell);     // correctifs des skins premium, correctifs généraux (2.0.0, 25/11)
+                await ProbeMuseum(shell);    // la série « Museum » : trois skins PREMIUM et leurs trois options (2.0.0, 24/11)
+                await ProbeDebt(shell);      // la dette : très gros paragraphes, annulation par différence, miroir, annotations, idéogrammes (2.0.0, 21/11)
+                await ProbeRetouches(shell);  // retouches du 01/12 : endroit du clic droit, suggestions, natures, insécables, ignorés, bandeau du livre (2.0.0)
+                await ProbeChaptering(shell); // chapitrage du 02/12 : « Chapitrage & Pagination… » remplace la page extra (2.0.0)
+                await ProbeReviews(shell); // relectures du 02/12 : envoyer, relire, rapatrier, reporter (2.0.0)
+                await ProbeLauncher(shell); // fenêtre de lancement du 04/12 : l'image, l'anneau, « dev-launcher » (2.0.0)
+                await ProbeFonts(shell); // polices incorporées du 04/12 : la police du projet avant celle du poste (2.0.0)
+                await ProbePlotImport(shell); // import depuis un .plot du 04/12 (2.0.0)
+                await ProbeImagesPage(shell); // images, correctifs du B, B2 bis, B3 bis et lot C du 05/12 : tracé, rotation, légendes, placement dans la page (2.0.0)
+                await ProbeImagesRevue(shell); // images, lot D du 05/12 : colonnes du compositeur, image sur N colonnes (2.0.0)
+                await ProbeImagesGestion(shell); // images, lot E du 07/12 : retouches, images liées, médiathèque, contrôle en amont (2.0.0)
+                await ProbeImagesExports(shell); // images, lot F du 07/12 : les exports — Word aller et retour, EPUB en figures, OpenDocument, Markdown (2.0.0)
+                await ProbeImagesFrame(shell); // images, lot B du 05/12 : simple ou en cadre, onglet « Image » du rail, chargement différé (2.0.0)
+                await ProbeImages(shell); // images, lot A du 05/12 : originaux gardés, 300 ppp, TIFF, collage, PDF (2.0.0)
+                await ProbeBatch0412(shell); // mini-features du 04/12 : Trimmer, recherche, Journal, objectif, Tailles (2.0.0)
+                await ProbeBatch0212(shell);  // lot du 02/12 : annotations contextuelles, raccourcis changés, recherche désignée, retour en haut, place retrouvée (2.0.0)
+                await ProbeProofing(shell);   // la relecture : clic droit trié, synonymes par nature, « ignorer » annulables, Ctrl+Z qui dit ce qu'il rend (2.0.0, 30/11)
+                await ProbeCorrection(shell); // le confort de correction : menu de l'orthographe, phrases de menu, caret, Ctrl+F, bulles, réponses différées (2.0.0, 29/11)
+                await ProbeLot23(shell);    // événements à plusieurs éléments, lieu et tags ; bibliothèque en liste ; natures de champ ; forces du graphe ; fiches en données ; voix haute (2.0.0, 21/11)
                 // ================================================== 1.1.0 : la passe des dialogues (29/10)
                 await ProbeDialogues(shell);
                 // ================================================== 1.1.0 : le lot de correctifs du 29/10
                 await ProbeFixes2910(shell);
-                // ================================================== 1.1.0 : le tutoriel (29/10) — en dernier : il change de projet
+                // ================================================== 2.0.0 : l'aide — tutoriel général, F1, Centre d'aide (21/12 ; ex-tutoriel du 29/10)
                 await ProbeTutorial(shell);
+                // ================================================== 2.0.0 : le projet neuf s'ouvre à sa création (21/11) — après tout : il change de projet
+                await ProbeNewProject(shell);
+            }
+            catch (OperationCanceledException)
+            {
+                // la sonde partielle s'arrête là
             }
             catch (Exception error)
             {
@@ -2723,6 +2948,7 @@ namespace Marabook.App
             var project = shell.Project;
 
             // — La Pile en sections.
+            if (BinderView.CollapsedSections.Contains("Outils")) shell.Binder.ToggleSectionForProbe("Outils"); // repliée au lancement (lot 30)
             var rows = shell.Binder.TopRowsForProbe();
             var joined = string.Join(" | ", rows.ToArray());
             Check(rows.IndexOf("Écriture") >= 0 && rows.IndexOf("Encyclopédie") > rows.IndexOf("Écriture")
@@ -2730,7 +2956,7 @@ namespace Marabook.App
                 "Pile : les sections Écriture, Encyclopédie, Structure, Outils dans l'ordre (" + joined + ")");
             Check(rows.IndexOf("Écrits") == rows.IndexOf("Écriture") + 1 && rows.IndexOf("Recherche") == rows.IndexOf("Écrits") + 1, "…Écrits puis Recherche sous Écriture");
             Check(rows.IndexOf("Fiches") == rows.IndexOf("Encyclopédie") + 1 && rows.IndexOf("Dictionnaire") == rows.IndexOf("Fiches") + 1, "…Fiches puis Dictionnaire sous Encyclopédie");
-            Check(rows.IndexOf("Plans") == rows.IndexOf("Structure") + 1 && rows.IndexOf(BinderView.UnderConstruction) == rows.IndexOf("Outils") + 1, "…Plans sous Structure, « En construction » sous Outils");
+            Check(rows.IndexOf("Plans") == rows.IndexOf("Structure") + 1 && rows.IndexOf("Atelier") == rows.IndexOf("Outils") + 1 && rows.IndexOf("En construction") < 0, "…Plans sous Structure, l'Atelier sous Outils (plus d'« En construction »)");
             Check(rows.Count >= 2 && rows[rows.Count - 1] == "Corbeille" && rows[rows.Count - 2] == "—", "…la Corbeille en dernier, derrière un simple filet");
             shell.Binder.ToggleSectionForProbe("Encyclopédie");
             await Settle();
@@ -2923,18 +3149,18 @@ namespace Marabook.App
                 shell.Binder.SelectItem(character.Id);
                 await Settle();
                 Check(shell.Sheet.GenealogyButtonVisibleForProbe, "fiche à relations : le bouton « Généalogie (F2) » est là");
-                shell.Sheet.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F1, Source = shell.Sheet });
+                shell.Sheet.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F4, Source = shell.Sheet });
                 await Settle();
                 Check(shell.Sheet.PreviewOnForProbe, "F1 passe en mode wiki");
-                shell.Sheet.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F1, Source = shell.Sheet });
+                shell.Sheet.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F4, Source = shell.Sheet });
                 await Settle();
                 Check(!shell.Sheet.PreviewOnForProbe, "…et F1 en sort");
                 // Le clavier dans la Pile (29/10, Rémi) : F1 et F2 atteignent
                 // quand même la fiche à l'écran, et F2 ne renomme plus rien.
-                shell.Binder.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F1, Source = shell.Binder });
+                shell.Binder.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F4, Source = shell.Binder });
                 await Settle();
                 Check(shell.Sheet.PreviewOnForProbe, "F1 frappé dans la Pile bascule quand même le mode wiki de la fiche à l'écran");
-                shell.Binder.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F1, Source = shell.Binder });
+                shell.Binder.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F4, Source = shell.Binder });
                 await Settle();
                 shell.Binder.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F2, Source = shell.Binder });
                 await Settle();
@@ -3016,7 +3242,7 @@ namespace Marabook.App
             var prefs = new PreferencesDialog(shell, project);
             prefs.Show(shell);
             await Settle();
-            prefs.Tabs.SelectedIndex = 0;
+            prefs.Tabs.SelectedIndex = 1; // « Général » (« Projet » est passé devant, 21/11)
             await Settle();
             var dividers = 0;
             foreach (var border in prefs.GetVisualDescendants().OfType<Border>())
@@ -3054,15 +3280,17 @@ namespace Marabook.App
             try
             {
                 Check(!Profiles.Chosen && Profiles.Enabled(Profiles.Sheets) && Profiles.Enabled(Profiles.BookFormat), "sans profil choisi, tout est actif");
-                Check(Profiles.HiddenBy(Profiles.Writer).Length == 9 && Profiles.HiddenBy(Profiles.Publisher).Length == 4 && Profiles.HiddenBy(Profiles.Everything).Length == 0,
-                    "les profils prédéfinis cachent 9, 4 et 0 fonctionnalités");
+                // 26/12 : l'Écrivain·e cache une fonction de plus, l'Univers, tant que cinq personnages ne l'ont pas ouvert.
+                var writerHides = UniverseLock.Acquired ? 10 : 11; // 26/12 : + les repères d'impression
+                Check(Profiles.HiddenBy(Profiles.Writer).Length == writerHides && Profiles.HiddenBy(Profiles.Publisher).Length == 4 && Profiles.HiddenBy(Profiles.Everything).Length == 0,
+                    "les profils prédéfinis cachent " + writerHides + ", 4 et 0 fonctionnalités (l'Univers compte tant qu'il est verrouillé)");
 
                 Profiles.Choose(Profiles.Publisher);
                 await Settle();
                 var rows = shell.Binder.TopRowsForProbe();
                 var joined = string.Join(" | ", rows.ToArray());
-                Check(!rows.Contains("Fiches") && !rows.Contains("Plans") && rows.Contains("Dictionnaire") && rows.Contains("Encyclopédie") && rows.Contains("Structure"),
-                    "profil Éditeur·ice : la Pile cache Fiches et Plans, garde Dictionnaire et ses sections (" + joined + ")");
+                Check(!rows.Contains("Fiches") && !rows.Contains("Plans") && rows.Contains("Dictionnaire") && rows.Contains("Encyclopédie") && !rows.Contains("Structure"),
+                    "profil Éditeur·ice : la Pile cache Fiches et Plans, garde Dictionnaire et l'Encyclopédie ; Structure, vidée, s'en va avec les Plans (24/12) (" + joined + ")");
                 Check(!shell.SprintMenuShownForProbe && !shell.NewSheetMenuShownForProbe, "…Lancer un sprint et Nouvelle fiche sortent des menus");
                 var sheet = FirstOfKind(shell.Project, ItemKind.Sheet);
                 Check(sheet != null && !ItemTiles.IsLinkable(sheet), "…une fiche n'est plus liable (modules, tuiles de l'Accueil)");
@@ -3084,7 +3312,14 @@ namespace Marabook.App
                 Check(!ComposedRenderer.ShowWidowMarks, "…les marqueurs de veuves et d'orphelines se taisent");
                 Check(!shell.Editor.WidowMarksButtonVisibleForProbe, "…et le bouton Veuves/Orphelines du ruban se cache (29/10)");
 
+                // « Moi-même » hérite du profil quitté (2.0.0, 25/11) : venu d'Écrivain·e, il cache ce qu'Écrivain·e cachait.
                 Profiles.Choose(Profiles.Custom);
+                await Settle();
+                Check(AppSettings.HiddenFeatures.SetEquals(Profiles.HiddenBy(Profiles.Writer)) && !bookView.FormatTabShownForProbe && shell.NewSheetMenuShownForProbe,
+                    "profil Moi-même, venu d'Écrivain·e : il en hérite les cases (" + AppSettings.HiddenFeatures.Count + " décochées), le livre reste sans Gabarits & Format");
+                Profiles.Choose(Profiles.Everything);
+                Profiles.Choose(Profiles.Custom);
+                Check(AppSettings.HiddenFeatures.Count == 0, "…venu de Cinglé·e : tout est coché");
                 Profiles.SetHidden(Profiles.Sprints, true);
                 await Settle();
                 Check(bookView.FormatTabShownForProbe && !shell.SprintMenuShownForProbe && shell.NewSheetMenuShownForProbe && ComposedRenderer.ShowWidowMarks,
@@ -3110,6 +3345,7 @@ namespace Marabook.App
                 var start = welcome.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => Equals(b.Tag, "profile-start"));
                 var tiles = welcome.GetVisualDescendants().OfType<Border>().Count(b => b.Tag is string && ((string)b.Tag).StartsWith("profile:"));
                 Check(welcome.ShowsProfileChoice && start != null && !start.IsEnabled && tiles == 4, "l'accueil du premier lancement montre les quatre profils et « Commencer » éteint");
+                await ProbeProfileTiles(shell, welcome);
                 welcome.Release();
                 await Settle();
             }
@@ -3119,6 +3355,139 @@ namespace Marabook.App
                 Profiles.LoadHidden(hiddenBefore);
                 Profiles.Notify();
                 await Settle();
+            }
+        }
+
+        /// <summary>Les profils en CHOIX DE DIFFICULTÉ (2.0.0, 25/11) : trois colonnes — banderole,
+        /// image collée aux bords et à la banderole, nom, description, sept puces — et « Moi-même »
+        /// en tuile-ligne dessous ; la tuile survolée s'agrandit ; cliquer « Moi-même » hérite du
+        /// profil quitté ; sous un skin premium, tranche en S à la banderole et filet en orbite au
+        /// survol seulement. MARABOOK_PROBE_SHOTS : profils-*.png.</summary>
+        private static async Task ProbeProfileTiles(MainWindow shell, WelcomeWindow welcome)
+        {
+            var chooser = welcome.GetVisualDescendants().OfType<ProfileChooser>().FirstOrDefault();
+            Check(chooser != null, "le sélecteur de profil est dans l'accueil");
+            if (chooser == null) return;
+            var columns = new[] { Profiles.Writer, Profiles.Publisher, Profiles.Everything };
+            var good = 0;
+            var detail = "";
+            foreach (var key in columns)
+            {
+                var profile = Profiles.Find(key);
+                Border frame = chooser.FrameForProbe(key), banner = chooser.BannerForProbe(key), clip = chooser.ClipForProbe(key);
+                var picture = chooser.PictureForProbe(key);
+                var said = banner == null ? "" : string.Join(" ", banner.GetVisualDescendants().OfType<TextBlock>().Select(delegate(TextBlock block) { return block.Text; }));
+                var perks = frame.GetVisualDescendants().OfType<DockPanel>().Count(delegate(DockPanel line) { return "profile-perk".Equals(line.Tag); });
+                var texts = frame.GetVisualDescendants().OfType<TextBlock>().Select(delegate(TextBlock block) { return block.Text; }).ToList();
+                var at = picture == null || picture.Source == null ? default(Point?) : picture.TranslatePoint(new Point(0, 0), clip);
+                var bannerAt = banner.TranslatePoint(new Point(0, 0), clip);
+                // Collée à gauche, à droite et à la banderole ; jamais déformée (carrée) ; seul son bas peut être rogné, elle garde au moins 60 % de sa hauteur.
+                var crop = chooser.CropForProbe(key);
+                var glued = at.HasValue && bannerAt.HasValue && Math.Abs(at.Value.X) < 0.01 && Math.Abs(picture.Bounds.Width - clip.Bounds.Width) < 0.01
+                    && Math.Abs(bannerAt.Value.Y) < 0.01 && Math.Abs(at.Value.Y - banner.Bounds.Height) < 0.01 && Math.Abs(picture.Bounds.Height - picture.Bounds.Width) < 0.5
+                    && crop.Bounds.Height <= picture.Bounds.Height + 0.01 && crop.Bounds.Height >= picture.Bounds.Width * 0.6 - 1.5;
+                var ok = said == "Difficulté : " + profile.Difficulty && glued && perks == 7 && texts.Contains(profile.Name) && texts.Contains(profile.Help) && banner.Background is Avalonia.Media.LinearGradientBrush;
+                if (ok) good++;
+                else detail += " [" + key + " : « " + said + " », image " + (picture == null ? "absente" : picture.Bounds.ToString()) + " dans " + clip.Bounds.Size + ", cadre de l'image " + crop.Bounds + ", à " + at + ", banderole à " + bannerAt + ", " + perks + " puces]";
+            }
+            Check(good == 3, "trois colonnes : banderole de difficulté en dégradé, image collée aux bords et à la banderole, nom, description, sept puces" + detail);
+            Border first = chooser.FrameForProbe(columns[0]), second = chooser.FrameForProbe(columns[1]), third = chooser.FrameForProbe(columns[2]), own = chooser.FrameForProbe(Profiles.Custom);
+            Check(Math.Abs(first.Bounds.Y - second.Bounds.Y) < 0.01 && Math.Abs(second.Bounds.Y - third.Bounds.Y) < 0.01 && first.Bounds.X < second.Bounds.X && second.Bounds.X < third.Bounds.X
+                && Math.Abs(first.Bounds.Width - third.Bounds.Width) < 1.5 && Math.Abs(first.Bounds.Height - third.Bounds.Height) < 0.5,
+                "…côte à côte, de même taille (" + first.Bounds.Size + " | " + second.Bounds.Size + " | " + third.Bounds.Size + ")");
+            Check(own.Bounds.Y >= first.Bounds.Bottom && Math.Abs(own.Bounds.X - first.Bounds.X) < 0.01 && Math.Abs(own.Bounds.Right - third.Bounds.Right) < 0.5 && chooser.PictureForProbe(Profiles.Custom) == null,
+                "« Moi-même » : une tuile-ligne dessous, de toute la largeur (" + own.Bounds.Width.ToString("0") + " px), sans image");
+            var scroller = chooser.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
+            var shown = chooser.CropForProbe(columns[0]).Bounds.Height / chooser.CropForProbe(columns[0]).Bounds.Width;
+            Check(scroller != null && (scroller.Extent.Height <= scroller.Viewport.Height + 0.5 || shown <= 0.61),
+                "…les quatre profils tiennent dans la page sans défiler (image montrée à " + Math.Round(shown * 100) + " %, fenêtre de " + welcome.Bounds.Height.ToString("0") + " px" + (scroller == null ? "" : ", contenu " + scroller.Extent.Height.ToString("0.#") + " pour " + scroller.Viewport.Height.ToString("0.#")) + ")");
+
+            // — le survol : la tuile s'agrandit, passe devant ; pas de filet hors des skins premium.
+            var animationsBefore = AppSettings.Animations;
+            string skinBefore = AppSettings.Skin, accentBefore = AppSettings.AccentColor;
+            var darkBefore = AppSettings.DarkTheme;
+            try
+            {
+                AppSettings.Animations = true;
+                chooser.HoverForProbe(Profiles.Publisher, true);
+                for (var i = 0; i < 3; i++) await Settle();
+                chooser.OrbitForProbe(Profiles.Publisher).AdvanceForProbe();
+                Check(Math.Abs(chooser.ScaleForProbe(Profiles.Publisher) - 1.03) < 0.001 && second.ZIndex == 1 && Math.Abs(chooser.ScaleForProbe(Profiles.Writer) - 1) < 0.001 && !chooser.OrbitForProbe(Profiles.Publisher).DrawnForProbe,
+                    "survolée, une tuile s'agrandit (×" + chooser.ScaleForProbe(Profiles.Publisher).ToString("0.###") + ") et passe devant ses voisines ; pas de filet hors des skins premium");
+                Shot(welcome, "profils-accueil.png");
+                chooser.HoverForProbe(Profiles.Publisher, false);
+                for (var i = 0; i < 3; i++) await Settle();
+                Check(Math.Abs(chooser.ScaleForProbe(Profiles.Publisher) - 1) < 0.001 && second.ZIndex == 0, "…quittée, elle reprend sa taille");
+
+                // — le clic : l'anneau d'accent ; « Moi-même » hérite du profil quitté.
+                chooser.Select(Profiles.Publisher, true);
+                Check(AppSettings.Profile == Profiles.Publisher && chooser.RingShownForProbe(Profiles.Publisher) && !chooser.RingShownForProbe(Profiles.Writer), "cliquée, une tuile porte l'anneau d'accent");
+                var widthBefore = chooser.PictureForProbe(Profiles.Publisher).Bounds.Width;
+                chooser.Select(Profiles.Custom, true);
+                await Settle();
+                var featuresButton = own.GetVisualDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "features-button".Equals(b.Tag); });
+                var penName = welcome.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(delegate(TextBox b) { return "pen-name".Equals(b.Tag); });
+                Check(featuresButton != null && featuresButton.IsVisible && penName != null && !penName.GetVisualAncestors().OfType<ScrollViewer>().Any(),
+                    "« Choisir les fonctionnalités… » est au bout de la tuile « Moi-même » ; le nom de plume est au pied de la page, hors du défilement");
+                Check(AppSettings.Profile == Profiles.Custom && AppSettings.HiddenFeatures.SetEquals(Profiles.HiddenBy(Profiles.Publisher)) && chooser.FeaturesButtonShownForProbe,
+                    "cliquer « Moi-même » depuis Éditeur·ice : ses cases héritent de ce profil (" + string.Join(", ", AppSettings.HiddenFeatures.OrderBy(delegate(string k) { return k; })) + ")");
+                Check(Math.Abs(chooser.PictureForProbe(Profiles.Publisher).Bounds.Width - widthBefore) < 0.01, "…et choisir une tuile ne déplace rien dans les autres");
+                Shot(welcome, "profils-accueil-moi-meme.png");
+
+                // — dans les Préférences : le même sélecteur, resserré.
+                var compact = new ProfileChooser(true) { Margin = new Thickness(16) };
+                var host = new Window { Width = 760, Height = 760, Content = new ScrollViewer { Content = compact }, Background = Chrome.RaisedBg, ShowInTaskbar = false };
+                host.Show();
+                for (var i = 0; i < 3; i++) await Settle();
+                Check(compact.FrameForProbe(Profiles.Writer).Bounds.Width > 150 && compact.FrameForProbe(Profiles.Custom).Bounds.Y >= compact.FrameForProbe(Profiles.Writer).Bounds.Bottom, "dans les Préférences, les mêmes colonnes, resserrées");
+                Shot(host, "profils-preferences.png");
+                host.Close();
+                await Settle();
+
+                // — un skin premium : la tranche en S à la banderole, le filet en orbite au survol seulement.
+                foreach (var id in new[] { Skins.MuseumFire, Skins.MuseumAscent })
+                {
+                    AppSettings.Skin = id;
+                    AppSettings.AccentColor = null;
+                    AppSettings.DarkTheme = Skins.DarkByDefault(id);
+                    shell.ApplyAppearanceForProbe();
+                    for (var i = 0; i < 4; i++) await Settle();
+                    var premium = new WelcomeWindow(shell, true);
+                    premium.Show();
+                    for (var i = 0; i < 3; i++) await Settle();
+                    var tiles = premium.GetVisualDescendants().OfType<ProfileChooser>().First();
+                    var orbit = tiles.OrbitForProbe(Profiles.Everything);
+                    orbit.AdvanceForProbe();
+                    var atRest = orbit.DrawnForProbe;
+                    tiles.HoverForProbe(Profiles.Everything, true);
+                    for (var i = 0; i < 3; i++) await Settle();
+                    orbit.AdvanceForProbe();
+                    var hovered = orbit.DrawnForProbe;
+                    Check(tiles.BannerForProbe(Profiles.Everything).Background is Avalonia.Media.DrawingBrush && !atRest && hovered && Math.Abs(tiles.ScaleForProbe(Profiles.Everything) - 1.03) < 0.001,
+                        "skin premium « " + id + " » : la banderole porte la tranche en S, le filet en orbite ne tourne qu'au survol");
+                    var ownOrbit = tiles.OrbitForProbe(Profiles.Custom);
+                    tiles.HoverForProbe(Profiles.Custom, true);
+                    await ProbeUntil(delegate { return tiles.ScaleForProbe(Profiles.Custom) > 1; }, 1200);
+                    ownOrbit.AdvanceForProbe();
+                    Check(ownOrbit.DrawnForProbe && tiles.ScaleForProbe(Profiles.Custom) > 1, "…« Moi-même » aussi s'agrandit et porte son filet");
+                    tiles.HoverForProbe(Profiles.Custom, false);
+                    Shot(premium, "profils-accueil-" + id + ".png");
+                    tiles.HoverForProbe(Profiles.Everything, false);
+                    await Settle();
+                    orbit.AdvanceForProbe();
+                    Check(!orbit.DrawnForProbe, "…quittée, la tuile éteint son filet");
+                    premium.Release();
+                    await Settle();
+                }
+            }
+            finally
+            {
+                AppSettings.Animations = animationsBefore;
+                AppSettings.Skin = skinBefore;
+                AppSettings.AccentColor = accentBefore;
+                AppSettings.DarkTheme = darkBefore;
+                shell.ApplyAppearanceForProbe();
+                for (var i = 0; i < 3; i++) await Settle();
             }
         }
 
@@ -3273,7 +3642,7 @@ namespace Marabook.App
                     Check(!view.AnimatingForProbe, "animations coupées dans les Préférences : pas de tracé progressif");
                     AppSettings.Animations = savedAnimations;
                 }
-                // Une étape manquante de la ligne directe : la case grise « ??? » ; un lien non rattaché : des tirets coudés.
+                // Une étape manquante de la ligne directe : la case grise « ??? » ; un lien du même niveau : sa teinte.
                 var kept = new List<SheetRelation>(sheet.Relations);
                 sheet.Relations.Clear();
                 sheet.Relations.Add(new SheetRelation { Kind = "Grand-père", Name = "Zenxix (sonde)" });
@@ -3285,8 +3654,10 @@ namespace Marabook.App
                 var gapTexts = gaps.SelectMany(b => b.GetVisualDescendants().OfType<TextBlock>()).Select(t => t.Text).ToList();
                 Check(gaps.Count == 1 && gapTexts.Contains("???") && gapTexts.Contains("parent"), "grand-père sans parents connus : une case grise « ??? », nature « parent » (" + string.Join(" / ", gapTexts) + ")");
                 var dashes = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Where(l => Equals(l.Tag, "genealogy-dashed")).ToList();
-                Check(dashes.Count >= 1 && dashes.All(l => l.StrokeThickness >= 1.6 && l.Opacity >= 0.9), "la cousine sans oncle ni tante connus pend en tirets nets (" + dashes.Count + " traits)");
-                var unionLines = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Count(l => !Equals(l.Tag, "genealogy-dashed") && Math.Abs(l.StartPoint.Y - l.EndPoint.Y) < 0.5 && Math.Abs(l.StartPoint.Y - (view.SelfCenterForProbe.Y - view.OriginForProbe.Y)) < 4.5);
+                // 2.0.0 : la cousine n'est plus un lien « non rattaché » — c'est un lien du même niveau, plein, dans la teinte des cousins.
+                var cousinLines = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Where(l => Equals(l.Tag, "genealogy-bond:cousin")).ToList();
+                Check(dashes.Count == 0 && cousinLines.Count >= 1 && cousinLines.All(l => l.StrokeThickness >= 1.6 && l.Opacity >= 0.9 && l.StrokeDashArray == null), "la cousine sans oncle ni tante connus tient au personnage par un lien plein, celui des cousins (" + cousinLines.Count + " traits, " + dashes.Count + " tirets)");
+                var unionLines = view.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Line>().Count(l => Equals(l.Tag, "genealogy-bond:spouse") && Math.Abs(l.StartPoint.Y - l.EndPoint.Y) < 0.5 && Math.Abs(l.StartPoint.Y - (view.SelfCenterForProbe.Y - view.OriginForProbe.Y)) < 4.5);
                 Check(unionLines == 1, "le personnage et son mari : UN trait d'union, plus de double lien (" + unionLines + ")");
                 Check(view.GetVisualDescendants().OfType<Border>().Any(b => Equals(b.Tag, "genealogy-legend") && b.IsVisible), "la légende du code couleur est affichée");
                 sheet.Relations.Clear();
@@ -3294,6 +3665,8 @@ namespace Marabook.App
                 view.Load(project, sheet);
                 await Settle();
                 await GenealogyShots();
+                await ProbeGenealogyBonds();
+                await ProbeSections(); // sections personnalisées d'une fiche : l'agrégat ; la touche « < > » de macOS (23/12)
                 {
                     // Le fond de l'arbre suit le thème sombre, même avec « papier blanc malgré le mode sombre » (1.1.1).
                     var wasDark = Chrome.Dark; var wasWhite = AppSettings.WhitePaperInDark;
@@ -3816,17 +4189,27 @@ namespace Marabook.App
             {
                 shell.Binder.SelectItem(inBook.Id, true);
                 await Settle();
-                Check(!editor.DecorTabEnabledForProbe && !editor.PageGridEnabledForProbe, "un écrit de livre (« " + inBook.Title + " ») : l'onglet Gabarit, les marges et la taille sont grisés");
-                // Le libellé de l'onglet grisé se distingue (29/10, Rémi) : encre pâle, opacité réduite ; Texte reste tel quel.
-                var tabs = shell.GetVisualDescendants().OfType<TabItem>().ToList();
-                var decor = tabs.FirstOrDefault(t => (t.Header as string) == "Gabarit");
-                var texte = tabs.FirstOrDefault(t => (t.Header as string) == "Texte");
-                var decorBg = decor == null ? null : decor.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "Bg");
+                // 26/12 : l'onglet Gabarit a rejoint Prépresse — sa section seule est grisée, avec l'infobulle des marges.
+                // (La vérification du libellé d'onglet « Gabarit » en gris clair est partie avec l'onglet.)
+                Check(!editor.RibbonTabHeadersForProbe.Contains("Gabarit"), "l'onglet Gabarit n'existe plus (" + editor.RibbonTabHeadersForProbe + ")");
+                editor.SelectRibbonTabForProbe("Prépresse");
+                await Settle();
+                var decorSection = editor.DecorSectionForProbe;
+                Check(!editor.DecorSectionEnabledForProbe && !editor.PageGridEnabledForProbe && decorSection.Opacity < 1
+                    && (ToolTip.GetTip(decorSection) as string) == "Réglés au niveau du livre (Gabarits & Format)",
+                    "un écrit de livre (« " + inBook.Title + " ») : l'en-tête et le pied de page, les marges et la taille sont grisés, avec l'infobulle du livre");
+                var headerBtn = FindButton(shell, "Éditer l'en-tête…");
+                var previewBtn = FindButton(shell, "Aperçu des pages");
+                var exportBtn = FindButton(shell, "Exporter l'écrit…");
+                var printBtn = FindButton(shell, "Imprimer");
+                Check(headerBtn != null && !headerBtn.IsEffectivelyEnabled && previewBtn != null && previewBtn.IsEffectivelyEnabled && exportBtn != null && exportBtn.IsEffectivelyEnabled && printBtn != null && printBtn.IsEffectivelyEnabled,
+                    "…dans Prépresse, seule cette section est grisée : l'aperçu, l'impression et l'export restent actifs");
+                var texte = shell.GetVisualDescendants().OfType<TabItem>().FirstOrDefault(t => (t.Header as string) == "Texte");
                 var texteBg = texte == null ? null : texte.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "Bg");
-                Check(decorBg != null && ReferenceEquals(Avalonia.Controls.Documents.TextElement.GetForeground(decorBg), Chrome.FaintText) && decorBg.Opacity < 1,
-                    "…le libellé « Gabarit » passe en gris clair (encre pâle, opacité " + (decorBg == null ? "?" : decorBg.Opacity.ToString("0.00")) + ")");
                 Check(texteBg != null && texte.IsEffectivelyEnabled && texteBg.Opacity >= 1 && !ReferenceEquals(Avalonia.Controls.Documents.TextElement.GetForeground(texteBg), Chrome.FaintText),
                     "…« Texte » garde son encre (actif : " + (texte == null ? "?" : texte.IsEffectivelyEnabled.ToString()) + ", opacité " + (texteBg == null ? "?" : texteBg.Opacity.ToString("0.00")) + ")");
+                editor.SelectRibbonTabForProbe("Formatage"); // l'onglet où la sonde était, et où vit « Typographie »
+                await Settle();
                 var typographyBtn = FindButton(shell, "Typographie");
                 Check(typographyBtn != null && typographyBtn.IsEffectivelyEnabled, "…les boutons du ruban restent actifs (Typographie : " + (typographyBtn == null ? "absent" : typographyBtn.IsEffectivelyEnabled.ToString()) + ")");
             }
@@ -3835,7 +4218,8 @@ namespace Marabook.App
             {
                 shell.Binder.SelectItem(outside.Id, true);
                 await Settle();
-                Check(editor.DecorTabEnabledForProbe && editor.PageGridEnabledForProbe, "un écrit hors livre (« " + outside.Title + " ») : Gabarit, marges et taille restent actifs");
+                Check(editor.DecorSectionEnabledForProbe && editor.PageGridEnabledForProbe && editor.DecorSectionForProbe.Opacity >= 1 && ToolTip.GetTip(editor.DecorSectionForProbe) == null,
+                    "un écrit hors livre (« " + outside.Title + " ») : l'en-tête et le pied de page, les marges et la taille restent actifs");
             }
             else Console.WriteLine("  (aucun écrit hors livre dans la démo : l'inverse n'est pas vérifié)");
             // — Veuves/Orphelines.
@@ -3904,6 +4288,56 @@ namespace Marabook.App
                 Check(!palette.IsOpen && shell.Binder.SelectedItem != null && shell.Binder.SelectedItem.Id == firstId, "…choisir un résultat le sélectionne dans la Pile et referme la palette");
             }
             else if (palette != null) palette.Close();
+            // — Les pages et les outils de l'Atelier répondent à leur nom ; le projet actif passe devant (24/12).
+            if (palette != null)
+            {
+                var writingsRoot = project.Category(Project.KeyWritings);
+                var scopeFolder = new BinderItem { Kind = ItemKind.Folder, Title = "Dossier actif (sonde)", Parent = writingsRoot };
+                var strayText = new BinderItem { Kind = ItemKind.Text, Title = "Conjugueur du marabout", Document = TextDocument.FromPlainText("Dehors."), Parent = writingsRoot };
+                var scopedText = new BinderItem { Kind = ItemKind.Text, Title = "Conjugueur du marabout", Document = TextDocument.FromPlainText("Dedans."), Parent = scopeFolder };
+                scopeFolder.Children.Add(scopedText);
+                writingsRoot.Children.Insert(0, strayText); // AVANT le dossier actif dans la Pile : la priorité ne doit rien à l'ordre
+                writingsRoot.Children.Add(scopeFolder);
+                var scopeBefore = project.ActiveScopeId;
+                project.ActiveScopeId = scopeFolder.Id;
+                shell.Binder.Rebuild();
+                try
+                {
+                    palette = shell.QuickOpenForProbe;
+                    await Settle();
+                    palette.TypeForProbe("conjugueur"); // 24/12 : Chop-Chop est parti dans le DLC Toolbox — le Conjugueur, lui, est toujours de Marabook
+                    await Settle();
+                    var ids = palette.ResultIdsForProbe;
+                    Check(ids.Count >= 3 && ids[0] == scopedText.Id && ids[1] == strayText.Id, "Ctrl+, : l'écrit du projet actif passe devant son homonyme, même rangé après lui dans la Pile");
+                    Check(ids.Count >= 2 && palette.ActiveMarkedForProbe(0) && !palette.ActiveMarkedForProbe(1), "…et lui seul porte la pastille « Projet actif »");
+                    var toolRow = ids.FindIndex(delegate(string id) { return id != null && project.FindById(id) == null; });
+                    Check(toolRow >= 2, "…l'outil Conjugueur de l'Atelier répond à son nom, après les écrits du projet (ligne " + (toolRow + 1) + ")");
+                    if (toolRow >= 0) palette.ChooseForProbe(toolRow);
+                    for (var i = 0; i < 2; i++) await Settle();
+                    Check(!palette.IsOpen && shell.AtelierForProbe != null && shell.AtelierForProbe.IsVisible && shell.AtelierForProbe.ToolForProbe == AtelierView.ToolConjugator,
+                        "…le choisir ouvre l'Atelier sur cet outil (" + (shell.AtelierForProbe == null ? "-" : shell.AtelierForProbe.ToolForProbe) + ")");
+                    foreach (var name in new[] { "Atelier", "Relectures", "Centre d'aide", "Journal perso", "Gros Graph", "Profiler" })
+                    {
+                        palette = shell.QuickOpenForProbe;
+                        await Settle();
+                        palette.TypeForProbe(name);
+                        await Settle();
+                        var rows = palette.ResultIdsForProbe;
+                        Check(rows.Exists(delegate(string id) { return id != null && project.FindById(id) == null; }), "Ctrl+, : la page « " + name + " » répond à son nom");
+                        palette.Close();
+                    }
+                }
+                finally
+                {
+                    if (palette.IsOpen) palette.Close();
+                    project.ActiveScopeId = scopeBefore;
+                    writingsRoot.Children.Remove(strayText);
+                    writingsRoot.Children.Remove(scopeFolder);
+                    shell.Binder.Rebuild();
+                    if (sample != null) shell.Binder.SelectItem(sample.Id);
+                    await Settle();
+                }
+            }
             var commaShown = AppSettings.MacKeys ? "⌘," : "Ctrl+,"; // macOS écrit ⌘ (1/11 : la sonde des runners Mac)
             Check(AppSettings.DisplayGesture("Ctrl+OemComma") == commaShown, "le raccourci s'affiche « " + commaShown + " » (" + AppSettings.DisplayGesture("Ctrl+OemComma") + ")");
             // — Le dialogue Nouveau livre (bâti sans être montré).
@@ -3938,106 +4372,186 @@ namespace Marabook.App
             else Console.WriteLine("  (aucun gabarit dans la démo : export .marag non vérifié)");
         }
 
-        /// <summary>Le tutoriel (1.1.0, 29/10) : démarre sur le projet d'exemple
-        /// embarqué, parcourt toutes les étapes par « Suivant » (chaque consigne
-        /// s'exécute sans faute), vérifie les mises en valeur, qu'aucun succès
-        /// ne tombe en route, et qu'au « Terminer » l'accueil revient avec
-        /// « Tour du proprio ». Les consignes incomprises sont listées.</summary>
+        /// <summary>2.0.0 (21/12, Rémi) — L'AIDE, qui remplace la visite guidée : le tutoriel général
+        /// demande un niveau (trois tuiles, jamais « Moi-même »), montre les étapes de ce niveau en
+        /// fenêtres illustrées, finit par les raccourcis et débloque « Tour du proprio » quand on va
+        /// au bout (pas quand on ferme) ; F1 ouvre l'aide de la page courante ; le Centre d'aide liste
+        /// les aides du niveau, cherche, et porte la FAQ. Sonde ciblée : MARABOOK_PROBE_ONLY=aide.</summary>
         private static async Task ProbeTutorial(MainWindow shell)
         {
-            var achievementsBefore = AppSettings.Achievements.Count;
-            Check(MainWindow.TutorialAsset("PROJET-TEST.plot") != null && MainWindow.TutorialAsset("Tutoriel.md") != null, "le projet d'exemple et le script du tutoriel sont trouvés (assets/tutoriel)");
-            Check(shell.StartTutorial() && shell.TutorialActive, "« Démarrer le tutoriel » ouvre le projet d'exemple et pose le tuto");
-            await Settle();
-            var window = shell.TutorialWindowForProbe;
-            var veil = shell.TutorialVeilForProbe;
-            Check(window != null && window.IsVisible && veil != null && veil.IsVisible, "la fenêtre du tuto est là, le voile posé sur la coquille");
-            Check(shell.Project != null && shell.Project.Name == "Tutoriel" && (shell.TutorialPathForProbe ?? "").Contains("tutoriel"), "le projet ouvert est la copie temporaire « Tutoriel » (" + shell.TutorialPathForProbe + ")");
-            Check(!AppSettings.RecentFiles.Contains(shell.TutorialPathForProbe), "…absente des projets récents");
-            var total = shell.TutorialStepCountForProbe;
-            Check(total >= 40 && window.ChapterForProbe.StartsWith("Bienvenue") && !window.PreviousEnabledForProbe, "l'accueil du script d'abord (" + total + " étapes, Précédent inerte)");
-            foreach (var gap in shell.TutorialGapsForProbe) Console.WriteLine("  [tutoriel] consigne incomprise : " + gap);
-            Check(shell.TutorialGapsForProbe.Count == 0, "aucune consigne incomprise dans le script embarqué (" + shell.TutorialGapsForProbe.Count + ")");
-
-            window.ClickNextForProbe();
-            await Settle();
-            Check(window.ChapterForProbe.StartsWith("1.") && shell.TutorialIndexForProbe == 1, "Suivant : le chapitre 1 (" + window.ChapterForProbe + ")");
-            Check(veil.HoleCount == 1, "« highlight pile » : un trou dans le voile (" + veil.HoleCount + ")");
-            Check(veil.HoleCount == 1 && shell.TutorialVeilCatchesForProbe(veil.Holes[0].Center), "…ce qui est mis en valeur se regarde sans se toucher : le voile attrape le clic dans le trou");
-            Check(shell.TutorialWindowTopmostForProbe, "la fenêtre du tuto est toujours au-dessus (Topmost)");
-            var capture = Environment.GetEnvironmentVariable("MARABOOK_TUTORIAL_CAPTURE");
-            if (!string.IsNullOrEmpty(capture)) shell.CaptureForProbe(capture);
-            var windowCapture = Environment.GetEnvironmentVariable("MARABOOK_TUTORIAL_WINDOW_CAPTURE"); // la fenêtre du tuto, à part
-            if (!string.IsNullOrEmpty(windowCapture)) window.CaptureForProbe(windowCapture);
-            window.ClickPreviousForProbe();
-            await Settle();
-            Check(shell.TutorialIndexForProbe == 0 && veil.HoleCount == 0, "Précédent : retour à l'accueil du script, plus de trou");
-            window.ClickNextChapterForProbe();
-            await Settle();
-            Check(window.ChapterForProbe.StartsWith("1."), "la flèche de chapitre depuis l'accueil : le chapitre 1");
-            window.ClickNextChapterForProbe();
-            await Settle();
-            Check(window.ChapterForProbe.StartsWith("2."), "…puis le chapitre 2 (les étapes internes sautées)");
-
-            // Tout le parcours : chaque étape s'exécute sans faute ; quelques
-            // jalons vérifiés au passage.
-            var faults = 0;
-            var seenRibbon = false; var seenSheetWiki = false; var seenTemplates = false; var seenJournal = false; var seenChart = false;
-            var seenEntryDialog = false; var seenUnknownDialog = false; var seenBrick = false;
-            var guard = 0;
-            while (!window.NextLabelForProbe.StartsWith("Terminer") && guard++ < 200) // « Terminer (↵) » (1/11)
-            {
-                window.ClickNextForProbe();
-                await Settle();
-                var actions = shell.TutorialCurrentActionsForProbe;
-                if (actions.Contains("ribbon-tab:Prépresse") && shell.Editor.IsVisible && veil.HoleCount >= 1) seenRibbon = true;
-                if (actions.Contains("sheet:wiki") && shell.Sheet.IsVisible && shell.Sheet.PreviewOnForProbe) seenSheetWiki = true;
-                if (actions.Contains("templates-tab:Champs") && shell.TemplatesOpenForProbe) seenTemplates = true;
-                if (actions.Contains("plan:chart") && shell.PlanChartOnForProbe) seenChart = true;
-                if (actions.Contains("journal:achievements") && shell.JournalAchievementsShownForProbe) seenJournal = true;
-                if (actions.Contains("dictionary:new") && shell.TutorialOpenWindowsForProbe >= 1) seenEntryDialog = true;
-                if (actions.Contains("dictionary:unknown") && shell.TutorialOpenWindowsForProbe >= 1) seenUnknownDialog = true;
-                if (actions.Contains("plan:entry") && shell.TutorialOpenWindowsForProbe >= 1) seenBrick = true;
-                if (shell.TutorialWindowForProbe == null) { faults++; break; }
-            }
-            Check(seenEntryDialog, "jalon : « Nouvelle entrée » ouverte sans bloquer, inerte");
-            Check(seenUnknownDialog, "jalon : « Mots inconnus » ouverte sans bloquer, inerte");
-            Check(seenBrick, "jalon : la fiche d'une brique existante du plan, ouverte sans bloquer, inerte");
-            Check(shell.TutorialOpenWindowsForProbe == 0, "au dernier pas, les fenêtres ouvertes par le tuto sont refermées (" + shell.TutorialOpenWindowsForProbe + ")");
-            Check(window.NextLabelForProbe.StartsWith("Terminer") && shell.TutorialIndexForProbe == total - 1, "le parcours entier par Suivant mène au « Terminer (↵) » (" + shell.TutorialIndexForProbe + "/" + (total - 1) + ")");
-            var endCapture = Environment.GetEnvironmentVariable("MARABOOK_TUTORIAL_END_CAPTURE"); // la fenêtre du tuto à l'avant-dernière étape (les blocs de raccourcis)
-            if (!string.IsNullOrEmpty(endCapture))
-            {
-                window.ClickPreviousForProbe();
-                await Settle();
-                window.CaptureForProbe(endCapture);
-                window.ClickNextForProbe();
-                await Settle();
-            }
-            Check(seenRibbon, "jalon : l'onglet Prépresse du ruban, mis en valeur");
-            Check(seenSheetWiki, "jalon : le mode wiki de la fiche");
-            Check(seenTemplates, "jalon : l'éditeur de modèles ouvert sur Champs");
-            Check(seenChart, "jalon : le graphique d'intensité du plan");
-            Check(seenJournal, "jalon : les succès du journal");
-            Check(AppSettings.Achievements.Count == achievementsBefore, "aucun succès débloqué pendant le tutoriel (" + AppSettings.Achievements.Count + ")");
-            window.ClickNextForProbe(); // Terminer
-            await Settle();
-            Check(!shell.TutorialActive && shell.TutorialWindowForProbe == null && !veil.IsVisible, "Terminer : le tuto se range, le voile se lève");
-            Check(shell.WelcomeShownForProbe, "…l'accueil revient");
-            Check(AppSettings.Achievements.ContainsKey(Achievements.Tutorial), "…et « Tour du proprio » est débloqué");
-            Check(!shell.TemplatesOpenForProbe, "l'éditeur de modèles ouvert par le tuto est refermé");
-            shell.CloseWelcomeForProbe();
-            await Settle();
-            // Fermer sans terminer : pas de succès de plus.
+            Console.WriteLine("— L'aide : tutoriel général, F1, Centre d'aide (21/12)");
+            Check(MainWindow.TutorialAsset("Tutoriel.md") != null && MainWindow.TutorialAsset("Aide.md") != null && MainWindow.TutorialAsset("FAQ.md") != null, "les trois fichiers de l'aide sont embarqués");
+            var book = MainWindow.HelpBookNow();
+            var profileBefore = AppSettings.Profile;
             AppSettings.Achievements.Remove(Achievements.Tutorial);
-            Check(shell.StartTutorial(), "le tuto se relance");
+            var achievementsBefore = AppSettings.Achievements.Count;
+
+            // — Le tutoriel général : le choix du niveau d'abord.
+            Check(shell.StartTutorial() && shell.HelpWindowForProbe != null, "« Tutoriel général » ouvre une fenêtre d'aide (plus de projet d'exemple)");
             await Settle();
-            shell.TutorialWindowForProbe.ClickCloseForProbe();
+            var window = shell.HelpWindowForProbe;
+            Check(window.AskingForProbe && window.LevelTilesForProbe == 3, "elle demande d'abord le niveau : trois tuiles, sans « Moi-même » (" + window.LevelTilesForProbe + ")");
+            Shot(window, "aide-choix-du-niveau");
+            window.ChooseLevelForProbe(1);
             await Settle();
-            Check(!shell.TutorialActive && shell.WelcomeShownForProbe && !AppSettings.Achievements.ContainsKey(Achievements.Tutorial), "Fermer : fin du tuto, accueil, sans le succès");
-            shell.CloseWelcomeForProbe();
+            var writer = book.Tutorial(1);
+            Check(!window.AskingForProbe && window.StepCountForProbe == writer.Count && writer.Count < book.Tutorial(3).Count, "niveau Écrivain : " + window.StepCountForProbe + " étapes, moins que le Cinglé (" + book.Tutorial(3).Count + ")");
+            Check(window.StepTitleForProbe == "Bienvenue dans Marabook" && !window.PreviousEnabledForProbe, "première étape : « Bienvenue dans Marabook », Précédent grisé");
+            Check(window.PictureShownForProbe, "…avec son image");
+            window.NextForProbe();
+            await Settle();
+            Check(window.BackdropForProbe && ModalChrome.Applies(window), "la fenêtre d'où elle vient est voilée et floutée tant que l'aide est ouverte");
+            Check(window.StepTitleForProbe == "Comment ça fonctionne" && window.FrameCountForProbe >= 2, "deuxième étape : « Comment ça fonctionne », en animation (" + window.FrameCountForProbe + " vues)");
+            Shot(window, "aide-tutoriel-etape");
+            window.PreviousForProbe();
+            await Settle();
+            Check(window.IndexForProbe == 0, "Précédent revient à la première étape");
+            var withoutPicture = 0;
+            for (var i = 0; i < writer.Count - 1; i++)
+            {
+                window.NextForProbe();
+                await Settle();
+                if (writer[window.IndexForProbe].Images.Count > 0 && !window.PictureShownForProbe) withoutPicture++;
+            }
+            Check(withoutPicture == 0, "chaque étape illustrée montre son image (" + withoutPicture + " sans)");
+            Check(window.IndexForProbe == writer.Count - 1 && (window.NextLabelForProbe ?? "").StartsWith("Terminer"), "le parcours mène à la dernière étape, « Terminer »");
+            Check(writer[writer.Count - 1].Items.Count >= 9, "…qui liste les raccourcis (" + writer[writer.Count - 1].Items.Count + ")");
+            Shot(window, "aide-tutoriel-raccourcis");
+            Check(AppSettings.Achievements.Count == achievementsBefore, "aucun succès débloqué en route");
+            window.NextForProbe(); // Terminer
+            await Settle();
+            Check(shell.HelpWindowForProbe == null && (shell.Content as Visual).Effect == null, "Terminer : la fenêtre se ferme, le flou se lève");
+            Check(AppSettings.Achievements.ContainsKey(Achievements.Tutorial), "…et « Tour du proprio » est débloqué");
+            // Fermer sans terminer : pas de succès.
+            AppSettings.Achievements.Remove(Achievements.Tutorial);
+            shell.StartTutorial();
+            await Settle();
+            shell.HelpWindowForProbe.ChooseLevelForProbe(3);
+            await Settle();
+            Check(shell.HelpWindowForProbe.StepCountForProbe == book.Tutorial(3).Count, "niveau Cinglé : " + shell.HelpWindowForProbe.StepCountForProbe + " étapes");
+            shell.HelpWindowForProbe.Close();
+            await Settle();
+            Check(shell.HelpWindowForProbe == null && !AppSettings.Achievements.ContainsKey(Achievements.Tutorial), "Fermer avant la fin : pas de succès");
+
+            // — F1 : l'aide de la page où l'on se trouve.
+            BinderItem text = null, sheet = null;
+            foreach (var item in shell.Project.AllItems())
+            {
+                if (item.RootCategory() == null || item.RootCategory().CategoryKey == Project.KeyTrash) continue;
+                if (text == null && item.Kind == ItemKind.Text && item.RootCategory().CategoryKey == Project.KeyWritings) text = item;
+                if (sheet == null && item.Kind == ItemKind.Sheet) sheet = item;
+            }
+            if (text != null)
+            {
+                shell.Binder.SelectItem(text.Id, true);
+                await Settle();
+                Check(shell.HelpPage() == "editeur", "un écrit ouvert : la page « editeur » (" + shell.HelpPage() + ")");
+                shell.OpenPageHelp();
+                await Settle();
+                var help = shell.HelpWindowForProbe;
+                Check(help != null && help.HeadingForProbe == book.ForPage("editeur").Title && !help.AskingForProbe, "F1 y ouvre « " + book.ForPage("editeur").Title + " », sans demander de niveau");
+                if (help != null) Shot(help, "aide-f1-editeur");
+                shell.OpenPageHelp();
+                await Settle();
+                Check(shell.HelpWindowForProbe == null, "F1 de nouveau la referme");
+            }
+            if (sheet != null)
+            {
+                shell.Binder.SelectItem(sheet.Id, true);
+                await Settle();
+                Check(shell.HelpPage() == "fiche", "une fiche ouverte : la page « fiche » (" + shell.HelpPage() + ")");
+            }
+            shell.ShowAtelier();
+            await Settle();
+            Check(shell.HelpPage() == "atelier", "l'Atelier : la page « atelier »");
+            shell.Binder.SelectItem(shell.Project.Category(Project.KeyWritings).Id, true);
+            await Settle();
+            Check(shell.HelpPage() == "ecrits", "le tableau des écrits : la page « ecrits » (" + shell.HelpPage() + ")");
+            Check(AppSettings.Gesture("help") == "F1", "le raccourci d'origine de l'aide est F1 (" + AppSettings.Gesture("help") + ")");
+
+            // — Le Centre d'aide : une page de la section Outils.
+            shell.ShowHelpCenter();
+            await Settle();
+            var center = shell.HelpCenterForProbe;
+            Check(center != null && center.IsVisible && shell.HelpPage() == "centre-aide", "le Centre d'aide s'ouvre depuis la Pile, section Outils");
+            Check(center.TileCountForProbe == book.TopicsFor(3).Count && center.TileCountForProbe >= 15, "sans profil, toutes les aides : " + center.TileCountForProbe + " tuiles");
+            var questions = 0;
+            // sans profil, le Centre montre ce que voit le niveau 3 : une question réservée aux Écrivain·es
+            // (« Pourquoi l'Univers est-il verrouillé ? », 26/12) n'y est pas
+            var writerOnly = 0;
+            foreach (var section in book.Faq) foreach (var question in section.Steps) { if (question.For(3)) questions++; else writerOnly++; }
+            Check(center.QuestionCountForProbe == questions && questions >= 12, "la FAQ : " + center.QuestionCountForProbe + " questions (et " + writerOnly + " réservée(s) à un autre niveau)");
+            Shot(center, "aide-centre");
+            AppSettings.Profile = Profiles.Publisher;
+            center.Load(book);
+            Check(center.TileCountForProbe == book.TopicsFor(2).Count && center.TileCountForProbe < book.TopicsFor(3).Count, "niveau Éditeur : " + center.TileCountForProbe + " tuiles seulement");
+            center.EverythingForProbe(true);
+            Check(center.TileCountForProbe == book.TopicsFor(3).Count, "« Montrer les aides de tous les niveaux » les rend toutes");
+            center.EverythingForProbe(false);
+            AppSettings.Profile = profileBefore;
+            center.Load(book);
+            center.SearchForProbe("parallélisme");
+            Check(center.TileCountForProbe >= 1 && center.TileCountForProbe < book.TopicsFor(3).Count, "la recherche « parallélisme » ne garde que ce qui en parle (" + center.TileCountForProbe + ")");
+            center.SearchForProbe("xyzzy introuvable");
+            Check(center.TileCountForProbe == 0 && center.QuestionCountForProbe == 0 && center.EmptyShownForProbe, "une recherche sans résultat le dit");
+            center.SearchForProbe("");
+            center.OpenTopicForProbe("frises");
+            await Settle();
+            Check(shell.HelpWindowForProbe != null && shell.HelpWindowForProbe.HeadingForProbe == "Les frises" && shell.HelpWindowForProbe.StepCountForProbe == book.Topic("frises").Steps.Count,
+                "une tuile ouvre sa fenêtre d'aide, toutes étapes comprises");
+            if (shell.HelpWindowForProbe != null) { Shot(shell.HelpWindowForProbe, "aide-frises"); shell.HelpWindowForProbe.Close(); }
+            await Settle();
+
+            // — L'aide des fenêtres de paramétrage (23/12, Rémi) : le « ? » de la barre de titre et F1, par-dessus la fenêtre.
+            var orphans = new List<string>();
+            foreach (var page in DialogHelp.Pages) if (book.ForPage(page) == null) orphans.Add(page);
+            Check(orphans.Count == 0, orphans.Count == 0 ? "chaque fenêtre de paramétrage a son sujet d'aide (" + DialogHelp.Pages.Length + ")" : "fenêtres sans aide : " + string.Join(", ", orphans.ToArray()));
+            Func<Window, Button> helpButton = delegate(Window host)
+            {
+                foreach (var visual in host.GetVisualDescendants())
+                {
+                    var button = visual as Button;
+                    if (button != null && (button.Tag as string) == "modal-help") return button;
+                }
+                return null;
+            };
+            var templates = TemplatesDialog.OpenForTutorial(shell, shell.Project.Templates, shell.Project);
+            await Settle();
+            Check(DialogHelp.PageOf(templates) == "fenetre-modeles" && helpButton(templates) != null, "l'éditeur de modèles porte un « ? » dans sa barre de titre");
+            Check(DialogHelp.Toggle(templates) && DialogHelp.OpenForProbe != null, "le « ? » ouvre une fenêtre d'aide");
+            await Settle();
+            var over = DialogHelp.OpenForProbe;
+            Check(over != null && over.HeadingForProbe == book.ForPage("fenetre-modeles").Title && ReferenceEquals(over.Owner, templates) && templates.IsVisible,
+                "…« " + book.ForPage("fenetre-modeles").Title + " », posée par-dessus l'éditeur, qui reste ouvert");
+            Check(over != null && over.StepCountForProbe >= 4 && over.PictureShownForProbe, "…avec ses étapes illustrées (" + (over == null ? 0 : over.StepCountForProbe) + ")");
+            if (over != null) Shot(over, "aide-fenetre-modeles");
+            Check(shell.HelpWindowForProbe == null, "…sans toucher à l'aide de la page");
+            DialogHelp.Toggle(templates);
+            await Settle();
+            Check(DialogHelp.OpenForProbe == null && templates.IsVisible, "F1 de nouveau la referme, l'éditeur est toujours là");
+            DialogHelp.Toggle(templates);
+            await Settle();
+            templates.Close();
+            await Settle();
+            Check(DialogHelp.OpenForProbe == null, "fermer la fenêtre de paramétrage emporte son aide");
+            var plain = new InputDialogProbeWindow();
+            Check(DialogHelp.PageOf(plain) == null && !DialogHelp.Toggle(plain), "une fenêtre sans aide à elle n'a ni « ? » ni F1");
+
+            // — Un .gif posé à la main se lit vue par vue.
+            var gif = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-aide.gif");
+            try
+            {
+                System.IO.File.WriteAllBytes(gif, Convert.FromBase64String("R0lGODlhBAAEAPEAAAAAAP8AAAD/AAAA/yH/C05FVFNDQVBFMi4wAwEAAAAh+QQEMgAAACwAAAAABAAEAAACCkyYMGHChAkTJgUAIfkEBB4AAAAsAAAAAAQABAAAAgqUKFGiRIkSJUoFADs="));
+                using (var media = HelpMedia.Load(new[] { gif }))
+                    Check(media != null && media.Frames.Count == 2 && media.Durations[0] == 500 && media.Durations[1] == 300, "un .gif de deux vues : " + (media == null ? "illisible" : media.Frames.Count + " vues, " + media.Durations[0] + " puis " + media.Durations[1] + " ms"));
+            }
+            finally { try { System.IO.File.Delete(gif); } catch (Exception) { } }
+            shell.Binder.SelectItem(shell.Project.Category(Project.KeyWritings).Id, true);
             await Settle();
         }
+
+        /// <summary>Une fenêtre quelconque, sans aide à elle.</summary>
+        private sealed class InputDialogProbeWindow : Window { }
 
         /// <summary>La fenêtre comparative bâtie sans être montrée (son titre).</summary>
         private sealed class TypographyCompareWindowProbe

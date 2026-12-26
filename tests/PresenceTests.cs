@@ -50,7 +50,7 @@ namespace Marabook.Tests
             var one = new BinderItem { Kind = ItemKind.Text, Title = "Un", Document = TextDocument.FromPlainText("Léa dort. Léa rêve.") };
             var two = new BinderItem { Kind = ItemKind.Text, Title = "Deux", Document = TextDocument.FromPlainText("Personne.") };
             var three = new BinderItem { Kind = ItemKind.Text, Title = "Trois", Document = TextDocument.FromPlainText("Martin et la Rousse.") };
-            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Dédicace", IsExtraPage = true, Document = TextDocument.FromPlainText("Pour Léa.") };
+            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Dédicace", NoFolio = true, NotChapter = true, OffToc = true, OffStory = true, ExtraSection = ExtraPages.SectionFront, Document = TextDocument.FromPlainText("Pour Léa.") };
             book.Children.Add(extra);
             book.Children.Add(one);
             book.Children.Add(two);

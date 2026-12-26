@@ -31,8 +31,9 @@ namespace Marabook.Tests
             "fouille-merde", "probleme-de-worldbuilding", "aristote",
             "archiviste-debutant", "academicien", "tolkienniste",
             "profiler", "liberticide", "fier-parent", "pas-de-petit-detail", "maitre-planificateur", "genealogiste",
-            "jamais-content", "toujours-plus", "complexe-de-dieu", "chirurgien", "accessible", "incertitude",
-            "illustrateur", "pointilliste", "sniffeur-de-papier", "sanderson", "speedrunner"
+            "jamais-content", "toujours-plus", "doppleganger", "chirurgien", "accessible", "incertitude",
+            "illustrateur", "pointilliste", "sniffeur-de-papier", "sanderson", "speedrunner",
+            "reste-bien-propre", "archeos", "multiverse-of-madness", "mister-frises", "weekend-man"
         };
 
         // Un PNG 1×1 valide (l'image de couverture du roman illustré).
@@ -77,7 +78,7 @@ namespace Marabook.Tests
                 novel.Children.Add(part);
             }
             var dedication = Text("Dédicace", null, "À ceux qui testent.");
-            dedication.IsExtraPage = true;
+            Chaptering.Legacy(null).ApplyTo(dedication);
             dedication.ExtraSection = "front";
             novel.Children.Add(dedication);
             writings.Children.Add(novel);
@@ -107,12 +108,12 @@ namespace Marabook.Tests
             complete.Book.BackCover = "Quatrième de couverture remplie.";
             complete.Children.Add(new BinderItem { Kind = ItemKind.PageTemplate, Title = "Gabarit du complet" });
             var titlePage = Text("Page de titre", null, "Livre complet");
-            titlePage.IsExtraPage = true;
+            Chaptering.Legacy(null).ApplyTo(titlePage);
             titlePage.ExtraSection = "front";
             complete.Children.Add(titlePage);
             var toc = Text("Table des matières", null, "");
             toc.IsToc = true;
-            toc.IsExtraPage = true;
+            Chaptering.Legacy(null).ApplyTo(toc);
             toc.ExtraSection = "front";
             complete.Children.Add(toc);
             complete.Children.Add(Text("Unique chapitre", "done", "Tout est terminé ici."));
@@ -190,6 +191,20 @@ namespace Marabook.Tests
                     plan.Plan.Columns.Add(column);
                 }
                 plans.Children.Add(plan);
+            }
+
+            // — Cinq temporalités (la première à la semaine de six jours), cinq frises, vingt et un événements.
+            var friezes = project.Category(Project.KeyTimelines);
+            for (var s = 1; s <= 5; s++)
+            {
+                var system = TimeSystem.Gregorian();
+                system.Name = "Temporalité " + s;
+                if (s == 1) system.WeekDays.RemoveAt(system.WeekDays.Count - 1);
+                project.TimeSystems.Add(system);
+                var frieze = new BinderItem { Kind = ItemKind.Timeline, Title = "Frise " + s, Timeline = new TimelineInfo { SystemId = system.Id } };
+                if (s == 1)
+                    for (var e = 1; e <= 21; e++) frieze.Timeline.Events.Add(new TimelineEvent { Title = "Événement " + e, Start = new TimePoint(e) });
+                friezes.Children.Add(frieze);
             }
 
             // — Deux cents entrées de dictionnaire.

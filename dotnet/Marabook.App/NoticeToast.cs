@@ -19,11 +19,19 @@ namespace Marabook.App
     /// panneau hôte (bas droite d'une fenêtre) ; répondre le retire.</summary>
     public static class NoticeToast
     {
-        public static Border Build(string icon, string title, string body,
+        /// <summary>Un avis qui alerte (26/12) : l'icône et la couleur de sa gravité, celles de <see cref="Alerts"/>.</summary>
+        public static Border Build(AlertLevel level, string title, string body,
             string primaryLabel, Action primary, string secondaryLabel, Action secondary)
         {
+            return Build(Alerts.IconOf(level), title, body, primaryLabel, primary, secondaryLabel, secondary, Alerts.BrushOf(level));
+        }
+
+        public static Border Build(string icon, string title, string body,
+            string primaryLabel, Action primary, string secondaryLabel, Action secondary, IBrush tone = null)
+        {
             var row = new DockPanel();
-            var glyph = Icons.Make(icon, 28, Chrome.Accent) as Control;
+            var glyph = Icons.Make(icon, 28, tone ?? Chrome.Accent) as Control;
+            if (glyph != null && tone != null) glyph.Tag = Alerts.Tag;
             if (glyph != null)
             {
                 glyph.VerticalAlignment = VerticalAlignment.Top;
@@ -55,7 +63,9 @@ namespace Marabook.App
                 Margin = new Thickness(0, 10, 0, 0)
             };
             Border toast = null;
-            var yes = Buttons.Text(primaryLabel, null, Buttons.Bar, Buttons.Look.Primary);
+            // Un toast sans action (« Onglets maximum atteint ») gardait un bouton VIDE, seul moyen de le
+            // refermer : il dit maintenant « Fermer » (24/12, revue 2.0.0 — un bouton sans nom ni libellé).
+            var yes = Buttons.Text(string.IsNullOrEmpty(primaryLabel) ? "Fermer" : primaryLabel, null, Buttons.Bar, Buttons.Look.Primary);
             yes.Click += delegate { Remove(toast); if (primary != null) primary(); };
             buttons.Children.Add(yes);
             if (!string.IsNullOrEmpty(secondaryLabel))
@@ -87,6 +97,19 @@ namespace Marabook.App
                 },
                 RenderTransform = new TranslateTransform(60, 0)
             };
+            // Série « Museum » (24/11) : le titre en garalde et un filet en orbite autour du toast.
+            if (Skin.Museum)
+            {
+                Skin.Title(text.Children[0] as TextBlock);
+                // L'ombre en BoxShadow, pas en effet : sous un filet qui tourne, un effet était refloué à chaque image.
+                toast.Effect = null;
+                toast.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 2, Blur = 14, Color = Color.FromArgb(0x4D, 0, 0, 0) });
+                var layers = new Panel();
+                toast.Child = null;
+                layers.Children.Add(row);
+                layers.Children.Add(Skin.OrbitInside(toast));
+                toast.Child = layers;
+            }
             return toast;
         }
 

@@ -89,6 +89,9 @@ namespace Marabook.Setup
         public const string NomSetup = "Marabook-Setup-Windows.exe";
         public const string ProgId = "Marabook.Project";
         public const string Extension = ".plot";
+        // Les fichiers de relecture (2.0.0) : associés et dissociés avec les .plot.
+        public const string ProgIdRelecture = "Marabook.Review";
+        public const string ExtensionRelecture = ".beta";
 
         public static string DossierParDefaut
         {
@@ -213,43 +216,90 @@ namespace Marabook.Setup
         // et que tools\associate-plot.bat.
         private static void AssocierExtension(string exe, string dossier)
         {
-            var icone = Path.Combine(dossier, Path.Combine("assets", "plot.ico"));
+            AssocierType(exe, dossier, Extension, ProgId, "Projet Marabook");
+            AssocierType(exe, dossier, ExtensionRelecture, ProgIdRelecture, "Relecture Marabook");
+            RafraichirIcones();
+        }
+
+        private static void AssocierType(string exe, string dossier, string extension, string progId, string libelle)
+        {
+            // Une icône par type (25/12) : beta.ico pour les relectures, plot.ico sinon ou à défaut.
+            var icone = Path.Combine(dossier, Path.Combine("assets", (extension == ExtensionRelecture ? "beta" : "plot") + ".ico"));
+            if (!File.Exists(icone)) icone = Path.Combine(dossier, Path.Combine("assets", "plot.ico"));
             using (var classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes"))
             {
-                using (var cle = classes.CreateSubKey(Extension)) cle.SetValue(null, ProgId);
-                using (var cle = classes.CreateSubKey(ProgId)) cle.SetValue(null, "Projet Marabook");
-                using (var cle = classes.CreateSubKey(ProgId + @"\DefaultIcon"))
+                using (var cle = classes.CreateSubKey(extension)) cle.SetValue(null, progId);
+                using (var cle = classes.CreateSubKey(progId)) cle.SetValue(null, libelle);
+                using (var cle = classes.CreateSubKey(progId + @"\DefaultIcon"))
                     cle.SetValue(null, File.Exists(icone) ? icone + ",0" : exe + ",0");
-                using (var cle = classes.CreateSubKey(ProgId + @"\shell\open\command"))
+                using (var cle = classes.CreateSubKey(progId + @"\shell\open\command"))
                     cle.SetValue(null, "\"" + exe + "\" \"%1\"");
             }
-            RafraichirIcones();
         }
 
         // On ne retire l'association que si elle pointe encore sur cet exe.
         private static void DissocierExtension(string exe)
+        {
+            DissocierType(exe, Extension, ProgId);
+            DissocierType(exe, ExtensionRelecture, ProgIdRelecture);
+            DissocierIcones(Path.GetDirectoryName(exe) ?? "");
+            RafraichirIcones();
+        }
+
+        // Les types qui n'ont qu'un nom et une icône (25/12, posés par l'application
+        // au lancement — FileAssociation.Kinds) : retirés si l'icône est celle de ce dossier.
+        private static void DissocierIcones(string dossier)
+        {
+            var types = new[] { "Marabook.Loupe|.loupe", "Marabook.Gabarit|.marag|.usgab", "Marabook.Module|.mdlc", "Marabook.MindMap|.tea" };
+            try
+            {
+                using (var classes = Registry.CurrentUser.OpenSubKey(@"Software\Classes", true))
+                {
+                    if (classes == null) return;
+                    foreach (var type in types)
+                    {
+                        var parts = type.Split('|');
+                        using (var icone = classes.OpenSubKey(parts[0] + @"\DefaultIcon"))
+                        {
+                            var valeur = icone == null ? null : icone.GetValue(null) as string;
+                            if (valeur == null || valeur.IndexOf(dossier, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        }
+                        classes.DeleteSubKeyTree(parts[0], false);
+                        for (var i = 1; i < parts.Length; i++)
+                        {
+                            var ext = classes.OpenSubKey(parts[i]);
+                            var notre = ext != null && string.Equals(ext.GetValue(null) as string, parts[0]);
+                            if (ext != null) ext.Close();
+                            if (notre) classes.DeleteSubKeyTree(parts[i], false);
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void DissocierType(string exe, string extension, string progId)
         {
             try
             {
                 using (var classes = Registry.CurrentUser.OpenSubKey(@"Software\Classes", true))
                 {
                     if (classes == null) return;
-                    using (var commande = classes.OpenSubKey(ProgId + @"\shell\open\command"))
+                    using (var commande = classes.OpenSubKey(progId + @"\shell\open\command"))
                     {
                         var valeur = commande == null ? null : commande.GetValue(null) as string;
                         if (valeur == null || valeur.IndexOf(exe, StringComparison.OrdinalIgnoreCase) < 0) return;
                     }
-                    classes.DeleteSubKeyTree(ProgId, false);
-                    using (var cle = classes.OpenSubKey(Extension))
+                    classes.DeleteSubKeyTree(progId, false);
+                    using (var cle = classes.OpenSubKey(extension))
                     {
-                        if (cle != null && string.Equals(cle.GetValue(null) as string, ProgId))
+                        if (cle != null && string.Equals(cle.GetValue(null) as string, progId))
                         {
                             cle.Close();
-                            classes.DeleteSubKeyTree(Extension, false);
+                            classes.DeleteSubKeyTree(extension, false);
                         }
                     }
                 }
-                RafraichirIcones();
             }
             catch { }
         }

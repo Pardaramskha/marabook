@@ -31,7 +31,8 @@ namespace Marabook.Tests
 
             // — Une page d'avant les sections est une liminaire ; une page du
             //   récit n'a pas de section.
-            var legacy = new BinderItem { Kind = ItemKind.Text, IsExtraPage = true };
+            var legacy = new BinderItem { Kind = ItemKind.Text };
+            Chaptering.Legacy(null).ApplyTo(legacy);
             t.Equal(ExtraPages.SectionFront, ExtraPages.SectionOf(legacy), "page extra sans section : liminaire");
             t.Check(ExtraPages.SectionOf(new BinderItem { Kind = ItemKind.Text }) == null, "page du récit : pas de section");
 
@@ -57,7 +58,7 @@ namespace Marabook.Tests
             t.Equal("Pages de titre,Un,Deux,Remerciements,Index", Titles(book.Children), "l'ordre du livre après trois créations");
             t.Equal(ExtraPages.SectionAnnex, index.ExtraSection, "la page créée porte sa section");
             t.Equal(ExtraPages.KindThanks, thanks.ExtraKind, "…et sa sorte");
-            t.Check(title.IsExtraPage && thanks.IsExtraPage && index.IsExtraPage, "toutes sont des pages extra (sans folio, hors table des matières)");
+            t.Check(!title.IsStory && !thanks.IsStory && !index.IsStory && !title.ShowsFolio && !title.InToc, "toutes sont des pages extra (sans folio, hors table des matières)");
             var story = new List<BinderItem>();
             BookProgress.StoryTexts(book, story);
             t.Equal("Un,Deux", Titles(story), "le récit (la table des matières) ignore les trois sections");

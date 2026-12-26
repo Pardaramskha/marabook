@@ -67,6 +67,12 @@ namespace Marabook.Model
         // ("flowWarnings", omis = vrai).
         public bool FlowWarnings = true;
 
+        // Les textes ÉCARTÉS du graphique des statistiques (27/11, 2.0.0) :
+        // leurs identifiants — une page de titre, un entre-chapitre, trop
+        // courts pour l'échelle des chapitres (BookChart). Persisté
+        // ("chartExcluded", omis = aucun).
+        public System.Collections.Generic.List<string> ChartExcluded = new System.Collections.Generic.List<string>();
+
         // b48 « objectifs et temps » (v23) : l'ÉCHÉANCE du livre (« yyyy-MM-dd »,
         // vide = aucune) et l'objectif de TAILLE (0 = aucun) en mots ou en
         // caractères — réglés dans les Options du livre, à côté de la
@@ -196,8 +202,20 @@ namespace Marabook.Model
             foreach (var child in item.Children)
             {
                 if (child.IsOutOfBook) continue; // Hors-livre (29/09) : hors du récit
-                if (child.Kind == ItemKind.Text && !child.IsExtraPage && !child.IsToc) texts.Add(child);
+                if (child.IsStory) texts.Add(child);
                 StoryTexts(child, texts);
+            }
+        }
+
+        /// <summary>Les CHAPITRES d'un livre : les textes du récit qui
+        /// comptent dans le total (chapitrage du 02/12), dans l'ordre.</summary>
+        public static void Chapters(BinderItem item, System.Collections.Generic.List<BinderItem> texts)
+        {
+            foreach (var child in item.Children)
+            {
+                if (child.IsOutOfBook) continue;
+                if (child.IsChapter) texts.Add(child);
+                Chapters(child, texts);
             }
         }
 
@@ -206,7 +224,7 @@ namespace Marabook.Model
             foreach (var child in item.Children)
             {
                 if (child.IsOutOfBook) continue; // Hors-livre (29/09) : hors objectif
-                if (child.Kind == ItemKind.Text && !child.IsExtraPage && !child.IsToc)
+                if (child.IsChapter)
                 {
                     progress.Present++;
                     if (child.Status == "done") progress.Done++;

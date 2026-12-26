@@ -21,6 +21,7 @@ namespace Marabook.Tests
             Tree(t);
             ExtendedTree(t);
             Gaps(t);
+            Honest(t);
             Migration(t);
             Schema(t);
         }
@@ -472,6 +473,105 @@ namespace Marabook.Tests
             project.RelinkParents();
             t.Equal('n', RelationKinds.GenderOfName(project, "Verlaine"), "…deux Verlaine de genres différents : rien");
             t.Equal('m', RelationKinds.GenderOfName(project, "Marc"), "…mais Marc reste un homme");
+        }
+
+        /// <summary>2.0.0 (21/12, Rémi) : pas de filiation d'office — le grand-père
+        /// maternel ne devient pas le père du père ; les relations ÉTENDUES (l'ex
+        /// de la mère) entrent dans l'arbre, marquées ; les liens du même niveau
+        /// portent leur famille (époux, amant, ex, fratrie) pour le code couleur.</summary>
+        private static void Honest(Harness t)
+        {
+            var project = Project.CreateNew();
+            var template = project.CharacterTemplate();
+            var sheets = project.Category(Project.KeySheets);
+            Func<string, string, BinderItem> make = delegate(string title, string gender)
+            {
+                var item = Sheet(template, title, gender);
+                sheets.Children.Add(item);
+                project.RelinkParents();
+                return item;
+            };
+            Action<BinderItem, string, BinderItem> link = delegate(BinderItem from, string kind, BinderItem to)
+            {
+                var relation = new SheetRelation { Kind = kind, TargetId = to.Id };
+                from.Relations.Add(relation);
+                RelationSync.Mirror(project, from, relation, null);
+            };
+
+            // — Le grand-père côté mère, rien côté père.
+            var lina = make("Lina", "Femme"); var paul = make("Paul", "Homme"); var marie = make("Marie", "Femme"); var georges = make("Georges", "Homme");
+            link(lina, "Père", paul); link(lina, "Mère", marie); link(marie, "Père", georges);
+            var nodes = Genealogy.Build(project, lina);
+            var parents = Genealogy.EffectiveParents(nodes);
+            t.Check(parents[marie.Id].Count == 1 && parents[marie.Id][0] == georges.Id, "le grand-père maternel est le père de la mère");
+            t.Equal(0, parents[paul.Id].Count, "…et PAS celui du père : aucune filiation d'office");
+            foreach (var couple in Genealogy.Couples(nodes, Genealogy.Rows(nodes)))
+                if (Has(couple.Parents, "Georges")) t.Check(couple.Children.Count == 1 && couple.Children[0].Label == "Marie", "…seule Marie pend de Georges");
+            // Le grand-père est aussi déclaré sur la fiche de Lina : rien ne change.
+            link(lina, "Grand-père", georges);
+            parents = Genealogy.EffectiveParents(Genealogy.Build(project, lina));
+            t.Check(parents[paul.Id].Count == 0 && parents[marie.Id].Count == 1, "…même déclaré « Grand-père » sur la fiche du personnage");
+            // Un grand-parent dont on ne sait pas le côté : deux parents, on ne devine pas.
+            lina.Relations.Add(new SheetRelation { Kind = "Grand-mère", Name = "Léonie" });
+            nodes = Genealogy.Build(project, lina);
+            parents = Genealogy.EffectiveParents(nodes);
+            var claimed = false;
+            foreach (var list in parents.Values) foreach (var key in list) if (key.StartsWith("libre:")) claimed = true;
+            t.Check(!claimed && parents[paul.Id].Count == 0, "une grand-mère sans côté connu, deux parents : elle n'est la mère d'aucun d'office");
+            // Un seul parent : là, il n'y a qu'une lecture.
+            var solo = make("Solo", "Homme"); var pere = make("Aubin", "Homme");
+            link(solo, "Père", pere);
+            solo.Relations.Add(new SheetRelation { Kind = "Grand-père", Name = "Anselme" });
+            solo.Relations.Add(new SheetRelation { Kind = "Grand-mère", Name = "Berthe" });
+            solo.Relations.Add(new SheetRelation { Kind = "Oncle", Name = "Firmin" });
+            nodes = Genealogy.Build(project, solo);
+            parents = Genealogy.EffectiveParents(nodes);
+            GenealogyNode firmin = null;
+            foreach (var node in nodes) if (node.Label == "Firmin") firmin = node;
+            t.Equal(2, parents[pere.Id].Count, "un seul parent et deux grands-parents : ce sont les siens");
+            t.Check(firmin != null && parents[firmin.Key].Count == 2, "…et l'oncle partage les parents de ce seul parent");
+
+            // — Les relations étendues : Keira, fille de Zoé ; Zoé, ex de Judith ; Judith, mère d'Ugo.
+            var keira = make("Keira", "Femme"); var zoe = make("Zoé", "Femme"); var judith = make("Judith", "Femme"); var ugo = make("Ugo", "Homme");
+            link(keira, "Mère", zoe); link(zoe, "Ex", judith); link(judith, "Fils", ugo);
+            judith.Relations.Add(new SheetRelation { Kind = "Mentor", Name = "Maître Ouro" });
+            nodes = Genealogy.Build(project, keira);
+            var byLabel = new Dictionary<string, GenealogyNode>();
+            foreach (var node in nodes) byLabel[node.Label] = node;
+            t.Check(byLabel.ContainsKey("Judith") && byLabel["Judith"].Inferred && byLabel["Judith"].Generation == -1 && byLabel["Judith"].Lane == RelationLane.Side,
+                "l'ex de la mère entre dans l'arbre de la fille : relation étendue, au niveau de la mère");
+            t.Equal("Ex de Zoé", byLabel.ContainsKey("Judith") ? byLabel["Judith"].Kind : "absente", "…nommée d'après la fiche qui la déclare");
+            t.Check(byLabel.ContainsKey("Ugo") && byLabel["Ugo"].Inferred && byLabel["Ugo"].Generation == 0 && byLabel["Ugo"].Kind == "Fils de Judith", "…et les siens suivent (" + (byLabel.ContainsKey("Ugo") ? byLabel["Ugo"].Kind : "absent") + ")");
+            t.Check(!byLabel.ContainsKey("Maître Ouro"), "…sauf les natures libres des autres (Mentor) : celles du personnage seulement");
+            t.Check(!byLabel["Zoé"].Inferred && Genealogy.NatureOf(byLabel["Judith"]) == GenealogyNature.Collateral, "la mère reste une relation de la fiche ; l'ex d'une autre est une collatérale");
+            parents = Genealogy.EffectiveParents(nodes);
+            t.Check(parents[keira.Id].Count == 1 && parents[keira.Id][0] == zoe.Id, "une ex n'est pas présumée co-parent : Keira ne pend que de Zoé");
+            var rows = Genealogy.Rows(nodes);
+            t.Check(rows.Count == 2 && Math.Abs(IndexOf(rows[0].Nodes, "Zoé") - IndexOf(rows[0].Nodes, "Judith")) == 1, "Judith est posée à côté de Zoé (" + Labels(rows[0].Nodes) + ")");
+
+            // — Les liens du même niveau et leur famille.
+            var bonds = Genealogy.Bonds(nodes);
+            t.Check(bonds.Count == 1 && bonds[0].Family == "ex" && bonds[0].Partner, "Zoé–Judith : un lien de couple, famille « ex »");
+            var ada = make("Ada", "Femme"); var bo = make("Bo", "Homme"); var cy = make("Cy", "Homme"); var dee = make("Dee", "Femme"); var eve = make("Eve", "Femme");
+            link(ada, "Mari", bo); link(ada, "Amant", cy); link(ada, "Ex", cy); link(ada, "Sœur", dee); link(ada, "Cousine", eve);
+            nodes = Genealogy.Build(project, ada);
+            var families = new Dictionary<string, string>();
+            foreach (var bond in Genealogy.Bonds(nodes)) families[bond.A.IsSelf ? bond.B.Label : bond.A.Label] = bond.Family + (bond.Partner ? "+" : "");
+            t.Equal("spouse+", families.ContainsKey("Bo") ? families["Bo"] : "", "lien du même niveau : le mari, « spouse »");
+            t.Equal("ex+", families.ContainsKey("Cy") ? families["Cy"] : "", "…amant PUIS ex de la même personne : « ex » l'emporte");
+            t.Equal("sibling", families.ContainsKey("Dee") ? families["Dee"] : "", "…la sœur, « sibling » (pas un couple)");
+            t.Equal("cousin", families.ContainsKey("Eve") ? families["Eve"] : "", "…la cousine, « cousin »");
+            // Un enfant sans autre parent connu : le seul partenaire hors ex est présumé co-parent.
+            ada.Relations.Add(new SheetRelation { Kind = "Fille", Name = "Fay" });
+            nodes = Genealogy.Build(project, ada);
+            parents = Genealogy.EffectiveParents(nodes);
+            GenealogyNode fay = null;
+            foreach (var node in nodes) if (node.Label == "Fay") fay = node;
+            t.Check(fay != null && parents[fay.Key].Count == 2 && parents[fay.Key].Contains(ada.Id) && parents[fay.Key].Contains(bo.Id), "l'enfant pend du personnage et de son mari, pas de son ex");
+            var gus = make("Gus", "Homme");
+            link(ada, "Amoureux", gus);
+            parents = Genealogy.EffectiveParents(Genealogy.Build(project, ada));
+            t.Check(parents[fay.Key].Count == 1 && parents[fay.Key][0] == ada.Id, "deux partenaires possibles : on ne devine pas, l'enfant pend du personnage seul");
         }
 
         private static bool Has(List<GenealogyNode> nodes, string label)

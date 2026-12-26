@@ -69,14 +69,9 @@ namespace Marabook.App
         // Les entrées et boutons que le profil (1.1.0) peut cacher.
         private MenuItem _sprintMenu, _namesMenu, _newSheetMenu, _templatesMenu, _insertLinkMenu, _sheetsMenu;
         private Button _homeStartSheet, _homeStartPlan;
-        private bool _journalOpen; // le journal masque l'inspecteur
-        // La FEUILLE du journal (03/10) : un papier aux coins hauts arrondis
-        // qui se glisse depuis le bas par-dessus la vue en cours, et redescend
-        // quand on la quitte. C'est elle qui est dans la grille du centre.
-        private Border _journalSheet;
-        private Panel _journalHost; // transparent pendant la glisse (la vue d'en dessous se voit), fond de fenêtre une fois posée
-        private TranslateTransform _journalSlide;
-        private int _journalMotion;
+        // La FENÊTRE du journal (25/11) : ouverte par-dessus l'application, comme les Préférences ;
+        // null tant qu'elle est fermée. (Du 03/10 au 24/11 : une feuille glissée sur le centre.)
+        private JournalDialog _journalDialog;
         private Grid _centerHost; // hôte du toast de célébration
         private StackPanel _toastHost;          // succès : toasts en bas à droite de la fenêtre (12/09)
         private BusyIndicator _busy;            // l'anneau d'activité de la ligne des menus (0.50.0)
@@ -173,6 +168,7 @@ namespace Marabook.App
             _binderRebuildTimer.Start();
         }
 
+        private MenuItem _editMenu;
         private MenuItem _undoMenu, _redoMenu, _darkMenu, _binderMenu, _inspectorMenu, _recentMenu, _rulersMenu;
         // La feuille de styles telle qu'elle était AVANT le changement en
         // cours (28/09) : les panneaux de styles éditent la feuille en place
@@ -209,7 +205,7 @@ namespace Marabook.App
             MinWidth = 800;
             MinHeight = 500;
             WindowState = WindowState.Maximized; // plein écran au lancement
-            Background = Chrome.WindowBg;
+            Skin.BackdropOn(this); // Chrome.WindowBg, ou le fond du skin (21/11)
             Foreground = Chrome.Ink;
 
             var root = new DockPanel();
@@ -233,6 +229,12 @@ namespace Marabook.App
             };
             var shell = new Grid();
             _shellGrid = shell; // la palette « Ouvrir par le nom » y pose son voile (29/10)
+            // La texture de vitrail d'« Ascension » (25/11) : ancrée à la fenêtre, au-dessus du fond peint, sous tout le reste.
+            _vitrail = new Border { IsHitTestVisible = false, Tag = "vitrail", [!Border.BackgroundProperty] = Skin.VitrailBinding };
+            shell.Children.Add(_vitrail);
+            // Le kintsugi d'« Assermenté » (26/11) : ses fêlures d'or aux angles de la zone centrale, sur le fond, sous les vues.
+            _kintsugi = new KintsugiLayer(KintsugiLayer.Zone.Corners);
+            shell.Children.Add(_kintsugi);
             shell.Children.Add(root);
             shell.Children.Add(_toastHost);
             // Le voile de l'accueil (13/09) : à l'ouverture SANS projet, la
@@ -245,6 +247,7 @@ namespace Marabook.App
                 IsVisible = false
             };
             shell.Children.Add(_welcomeVeil);
+            if (_shellGrid != null) _shellGrid.Children.Add(ScreenReader.Region()); // la zone d'annonces du lecteur d'écran (22/11)
             Content = shell;
             // SmoothScroll (WPF) retiré : le ScrollViewer d'Avalonia défile déjà en douceur.
             // Les travaux de fond qui font tourner l'anneau (0.50.0) : le
@@ -268,7 +271,8 @@ namespace Marabook.App
                     if (_path != null && _welcome == null) HideVeil(); // le voile posé d'avance (1.1.0) n'a plus lieu d'être
                 }
                 // Lancée sans .plot (ni argument, ni fichier ouvert) : l'accueil, et rien d'autre.
-                if (_path == null && !(_launch.Demo || _launch.Probe)) ShowWelcome();
+                // …sauf si le système a remis un .beta d'entrée (macOS, 03/12) : la relecture seule.
+                if (_path == null && !(_launch.Demo || _launch.Probe) && !OpenPendingReviewAlone()) ShowWelcome();
                 if (AppSettings.LoadNotice.Length > 0)
                 {
                     var notice = AppSettings.LoadNotice;
@@ -313,7 +317,7 @@ namespace Marabook.App
             // tout raccourci.
             AddHandler(KeyDownEvent, new EventHandler<KeyEventArgs>(delegate(object sender, KeyEventArgs e)
             {
-                if ((e.Key == Key.F1 || e.Key == Key.F2) && _sheetView != null && _sheetView.IsVisible) _sheetView.HandleFunctionKey(e);
+                if ((e.Key == Key.F4 || e.Key == Key.F2) && _sheetView != null && _sheetView.IsVisible) _sheetView.HandleFunctionKey(e);
             }), RoutingStrategies.Tunnel);
             KeyDown += delegate(object sender, KeyEventArgs e)
             {
@@ -344,12 +348,17 @@ namespace Marabook.App
             AddHandler(InputElement.PointerPressedEvent, delegate(object sender, PointerPressedEventArgs e)
             {
                 if (e.GetCurrentPoint(this).Properties.IsXButton1Pressed)
-                { NavigateHistory(true); e.Handled = true; }
+                {
+                    // La vue Calendrier d'une frise défait d'abord ses propres pas (mois ↔ année, 16/11).
+                    if (!(_timelineView != null && _timelineView.IsVisible && _timelineView.TryStepBack())) NavigateHistory(true);
+                    e.Handled = true;
+                }
                 else if (e.GetCurrentPoint(this).Properties.IsXButton2Pressed)
                 { NavigateHistory(false); e.Handled = true; }
             }, RoutingStrategies.Tunnel);
 
             Closing += OnClosingWindow;
+            ScreenSteps.Recorder = RecordScreenStep;
 
             LoadProject(Project.CreateNew(), null);
         }
@@ -379,7 +388,8 @@ namespace Marabook.App
 
         private Control BuildMenuBar()
         {
-            var bar = new Border { Background = Chrome.BarBg };
+            // Un filet sous les menus (24/11, Rémi) : il les sépare du haut de l'application (recherche, onglets).
+            var bar = new Border { [!Border.BackgroundProperty] = Skin.BarBinding, BorderBrush = Chrome.TabGround, BorderThickness = new Thickness(0, 0, 0, 1), Tag = "menu-bar" };
             DockPanel.SetDock(bar, Dock.Top);
             var menu = new Menu { Background = Brushes.Transparent };
 
@@ -387,6 +397,7 @@ namespace Marabook.App
             var file = new MenuItem { Header = "_Fichier" };
             file.Items.Add(Entry("new", "Nouveau projet", DoNew));
             file.Items.Add(Entry("open", "Ouvrir…", DoOpen));
+            file.Items.Add(Entry(null, "Ouvrir une relecture (.beta)…", OpenReviewFile)); // le mode relecture (02/12)
             _recentMenu = new MenuItem { Header = "Projets récents" };
             file.Items.Add(_recentMenu);
             file.Items.Add(new Separator());
@@ -395,6 +406,7 @@ namespace Marabook.App
             file.Items.Add(Entry(null, "Ouvrir le dossier des sauvegardes", OpenBackupFolder, delegate { return HasProjectPath; })); // les copies horodatées (1.1.0, 30/10)
             file.Items.Add(new Separator());
             file.Items.Add(Entry("preferences", "Préférences…", OpenPreferences));
+            file.Items.Add(Entry(null, "Images du projet…", delegate { OpenImageLibrary(false); }, delegate { return _project != null; })); // la médiathèque et le contrôle (lot E, 07/12)
             file.Items.Add(new Separator());
             // « Aperçu des pages » a quitté le menu (22/09) : il vit dans le
             // ruban (onglet Composition) ; son raccourci reste à la fenêtre.
@@ -404,15 +416,26 @@ namespace Marabook.App
             var importMenu = new MenuItem { Header = "Importer" };
             importMenu.Items.Add(Entry("import-docs", "Des documents…", ImportDocuments));
             importMenu.Items.Add(Entry("import-scrivener", "Un projet Scrivener…", ImportScrivener));
+            importMenu.Items.Add(Entry(null, "Importer depuis un .plot…", ImportFromPlotDialog, delegate { return _project != null; })); // 04/12 : d'un autre projet vers celui-ci
             importMenu.Items.Add(new Separator());
             importMenu.Items.Add(Entry(null, "Les commentaires d'un document relu (.docx)…", ImportReviewedComments, TextActive)); // b49
+            importMenu.Items.Add(Entry(null, "Des relectures rendues (.beta)…", async delegate { await ImportReviews(); }, delegate { return _project != null; })); // 02/12
             file.Items.Add(importMenu);
             var exportMenu = new MenuItem { Header = "Exporter" };
+            // La refonte de l'export (18/11, Rémi) : le gestionnaire en tête, puis
+            // les catégories, séparées d'un filet — « Compiler les écrits » a
+            // disparu (le gestionnaire le fait, et bien plus).
+            exportMenu.Items.Add(Entry("export-manager", "Gestionnaire d'export…", OpenExportManager, delegate { return _project != null; }));
+            exportMenu.Items.Add(new Separator());
+            exportMenu.Items.Add(Entry("export-quick-docx", "Export rapide DOCX", QuickExportDocx, TextOrSheetActive));
             exportMenu.Items.Add(Entry("export-item", "L'écrit sélectionné…", ExportCurrentItem, TextOrSheetActive));
-            exportMenu.Items.Add(Entry("compile", "Compiler les écrits…", CompileManuscript));
-            exportMenu.Items.Add(Entry("export-pdf", "PDF prêt à imprimer…", ExportPdf, TextOrSheetActive));
-            exportMenu.Items.Add(Entry("export-epub", "EPUB du livre ou de l'écrit…", ExportEpubCurrent, TextOrBookActive)); // 22/09
+            exportMenu.Items.Add(new Separator());
+            exportMenu.Items.Add(Entry("export-pdf", "Export rapide PDF", QuickExportPdf, TextOrSheetActive));
+            exportMenu.Items.Add(Entry("export-epub", "Export rapide EPUB", QuickExportEpub, TextOrBookActive)); // 22/09
+            exportMenu.Items.Add(new Separator());
             exportMenu.Items.Add(Entry(null, "Encyclopédie des fiches…", ExportEncyclopediaAll, delegate { return _project != null; })); // l'Encyclopédie HTML (31/10)
+            exportMenu.Items.Add(new Separator());
+            exportMenu.Items.Add(Entry(null, "Envoyer en relecture (.beta)…", SendCurrentToReview, delegate { return _project != null; })); // 02/12
             file.Items.Add(exportMenu);
             file.Items.Add(new Separator());
             file.Items.Add(Entry(null, "Quitter", Close));
@@ -424,6 +447,10 @@ namespace Marabook.App
             _redoMenu = Entry("redo", "Rétablir", DoRedo);
             edit.Items.Add(_undoMenu);
             edit.Items.Add(_redoMenu);
+            _editMenu = edit;
+            // « Annuler » et « Rétablir » se recalculent à l'ouverture du menu : l'éditeur et la fiche ont
+            // leur propre pile d'annulation, qui ne prévient pas la fenêtre à chaque frappe (24/12).
+            edit.SubmenuOpened += delegate(object sender, RoutedEventArgs e) { if (ReferenceEquals(e.Source, edit)) RefreshHistoryMenu(); };
             edit.Items.Add(new Separator());
             edit.Items.Add(Entry("find", "Rechercher dans l'écrit…", ShowSearchInActive, TextOrSheetActive));
             _searchMenu = Entry("project-search", "Rechercher dans le projet…", OpenSearchPanel);
@@ -444,8 +471,14 @@ namespace Marabook.App
                 _searchPanel.Previous();
             });
             _versionsMenu = Entry("versions-panel", "Versions de l'écrit…", OpenVersionsPanel, TextActive);
+            _conjugatorMenu = Entry("conjugator", "Conjugueur…", delegate { OpenConjugator(null); }); // 20/11
             _versionsMenu.ToggleType = MenuItemToggleType.CheckBox;
             edit.Items.Add(_versionsMenu);
+            edit.Items.Add(_conjugatorMenu);
+            _readAloudMenu = Entry("read-aloud", "Lire à voix haute", ToggleReadAloud, TextActive); // 21/11
+            ToolTip.SetTip(_readAloudMenu, "La voix de votre système lit la sélection — ou, sans sélection, la suite de l'écrit depuis le curseur. Relancer la commande l'arrête.");
+            edit.Items.Add(_readAloudMenu);
+            ReadAloud.Changed += delegate { Ui.Post(DispatcherPriority.Background, new Action(UpdateReadAloudMenu)); };
             _sprintMenu = Entry("session-goal", "Lancer un sprint…", StartSprint);
             edit.Items.Add(_sprintMenu);
             edit.Items.Add(new Separator()); // un filet avant Fiches (1/11, Rémi)
@@ -483,9 +516,13 @@ namespace Marabook.App
             var format = new MenuItem { Header = "F_ormat" };
             _insertLinkMenu = Entry("insert-link", "Lien vers une fiche…", InsertLinkInActive, TextOrSheetActive);
             format.Items.Add(_insertLinkMenu);
+            format.Items.Add(Entry("insert-time-link", "Lien vers la temporalité…", InsertTimeLinkInActive, TextOrSheetActive)); // 1.2.0
             format.Items.Add(Entry("styles", "Gérer les styles…", OpenStylesDialog));
             menu.Items.Add(format);
             AddGesture("insert-footnote", delegate { if (TextOrSheetActive()) InsertFootnoteInActive(); });
+            // « Annoter la sélection » (02/12, Rémi) : sans raccourci d'office, et seulement dans un écrit ouvert
+            // dans l'éditeur — le seul texte qui reçoit des annotations (ni fiche, ni note, ni moitié scindée).
+            AddGesture("add-annotation", delegate { if (TextActive() && !_calmMode && !(SplitOpen && _split.HasKeyboard)) _editor.CreateAnnotation(); });
             AddGesture("insert-image", delegate { if (TextOrSheetActive()) InsertImageInActive(); });
             AddGesture("insert-rule", delegate { if (TextOrSheetActive()) RouteToActiveEditor("rule"); });
             AddGesture("insert-separator", delegate { if (TextOrSheetActive()) RouteToActiveEditor("separator"); });
@@ -509,6 +546,9 @@ namespace Marabook.App
             view.Items.Add(_binderMenu);
             view.Items.Add(_inspectorMenu);
             view.Items.Add(_rulersMenu);
+            _splitMenu = Entry("split-view", "Vue scindée…", ToggleSplit, delegate { return _project != null; }); // 21/11
+            ToolTip.SetTip(_splitMenu, "Coupe la zone centrale en deux : un écrit ou une fiche s'ouvre à droite, éditable, à côté de l'élément ouvert. La croix au bas du volet le referme.");
+            view.Items.Add(_splitMenu);
             view.Items.Add(new Separator());
             // Les onglets (1.1.0) : grisés quand le réglage les éteint.
             view.Items.Add(Entry("new-tab", "Nouvel onglet", OpenNewTab, TabsOn));
@@ -522,9 +562,14 @@ namespace Marabook.App
             // --- Aide ---
             var help = new MenuItem { Header = "Aid_e" };
             _updatesMenu = Entry(null, "Vérifier les mises à jour…", CheckUpdates); // porte un ● quand une mise à jour est prête (01/10)
+            help.Items.Add(Entry("help", "Aide de cette page", OpenPageHelp, delegate { return _project != null; })); // F1 (21/12, Rémi)
+            help.Items.Add(Entry(null, "Centre d'aide", ShowHelpCenter, delegate { return _project != null; }));
+            help.Items.Add(Entry(null, "Tutoriel général…", delegate { StartTutorial(); }));
+            help.Items.Add(new Separator());
             help.Items.Add(_updatesMenu);
             help.Items.Add(Entry(null, "Nouveautés…", ShowCurrentNotes)); // les patch notes de la version installée (07/10)
             help.Items.Add(Entry(null, "Rapports de plantage…", ShowCrashReports));
+            help.Items.Add(Entry(null, "Analyseur de .plot…", ShowPlotAnalyzer)); // ce que pèse chaque section du fichier (16/11, Rémi)
             help.Items.Add(Entry(null, "Ouvrir le dossier d'installation", OpenInstallFolder));
             help.Items.Add(Entry(null, "Catalogue de DLC…", delegate { _preferencesTab = "DLC"; OpenPreferences(); })); // les modules disponibles, installés ou non (1/11, Rémi)
             help.Items.Add(new Separator());
@@ -704,11 +749,32 @@ namespace Marabook.App
             _binder.OccurrenceRequested += OpenOccurrence;
             _binder.MultiSelectionChanged += InspectGroup; // Ctrl+clic dans la Pile (1.0.3)
             _binder.BatchMenuProvider = BuildBatchMenu;
+            // Suppr, le clavier dans la Pile, mais des cartes cochées au centre : ce
+            // sont ELLES qui partent — pas la ligne de la Pile, souvent le livre
+            // ou le dossier qui les contient (21/11, Rémi).
+            _binder.DeleteInterceptor = delegate
+            {
+                List<BinderItem> lot = null;
+                if (_bookView.IsVisible) lot = _bookView.SelectedItems();
+                else if (_corkboard.IsVisible) lot = _corkboard.SelectedItems();
+                else if (_sheetLibrary.IsVisible) lot = _sheetLibrary.SelectedItems();
+                if (lot == null) return false;
+                lot.RemoveAll(delegate(BinderItem i) { return i == null || i.IsCategory; });
+                if (lot.Count == 0) return false;
+                TrashMany(lot);
+                return true;
+            };
             _binder.JournalRequested += ShowJournal;
+            _binder.PreferencesRequested += OpenPreferences; // l'engrenage du pied de Pile (26/11)
             _binder.GraphRequested += ShowGraph; // le graphe relationnel (1.1.0)
+            _binder.UniverseUnlocked += OnUniverseUnlocked; // le cinquième personnage (26/12)
+            _binder.UniverseBlocked += OnUniverseBlocked;
             _binder.ExportSheetRequested += delegate(BinderItem item) { ExportEncyclopedia(Exchange.EncyclopediaSelection.Sheet(item.Id)); }; // l'Encyclopédie (31/10)
             _binder.ExportEncyclopediaRequested += ExportEncyclopediaAll;
             _binder.NewTabRequested += OpenInNewTab; // « Ouvrir dans un nouvel onglet » (1.1.0)
+            _binder.ExportRequested += ExportItem; // « Exporter… » du clic droit : le gestionnaire, l'élément coché (22/11)
+            _binder.CanExport = delegate(BinderItem item) { return ScopeOf(item).Count > 0; };
+            _binder.ApplyBookLayoutRequested += delegate(BinderItem item) { BatchApplyBookLayout(new List<BinderItem> { item }); RefreshOpenCorkboards(); };
             _binder.CanOpenTab = delegate { return TabsOn() && _tabs.CanOpen; };
             _binder.FilesDropped += ImportDroppedFiles; // fichiers du système sur la Pile (29/09)
             _binder.AchievementEvent += UnlockAchievement; // « Ooh la boulette ! » (12/09)
@@ -740,6 +806,8 @@ namespace Marabook.App
             _binder.BookPageTotal = BookPageTotal;
             _binder.ChapterOddEnd = ChapterOddEnd; // l'enchaînement des pages (18/10)
             _binder.UnifyRequested += UnifyChapter;
+            _binder.ChapteringRequested += OpenChaptering;
+            _binder.ReviewRequested += async delegate(List<BinderItem> seeds) { await SendToReview(seeds); }; // « Envoyer en relecture… » (02/12)
             Grid.SetColumn(_binder, 0);
             grid.Children.Add(_binder);
             // La Pile repliée (29/09) : une bande étroite avec le caret de
@@ -761,7 +829,7 @@ namespace Marabook.App
             };
             _binderStrip = new Border
             {
-                Background = Chrome.BarBg,
+                [!Border.BackgroundProperty] = Skin.SideBinding,
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(0, 0, 1, 0),
                 IsVisible = false,
@@ -800,7 +868,11 @@ namespace Marabook.App
 
             _editor = new EditorView { IsVisible = false };
             _editor.Edited += OnEditorEdited;
-            _editor.ImageSelectionChanged += UpdateInspectorForImage; // le Général montre l'image (0.50.0)
+            _editor.ImageSelectionChanged += UpdateInspectorForImage; // l'onglet « Image » du rail (05/12 ; avant, le Général)
+            _editor.ImageActivated += OpenImagePanel;                 // double-clic sur l'image, « Réglages de l'image… »
+            _editor.ImageLibraryRequested += OpenImageLibrary;        // « Images du projet », « Contrôle des images » (lot E, 07/12)
+            // Un fichier lié retouché ailleurs : au retour dans Marabook, on propose de le reprendre.
+            Activated += delegate { Ui.Post(DispatcherPriority.Background, new Action(CheckImageLinks)); };
             _editor.ImageChanged += RefreshInspectorImageSize;        // …et suit sa taille en direct
             _editor.ImageSaveRequested += delegate                    // menu contextuel de l'image
             {
@@ -816,6 +888,9 @@ namespace Marabook.App
             SyncZoomForView();
             FontCatalog.Changed += delegate { Ui.Post(DispatcherPriority.Background, new Action(RefreshFontAlert)); };
             _editor.DefinitionRequested += ShowDefinition; // clic droit › « Afficher la définition » (18/09)
+            _editor.ConjugateRequested += OpenConjugator;  // clic droit › « Conjuguer… » (20/11)
+            _editor.HistoryStepped += NotifyHistoryStep;   // un Ctrl+Z qui rend autre chose que du texte (30/11)
+            _editor.ReadAloudRequested += ToggleReadAloud; // clic droit › « Lire à voix haute » (21/11)
             _editor.ZoomStepRequested += delegate(int step) { ApplyZoom(AppSettings.Zoom + step); };
             _editor.DocumentSettingChanged += MarkDirty; // l'interligne du document (22/09)
             _editor.PageSetupChanged += delegate
@@ -871,6 +946,7 @@ namespace Marabook.App
                 _binder.SelectItem(_current.Parent.Id);
             };
             _sheetView.NavigateRequested += delegate(BinderItem item) { _binder.SelectItem(item.Id); };
+            _sheetView.BacklinkRequested += OpenBacklink;
             _sheetView.RenameRequested += delegate
             {
                 if (_current == null) return;
@@ -886,6 +962,8 @@ namespace Marabook.App
             _corkboard.ChapterOddEnd = ChapterOddEnd;
             _corkboard.LimitExceeded = LimitExceeded; // le liseré rouge d'une limite dépassée (1.1.0)
             _corkboard.Navigate += delegate(BinderItem item) { _binder.SelectItem(item.Id); };
+            _corkboard.SceneEditRequested += delegate(BinderItem item, int scene) { var ignored = EditScene(item, scene); };
+            _corkboard.SceneOpenRequested += OpenAtParagraph;
             _corkboard.NewTabRequested += OpenInNewTab; // clic molette sur une carte (1/11)
             _corkboard.Changed += delegate { MarkDirty(); UpdateInspector(); _binder.Rebuild(); };
             _corkboard.ExportRequested += ExportItem;
@@ -905,6 +983,7 @@ namespace Marabook.App
                 _binder.Delete(item); RefreshOpenCorkboards(); UpdateInspector(); UpdateStats();
             };
             _corkboard.ApplyTemplateRequested += ApplyPageTemplateTo;
+            _corkboard.ChapteringRequested += OpenChaptering;
             _corkboard.NewDocumentRequested += NewBookDocument; // « + Nouveau plan » de la racine Plans (b35)
             center.Children.Add(_corkboard);
 
@@ -917,8 +996,10 @@ namespace Marabook.App
             _sheetLibrary.ExportCategoryRequested += delegate(SheetCategory category) { ExportEncyclopedia(Exchange.EncyclopediaSelection.Category(category.Id)); }; // l'Encyclopédie (31/10)
             _sheetLibrary.ExportSheetRequested += delegate(BinderItem item) { ExportEncyclopedia(Exchange.EncyclopediaSelection.Sheet(item.Id)); };
             _sheetLibrary.SelectionChanged += InspectGroup; // la sélection multiple (1.0.3)
+            _sheetLibrary.CategorySelected += InspectCategory; // une sous-catégorie cliquée : le Général la montre (25/11)
             _sheetLibrary.BatchMenuProvider = BuildBatchMenu;
             _sheetLibrary.DeleteManyRequested += TrashMany;
+            _sheetLibrary.EpochRequested += ToggleEpoch; // le bouton « Époque » (1.2.0)
             _sheetLibrary.AchievementEvent += UnlockAchievement; // « Crétin des alpes » (12/09)
             _sheetLibrary.Changed += delegate { MarkDirty(); UpdateInspector(); _binder.Rebuild(); };
             _sheetLibrary.MenuProvider = delegate(BinderItem item) { return _binder.BuildContextMenu(item, true); }; // les tuiles offrent le menu de la Pile (14/09)
@@ -939,6 +1020,9 @@ namespace Marabook.App
             _homeView.MenuProvider = delegate(BinderItem item) { return _binder.BuildContextMenu(item, true); };
             _homeView.RenameRequested += RenameProject;
             _homeView.Sprint = SprintStatusNow;
+            _homeView.SprintRequested += StartSprint;   // « Lancer un sprint » de l'Accueil (24/11)
+            _homeView.GoalRequested += ShowDailyGoal;   // « Régler l'objectif » : sa fenêtre à lui (04/12)
+            _homeView.SprintsEnabled = delegate { return Profiles.Enabled(Profiles.Sprints); };
             _homeView.WordsOf = WordsOfItem;
             _homeView.CharsOf = CharsOfItem;
             center.Children.Add(_homeView);
@@ -991,7 +1075,9 @@ namespace Marabook.App
                 if (root != null) _binder.SelectItem(root.Id);
             };
             center.Children.Add(_planView);
-            _mindMapHost = new Grid { IsVisible = false, Background = Chrome.WindowBg };
+            BuildTimelineViews(center); // les frises (1.2.0)
+            BuildMapViews(center);      // l'Astrolabe sans les frises, les cartes (16/11)
+            _mindMapHost = new Grid { IsVisible = false, [!Panel.BackgroundProperty] = Skin.GroundBinding };
             // La carte mentale (26/10) a le même curseur de zoom que les pages.
             Ui.OnVisibilityChanged(_mindMapHost, delegate { SyncZoomForView(); });
             center.Children.Add(_mindMapHost);
@@ -1001,6 +1087,8 @@ namespace Marabook.App
             _bookView.ChapterOddEnd = ChapterOddEnd; // la pastille d'enchaînement des tuiles (18/10)
             _bookView.LimitExceeded = LimitExceeded; // le liseré rouge d'une limite dépassée (1.1.0)
             _bookView.Navigate += delegate(BinderItem item) { _binder.SelectItem(item.Id); };
+            _bookView.SceneEditRequested += delegate(BinderItem item, int scene) { var ignored = EditScene(item, scene); };
+            _bookView.SceneOpenRequested += OpenAtParagraph;
             _bookView.Changed += delegate
             {
                 MarkDirty(); UpdateInspector(); _binder.Rebuild();
@@ -1031,6 +1119,7 @@ namespace Marabook.App
             _bookView.DeleteRequested += delegate(BinderItem item)
             { _binder.Delete(item); RefreshOpenCorkboards(); UpdateInspector(); UpdateStats(); };
             _bookView.ApplyTemplateRequested += ApplyPageTemplateTo;
+            _bookView.ChapteringRequested += OpenChaptering;
             _bookView.NewTemplateRequested += NewPageTemplate;
             _bookView.ExportTemplateRequested += ExportPageTemplate;
             _bookView.ImportTemplateRequested += ImportPageTemplate;
@@ -1059,27 +1148,15 @@ namespace Marabook.App
             _mediaView = new MediaView { IsVisible = false };
             center.Children.Add(_mediaView);
             center.Children.Add(BuildGraphView()); // le graphe relationnel (1.1.0)
+            center.Children.Add(BuildAtelierView()); // l'Atelier, section Outils (2.0.0, 21/11)
+            center.Children.Add(BuildReviewsView()); // les Relectures, section Outils (2.0.0, 02/12)
+            center.Children.Add(BuildHelpView()); // le Centre d'aide, section Outils (2.0.0, 21/12)
 
-            _journalView = new JournalView { IsVisible = false, Background = Brushes.Transparent }; // le fond est celui de la feuille (coins ronds)
+            // Le Journal perso : sa vue n'est plus dans la grille du centre (25/11) — la fenêtre du
+            // journal (JournalDialog) l'héberge le temps qu'elle est ouverte.
+            _journalView = new JournalView { IsVisible = false, Background = Brushes.Transparent }; // le fond est celui de la fenêtre
             _journalView.Changed += delegate { MarkDirty(); CheckDailyGoal(); };
-            _journalView.SprintRequested += StartSprint; // « Démarrer un sprint » de la carte Sprints (14/09)
             _journalView.SecretAchievementClicked += OnSecretAchievementClicked; // les succès secrets (31/10)
-            _journalSlide = new TranslateTransform(0, 0);
-            _journalSheet = new Border
-            {
-                IsVisible = false,
-                Background = Chrome.WindowBg,
-                BorderBrush = Chrome.Border,
-                BorderThickness = new Thickness(0, 1, 0, 0),
-                CornerRadius = new CornerRadius(14, 14, 0, 0),
-                Margin = new Thickness(0, 14, 0, 0), // la page « commence » sous une bande de la vue d'en dessous et continue vers le bas
-                BoxShadow = new BoxShadows(new BoxShadow { OffsetX = 0, OffsetY = -6, Blur = 22, Color = Color.FromArgb(0x38, 0, 0, 0) }),
-                RenderTransform = _journalSlide,
-                Child = _journalView
-            };
-            _journalHost = new Grid { IsVisible = false, Background = Brushes.Transparent, ZIndex = 10 }; // par-dessus toutes les vues du centre
-            _journalHost.Children.Add(_journalSheet);
-            center.Children.Add(_journalHost);
 
             // Sortie du mode calme : une pastille discrète en haut à droite des
             // pages — s'affirme au survol.
@@ -1192,7 +1269,8 @@ namespace Marabook.App
             var tabStrip = BuildTabStrip();
             DockPanel.SetDock(tabStrip, Dock.Top);
             centerColumn.Children.Add(tabStrip);
-            centerColumn.Children.Add(center);
+            // La vue scindée (21/11) : sous les onglets, la zone centrale peut se couper en deux.
+            centerColumn.Children.Add(BuildSplitHost(center));
             AlignTabStripWith(_binder.SearchBarForTabs);
             Grid.SetColumn(centerColumn, 2);
             grid.Children.Add(centerColumn);
@@ -1261,7 +1339,11 @@ namespace Marabook.App
             // Le LEXIQUE (18/09) : la définition d'un mot du dictionnaire
             // personnel, même colonne (MainWindow.Lexicon.cs).
             BuildLexiconPanel(grid);
+            BuildNotebookPanel(grid); // le Carnet (14/11) : toujours au rail, sous le Lexique
+            BuildCalculatorPanel(grid); // le Calculateur de dates (14/11) : à la demande, épinglable
+            BuildMapPanels(grid);       // les deux onglets d'une carte ouverte (lot 12)
             BuildStyleReportPanel(grid); // le Bilan de style au rail (09/10)
+            BuildImagePanelHost(grid);   // l'image sélectionnée dans l'écrit (05/12)
             _pinTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
             _pinTimer.Tick += delegate { _pinTimer.Stop(); RefreshSidePin(); };
             _binder.IsSidePinned = delegate(BinderItem item) { return item != null && item == _sidePin; };
@@ -1269,10 +1351,34 @@ namespace Marabook.App
             {
                 if (item == _sidePin) UnpinSide(); else PinToSide(item);
             };
+            _binder.IsSplit = delegate(BinderItem item) { return item != null && SplitOpen && item == SplitItem; };
+            _binder.SplitRequested += delegate(BinderItem item)
+            {
+                if (SplitOpen && item == SplitItem) CloseSplit(); else OpenSplit(item);
+            };
 
             _rail = BuildRail();
             Grid.SetColumn(_rail, 5);
             grid.Children.Add(_rail);
+            // « Ascension » (25/11, Rémi) : une lueur de magie au pied de la Pile et du rail (transparente ailleurs),
+            // par-dessus leurs fonds, sans prendre la souris.
+            var glowLeft = new Border { IsHitTestVisible = false, Tag = "side-glow", [!Border.BackgroundProperty] = Skin.SideGlowBinding };
+            Grid.SetColumn(glowLeft, 0);
+            grid.Children.Add(glowLeft);
+            var glowRight = new Border { IsHitTestVisible = false, Tag = "side-glow", [!Border.BackgroundProperty] = Skin.SideGlowBinding };
+            Grid.SetColumn(glowRight, 4);
+            Grid.SetColumnSpan(glowRight, 2);
+            grid.Children.Add(glowRight);
+            // « Assermenté » (26/11) : une fêlure d'or au pied de la Pile et du rail, en voile.
+            var crackLeft = new KintsugiLayer(KintsugiLayer.Zone.Pile);
+            Grid.SetColumn(crackLeft, 0);
+            grid.Children.Add(crackLeft);
+            var crackRight = new KintsugiLayer(KintsugiLayer.Zone.Rail);
+            Grid.SetColumn(crackRight, 4);
+            Grid.SetColumnSpan(crackRight, 2);
+            grid.Children.Add(crackRight);
+            _sideGrid = grid;
+            grid.LayoutUpdated += delegate { ClipVitrail(); };
             _editor.FindingsChanged += UpdateRail;
             _editor.FindingsChanged += TrackDeepClean; // « Nettoyage en profondeur » (12/09)
 
@@ -1330,7 +1436,7 @@ namespace Marabook.App
         {
             var text = "Remettre « " + item.Title + " » dans l'état de la version « " + snapshot.DisplayLabel + " » ("
                 + VersionsPanel.FormatDate(snapshot.Date) + ") ?\n\nL'état actuel est d'abord figé dans un instantané « avant restauration » ; "
-                + "la restauration s'annule ensuite en un seul " + Ui.Keys("Ctrl+Z") + ".";
+                + "la restauration s'annule ensuite en un seul " + Ui.ActionKeys("undo") + ".";
             if (item == _current && (item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet))
                 text += "\n\nLe document est ouvert : son historique d'annulation sera réinitialisé.";
             return text;
@@ -1414,7 +1520,7 @@ namespace Marabook.App
             var query = _searchPanel.Query();
             if (!query.IsValid) { _searchPanel.SetNotice(query.Error ?? "Rien à chercher."); return; }
             CommitActive();
-            var targets = ProjectSearch.Collect(_project, _searchPanel.Scope, _current, _searchPanel.Kind, _searchPanel.IncludeTrash);
+            var targets = _searchPanel.CollectTargets(); // la portée du panneau, élément désigné compris (02/12)
             var result = ProjectSearch.Run(targets, query, int.MaxValue, TimeSpan.FromSeconds(30), System.Threading.CancellationToken.None);
             if (result.Interrupted) { _searchPanel.SetNotice(result.Message); return; }
             if (result.Total == 0) { _searchPanel.SetNotice("Aucune occurrence à remplacer."); return; }
@@ -1453,6 +1559,12 @@ namespace Marabook.App
         /// recherche et dit ce qui s'est passé.</summary>
         private void OnHistoryApplied(History.IUndoableAction action, bool undone)
         {
+            // Un import depuis un .plot (04/12) : posé, défait ou refait, tout le projet a pu bouger.
+            var imported = action as History.PlotImportAction;
+            if (imported != null) { AfterPlotImport(imported.Outcome); return; }
+            // Une image remplacée partout, ou un fichier lié repris (lot E des images, 07/12).
+            var imageSwap = action as History.ImageSwapAction;
+            if (imageSwap != null) { OnImageSwapApplied(imageSwap, undone); return; }
             // Une épingle (b41) défaite ou refaite : l'Accueil suit s'il est affiché.
             if (action is History.PinItemAction)
             {
@@ -1462,12 +1574,20 @@ namespace Marabook.App
             // L'édition d'une fiche (1.0.4) défaite ou refaite : la fiche
             // ouverte se recharge, la bibliothèque et la Pile suivent (la
             // catégorie peut avoir changé), le rail aussi.
+            if (action is History.SceneEditAction) // une fiche de scène défaite ou refaite (21/11)
+            {
+                MarkDirty();
+                ScenesChanged();
+                return;
+            }
             var sheetEdit = action as History.SheetEditAction;
             if (sheetEdit != null)
             {
                 MarkDirty();
                 if (_current == sheetEdit.Item && _sheetView.IsVisible) _sheetView.ReloadAfterHistory();
                 if (_sheetLibrary.IsVisible) _sheetLibrary.Refresh();
+                // Une date de naissance ou de décès changée depuis la frise, puis défaite : la frise ouverte en tire ses briques (16/11).
+                if (_timelineView != null && _timelineView.IsVisible) _timelineView.Refresh();
                 _binder.Rebuild();
                 UpdateInspector();
                 return;
@@ -1487,9 +1607,29 @@ namespace Marabook.App
             // Un renommage (1.0.5) : les [[liens]] qui visaient l'ancien titre
             // ont suivi — la vue ouverte recharge si elle en portait, et
             // l'auteur est prévenu de ce qui a bougé.
+            // Les cartes (16/11) : une zone, un repère, l'échelle, l'image défaits ou refaits.
+            if (action is History.MapEditAction)
+            {
+                MarkDirty();
+                RefreshMapViews();
+                return;
+            }
+            // Les frises (1.2.0, lot 2) : une brique ou un système défait ou refait.
+            if (action is History.TimelineEditAction || action is History.TimeSystemEditAction || action is History.WorldsEditAction)
+            {
+                MarkDirty();
+                var systemEdit = action as History.TimeSystemEditAction;
+                if (systemEdit != null && systemEdit.Change.Links.Edits.Count > 0 && _current != null && systemEdit.Change.Links.Touches(_current)) ReloadCurrentView();
+                RefreshTimelineViews();
+                return;
+            }
             var rename = action as History.RenameItemAction;
             if (rename != null)
             {
+                // Une frise renommée : son écran et la page des frises suivent tout de suite (lot 2).
+                if (_timelineView.IsVisible) _timelineView.Refresh();
+                if (_timelineHub.IsVisible) _timelineHub.Refresh();
+                RefreshMapViews(); // une carte renommée aussi
                 MarkDirty();
                 if (rename.Plan == null) return;
                 if (_current != null && rename.Touches(_current)) ReloadCurrentView();
@@ -1497,7 +1637,7 @@ namespace Marabook.App
                 var what = rename.Plan.Occurrences == 1 ? "1 lien" : rename.Plan.Occurrences + " liens";
                 ShowToast(null, undone ? "Liens rendus" : "Liens mis à jour",
                     what + " dans " + where + (undone ? " visent de nouveau « " + rename.Item.Title + " »." : " visent maintenant « " + rename.Item.Title + " »."),
-                    undone ? null : Ui.Keys("Ctrl+Z") + " annule le renommage et les liens", 4);
+                    undone ? null : Ui.ActionKeys("undo") + " annule le renommage et les liens", 4);
                 return;
             }
             // Les restaurations (b38) : même règle du document ouvert.
@@ -1514,8 +1654,8 @@ namespace Marabook.App
                 _versionsPanel.SetNotice(conflict
                     ? "Rien n'a été écrit : le texte avait changé entre-temps."
                     : restore != null
-                        ? (undone ? "Restauration annulée." : "Version « " + restore.SnapshotLabel + " » restaurée — " + Ui.Keys("Ctrl+Z") + " pour annuler.")
-                        : (undone ? "Restauration du paragraphe annulée." : "Paragraphe restauré — " + Ui.Keys("Ctrl+Z") + " pour annuler."));
+                        ? (undone ? "Restauration annulée." : "Version « " + restore.SnapshotLabel + " » restaurée — " + Ui.ActionKeys("undo") + " pour annuler.")
+                        : (undone ? "Restauration du paragraphe annulée." : "Paragraphe restauré — " + Ui.ActionKeys("undo") + " pour annuler."));
                 return;
             }
             // Un document remplacé d'un bloc (b49 : commentaires relus) :
@@ -1591,6 +1731,7 @@ namespace Marabook.App
             }
             else if (item.Kind == ItemKind.Sheet) _sheetView.GoTo(field, hit.Start, hit.Length);
             else if (item.Kind == ItemKind.Plan) _planView.GoTo(field, hit.Start, hit.Length);
+            else if (item.Kind == ItemKind.Timeline && field.RefId != null) _timelineView.SelectEvent(field.RefId); // la brique trouvée, choisie et centrée (1.2.0)
         }
 
         private Border BuildInspector()
@@ -1637,11 +1778,18 @@ namespace Marabook.App
             _graphSection = new ContentControl { IsVisible = false, Margin = new Thickness(0, 0, 0, 14) };
             panel.Children.Add(_graphSection);
             panel.Children.Add(BuildBatchSection()); // le Général en mode lot (1.0.3)
+            panel.Children.Add(BuildGroupSection()); // une sous-catégorie de fiches, une partie de livre cliquée au tableau (25/11)
             // Une carte mentale (26/10 soir) : l'inspecteur du module — les réglages
             // de la boîte, du texte, du lien ou du groupe sélectionné — à la place
             // du synopsis.
             _moduleSection = new ContentControl { IsVisible = false, Margin = new Thickness(0, 0, 0, 10) };
             panel.Children.Add(_moduleSection);
+            // Une carte (lot 12, 16/11) : son image, son monde, son échelle et ses superficies.
+            _mapSection = new ContentControl { IsVisible = false, Margin = new Thickness(0, 0, 0, 10) };
+            panel.Children.Add(_mapSection);
+            // Une frise (1.2.0) : ses événements, la durée de la temporalité, celle de l'ère.
+            _timelineSection = new ContentControl { IsVisible = false, Margin = new Thickness(0, 0, 0, 10) };
+            panel.Children.Add(_timelineSection);
             // Livre ou dossier relié à un plan (batch 35) : le lien, cliquable.
             _inspPlanLink = new TextBlock
             {
@@ -1741,6 +1889,7 @@ namespace Marabook.App
             var fill = new Border { Background = Chrome.Accent, CornerRadius = new CornerRadius(3), Tag = "goal-fill" };
             Grid.SetColumn(fill, 0);
             track.Children.Add(fill);
+            Skin.Meter(fill, track, delegate { return Chrome.Accent.Color; }); // dégradé fixe sous « Museum » (25/11)
             _goalSection.Children.Add(track);
             _goalLabel = new TextBlock { Foreground = Chrome.SoftText, FontSize = 11, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap, Tag = "goal-label" };
             _goalSection.Children.Add(_goalLabel);
@@ -1826,6 +1975,7 @@ namespace Marabook.App
             _presencePanel = new StackPanel();
             _presenceSection.Children.Add(_presencePanel);
             panel.Children.Add(_presenceSection);
+            panel.Children.Add(BuildScenePanel()); // la fiche de la scène du curseur (21/11)
 
             _synopsisLabel = new TextBlock
             {
@@ -1971,7 +2121,7 @@ namespace Marabook.App
 
             return new Border
             {
-                Background = Chrome.BarBgLight,
+                [!Border.BackgroundProperty] = Skin.SidePanelBinding,
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(1, 0, 0, 0),
                 Child = new ScrollViewer
@@ -1986,7 +2136,7 @@ namespace Marabook.App
         {
             var bar = new Border
             {
-                Background = Chrome.BarBg,
+                [!Border.BackgroundProperty] = Skin.BarBinding,
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(0, 1, 0, 0),
                 Padding = new Thickness(10, 2, 10, 2)
@@ -2053,6 +2203,8 @@ namespace Marabook.App
             zoomPanel.Children.Add(_zoomLabel);
             DockPanel.SetDock(zoomPanel, Dock.Right);
             dock.Children.Add(zoomPanel);
+            _statusDock = dock;
+            AttachTimelineZoom();
 
             // L'objectif de session (à droite, avant le zoom) — le chemin du
             // fichier n'est plus affiché (07/10, demande de Rémi).
@@ -2169,6 +2321,7 @@ namespace Marabook.App
                 return;
             }
             percent = Math.Max(50, Math.Min(300, Math.Round(percent / 10) * 10));
+            _splitZoomed = false; // l'auteur a choisi son zoom : la vue scindée ne le rétablira pas à sa place
             AppSettings.Zoom = percent;
             _editor.SetZoom(percent / 100.0);
             _sheetView.SetZoom(percent / 100.0);
@@ -2195,6 +2348,24 @@ namespace Marabook.App
 
         /// <summary>Le curseur de zoom suit la vue : visible pour les pages et les
         /// cartes mentales, bornes et valeur de la vue montrée.</summary>
+        private DockPanel _statusDock;
+
+        /// <summary>Le zoom de la frise (− + « Tout voir ») prend, dans la barre d'état, la place
+        /// du zoom des pages (2.0.0, Rémi : le zoom est toujours en bas à droite). Appelé quand la
+        /// barre d'état puis la vue des frises existent — dans un ordre ou dans l'autre.</summary>
+        private void AttachTimelineZoom()
+        {
+            if (_statusDock == null || _timelineView == null) return;
+            var zoom = _timelineView.ZoomControls;
+            if (zoom.Parent != null) return;
+            // Un hôte : la visibilité de la vue commande la sienne, sans toucher à celle que la vue règle elle-même (calendrier, liste).
+            var host = new Border { Child = zoom };
+            host.IsVisible = _timelineView.IsVisible;
+            DockPanel.SetDock(host, Dock.Right);
+            _statusDock.Children.Insert(0, host);
+            Ui.OnVisibilityChanged(_timelineView, delegate { host.IsVisible = _timelineView.IsVisible; });
+        }
+
         private void SyncZoomForView()
         {
             if (_zoomPanel == null || _zoomSlider == null) return;
@@ -2221,6 +2392,10 @@ namespace Marabook.App
 
         private void LoadProjectCore(Project project, string path)
         {
+            // Les écrans basculés de l'ancien projet ne se rembobinent pas dans le nouveau.
+            _navBack.RemoveAll(delegate(NavStep step) { return step.Id == null; });
+            _navForward.Clear();
+            CloseSplit(); // le volet scindé appartient au projet qu'on quitte (21/11)
             // Les styles globaux (22/09) : le projet se met d'accord avec les
             // réglages avant que quiconque lise sa feuille. S'il a POUSSÉ ses
             // styles vers les réglages, il est marqué modifié : son empreinte
@@ -2228,12 +2403,15 @@ namespace Marabook.App
             // ouverture (revue 22/09). Tirer ne salit pas : relire n'est pas
             // modifier, et tirer à nouveau est sans effet.
             GlobalStyles.Sync(project);
+            // Les polices incorporées du projet (04/12) : le moteur les sert dès la première composition,
+            // avant celles du poste. Un projet qui n'en emporte pas remet le moteur sur le poste seul.
+            ProjectFontStore.Use(project);
             _project = project;
             _path = path;
             RelationKinds.Active = project.RelationSchema; // les natures de relation du projet (1.1.0)
             RememberDisk(path, project.SaveId); // la référence du disque (1.0.3)
             AcquireLock(path);                  // « ce projet est ouvert sur … »
-            _current = null; _inspected = null; _inspectedGroup = null;
+            _current = null; _inspected = null; _inspectedGroup = null; _inspectedCategory = null;
             _dirty = false;
             CodeModuleHost.Instance.NotifyProjectChanged(); // un autre projet : les liens des cartes se relisent (26/10 soir)
             _readOnlyBanner.IsVisible = project.ReadOnlyNewerFormat
@@ -2257,6 +2435,7 @@ namespace Marabook.App
             if (_compareWindow != null) _compareWindow.Close();
             _mediaView.Clear();
             _corkboard.Clear();
+            CloseJournal(); // la fenêtre du journal ne survit pas au projet (25/11)
             _journalView.Clear();
             _pinnedPanel.SetProject(project, project.Styles);
             _binder.ExpansionKey = IsTutorialPath(path) ? null : path; // la Pile dépliée telle que laissée (31/10)
@@ -2278,6 +2457,8 @@ namespace Marabook.App
             // Batch 30 : les textes se préparent dès l'ouverture, par
             // tranches oisives — le premier clic sur un chapitre est chaud.
             StartTextWarmup();
+            _linkNoticeKey = null;
+            Ui.Post(DispatcherPriority.Background, new Action(CheckImageLinks)); // des fichiers liés ont-ils changé depuis la dernière fois ? (lot E, 07/12)
             try { _lastSavedBytes = path != null && File.Exists(path) ? new FileInfo(path).Length : 0; }
             catch (IOException) { _lastSavedBytes = 0; }
             ScheduleAchievementCheck();
@@ -2336,8 +2517,15 @@ namespace Marabook.App
             // ouvrir » tout argument de la ligne de commande qui désigne un
             // fichier existant — « --settings réglages.json » d'une sonde ou
             // d'une capture ouvrait le JSON comme projet et proposait son .bak.
+            // Un fichier de relecture (02/12) : le mode relecture, dans sa fenêtre, à côté du projet ouvert.
+            if (string.Equals(System.IO.Path.GetExtension(path), BetaFile.Extension, StringComparison.OrdinalIgnoreCase))
+            {
+                OpenReviewFromSystem(path); // seule si aucun projet n'est ouvert (macOS, 03/12), à côté sinon
+                return;
+            }
             if (!string.Equals(System.IO.Path.GetExtension(path), PlotFile.Extension, StringComparison.OrdinalIgnoreCase)) return;
             if (!IsLoaded) { PendingOpen = path; return; }
+            LeaveReviewOnly(); // la coquille cachée derrière une relecture seule revient pour le projet
             if (!await ConfirmDiscard()) return;
             OpenFile(path);
         }
@@ -2531,7 +2719,7 @@ namespace Marabook.App
             {
                 MessageDialog.Show(this,
                     "Aucune copie horodatée pour l'instant : la première viendra au prochain enregistrement"
-                    + (AppSettings.BackupsEnabled ? "." : " — les copies sont désactivées (Préférences › Général › Sauvegardes)."),
+                    + (AppSettings.BackupsEnabled ? "." : " — les copies sont désactivées (Préférences › Projet › Sauvegardes)."),
                     "Sauvegardes", MessageButtons.OK, MessageIcon.Information);
                 return;
             }
@@ -2546,8 +2734,13 @@ namespace Marabook.App
         private async void DoNew()
         {
             if (!await ConfirmDiscard()) return;
-            LoadProject(Project.CreateNew(), null);
+            var fresh = await ProjectTemplateDialog.Ask(this); // vide, ou bâti sur un modèle s'il y en a (21/11)
+            if (fresh == null) return;
+            LoadProject(fresh, null);
         }
+
+        internal string ProjectPathForPreferences { get { return _path; } }
+        internal void CommitForPreferences() { CommitActive(); }
 
         // ============================================================= accueil (13/09)
 
@@ -2633,12 +2826,24 @@ namespace Marabook.App
         {
             var dialogPath = await Ui.PickSaveFile(this, "Enregistrer le nouveau projet", PlotFile.SaveFilter, "Sans titre" + PlotFile.Extension);
             if (dialogPath == null) return false;
-            LoadProject(Project.CreateNew(), null);
+            var fresh = await ProjectTemplateDialog.Ask(this); // vide, ou bâti sur un modèle s'il y en a (21/11)
+            if (fresh == null) return false;
+            return await CreateProjectAt(fresh, dialogPath);
+        }
+
+        /// <summary>Le projet neuf, ouvert et écrit à cet endroit. L'écriture
+        /// tourne sur un fil de fond (01/10) : on l'ATTEND avant de juger —
+        /// regarder le disque tout de suite voyait « pas de fichier », rendait
+        /// faux, et l'accueil restait devant un projet pourtant créé (21/11, Rémi).</summary>
+        internal async Task<bool> CreateProjectAt(Project fresh, string dialogPath)
+        {
+            LoadProject(fresh, null);
             _path = dialogPath;
             AdoptPath(_path); // verrou et référence du disque suivent (1.0.3)
             AdoptFileName(_project, _path);
-            DoSave();
-            if (!File.Exists(_path)) { _path = null; return false; }
+            SaveProject(false, true); // le sélecteur a déjà fait confirmer un remplacement
+            await SaveCompletion();
+            if (!File.Exists(_path)) { _path = null; UpdateTitle(); return false; }
             if (_binder.ExpansionKey == null && !IsTutorialPath(_path)) { _binder.ExpansionKey = _path; _binder.RememberExpansion(); } // un projet neuf enregistré : la Pile se retient désormais
             RememberRecent(_path, _project);
             AppSettings.Save();
@@ -2693,46 +2898,88 @@ namespace Marabook.App
         private void ScheduleUpdateCheck()
         {
             if (UpdateCheckSkipped) return;
+            // La fenêtre de lancement a déjà posé la question (04/12) : le verdict est lu tout de suite,
+            // l'accueil le montre dès sa première image — plus de trois secondes d'attente, plus de
+            // « vérification… » qui arrive pendant que l'on ouvre déjà un projet.
+            var early = EarlyUpdate;
+            EarlyUpdate = null;
+            if (early != null) { RunLaunchUpdateCheck(early); return; }
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
             timer.Tick += delegate
             {
                 timer.Stop();
-                var version = AppVersion;
-                if (_updateCheckRunning || _preparedUpdate != null) return;
-                _updateCheckRunning = true;
-                RaiseUpdateState();
-                CheckModuleUpdates(); // les DLC installés, en même temps (26/10, Mental-O)
-                System.Threading.Tasks.Task.Factory.StartNew(delegate
-                {
-                    var check = Updater.Run(version);
-                    Ui.Post(DispatcherPriority.Background, new Action(delegate
-                    {
-                        _lastUpdateCheck = check;
-                        RaiseUpdateState();
-                    }));
-                    // La beta (13/10), dans la foulée : une seconde requête,
-                    // son verdict sur la seconde ligne de l'accueil — jamais
-                    // téléchargée d'avance.
-                    var beta = Updater.RunBeta(version);
-                    Ui.Post(DispatcherPriority.Background, new Action(delegate
-                    {
-                        _lastBetaCheck = beta;
-                        RaiseUpdateState();
-                    }));
-                    if (!check.Available || check.Latest == null) return null;
-                    return Updater.Prepare(check.Latest);
-                }).ContinueWith(delegate(System.Threading.Tasks.Task<Updater.Prepared> done)
-                {
-                    var prepared = done.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? done.Result : null;
-                    Ui.Post(DispatcherPriority.Background, new Action(delegate
-                    {
-                        _updateCheckRunning = false;
-                        if (prepared != null) OfferPreparedUpdate(prepared);
-                        RaiseUpdateState();
-                    }));
-                });
+                RunLaunchUpdateCheck(null);
             };
             timer.Start();
+        }
+
+        /// <summary>Les deux questions du lancement (la dernière release, la beta en cours), posées À
+        /// L'AVANCE par la fenêtre de lancement, chacune sur son fil — elles ne lèvent jamais d'exception.</summary>
+        internal sealed class EarlyChecks
+        {
+            public System.Threading.Tasks.Task<Updater.Check> Main, Beta;
+            public System.Threading.Tasks.Task All;
+        }
+
+        /// <summary>Ce que la fenêtre de lancement a lancé, à reprendre par la vérification du lancement.</summary>
+        internal static EarlyChecks EarlyUpdate;
+
+        internal static EarlyChecks StartEarlyUpdateCheck()
+        {
+            var version = AppVersion;
+            var early = new EarlyChecks();
+            early.Main = System.Threading.Tasks.Task.Run(delegate { return Updater.Run(version); });
+            early.Beta = System.Threading.Tasks.Task.Run(delegate { return Updater.RunBeta(version); });
+            early.All = System.Threading.Tasks.Task.WhenAll(early.Main, early.Beta);
+            EarlyUpdate = early;
+            return early;
+        }
+
+        private void RunLaunchUpdateCheck(EarlyChecks early)
+        {
+            var version = AppVersion;
+            if (_updateCheckRunning || _preparedUpdate != null) return;
+            _updateCheckRunning = true;
+            RaiseUpdateState();
+            CheckModuleUpdates(); // les DLC installés, en même temps (26/10, Mental-O)
+            System.Threading.Tasks.Task.Factory.StartNew(delegate
+            {
+                var check = early != null ? early.Main.Result : Updater.Run(version);
+                Ui.Post(DispatcherPriority.Background, new Action(delegate
+                {
+                    _lastUpdateCheck = check;
+                    RaiseUpdateState();
+                }));
+                // La beta (13/10), dans la foulée : une seconde requête,
+                // son verdict sur la seconde ligne de l'accueil — jamais
+                // téléchargée d'avance.
+                var beta = early != null ? early.Beta.Result : Updater.RunBeta(version);
+                Ui.Post(DispatcherPriority.Background, new Action(delegate
+                {
+                    _lastBetaCheck = beta;
+                    RaiseUpdateState();
+                }));
+                if (!check.Available || check.Latest == null) return null;
+                // Le téléchargement et le déballage (60 Mo) sous la priorité normale (04/12) : ils ne
+                // disputent pas le processeur à l'application que l'on est déjà en train d'utiliser.
+                var thread = System.Threading.Thread.CurrentThread;
+                var priority = thread.Priority;
+                try
+                {
+                    thread.Priority = System.Threading.ThreadPriority.BelowNormal;
+                    return Updater.Prepare(check.Latest);
+                }
+                finally { thread.Priority = priority; }
+            }, System.Threading.CancellationToken.None, System.Threading.Tasks.TaskCreationOptions.LongRunning, System.Threading.Tasks.TaskScheduler.Default).ContinueWith(delegate(System.Threading.Tasks.Task<Updater.Prepared> done)
+            {
+                var prepared = done.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? done.Result : null;
+                Ui.Post(DispatcherPriority.Background, new Action(delegate
+                {
+                    _updateCheckRunning = false;
+                    if (prepared != null) OfferPreparedUpdate(prepared);
+                    RaiseUpdateState();
+                }));
+            });
         }
 
         /// <summary>Une mise à jour prête : le point ● sur le menu Aide et le
@@ -2892,8 +3139,10 @@ namespace Marabook.App
         /// l'accueil quand il est là), puis OpenFile, qui relâche l'accueil.</summary>
         public async void OpenProjectWithDialog(Window owner)
         {
-            var path = AskProjectFile(owner);
-            if (path != null) OpenFile(await path);
+            // Le RÉSULTAT, pas la tâche (02/12, Rémi : Fichier › Ouvrir puis Échap émettait un rapport) : la tâche
+            // n'est jamais nulle, et un dialogue annulé envoyait un chemin nul à l'ouverture.
+            var path = await AskProjectFile(owner);
+            if (path != null) OpenFile(path);
         }
 
         /// <summary>Le dialogue de fichier seul (14/09) : le chemin choisi, ou
@@ -2967,6 +3216,12 @@ namespace Marabook.App
                 _busy.Run(delegate
                 {
                     CommitActive();
+                    if (_editor.IsVisible) _editor.RememberView(); // l'écrit ouvert s'enregistre avec sa place (02/12)
+                    // Les polices incorporées suivent ce que le projet emploie (04/12) : une famille
+                    // nouvelle est lue sur ce poste, une famille qui ne sert plus quitte le fichier.
+                    if (_project.EmbedFonts)
+                        try { if (ProjectFontStore.Sync(_project).Changed) RefreshFontAlert(); }
+                        catch (Exception) { } // l'enregistrement passe avant : au pire, les polices d'avant restent
                     // La sérialisation lit le modèle : sur le fil de l'interface.
                     plan = PlotFile.Prepare(_project);
                 });
@@ -3074,11 +3329,22 @@ namespace Marabook.App
             LastSaveCopied = outcome.Result.Copied;
             LastSavePacked = outcome.Result.Packed;
             LastBackupPath = outcome.BackupPath;
+            // Lot 12 : des tuiles de carte n'ont pas pu être reprises de leur fichier d'origine
+            // (il a disparu ou a été remplacé pendant la session) — on le dit, toujours.
+            if (outcome.Result.LostTiles > 0)
+                ShowToast(null, "Carte incomplète", project.Name,
+                    TimeSystem.Count(outcome.Result.LostTiles, "tuile de carte n'a pas pu être relue", "tuiles de carte n'ont pas pu être relues")
+                    + " dans le fichier d'origine (déplacé ou remplacé pendant la session) : le projet est enregistré sans elles. La version d'avant est dans les sauvegardes ; réimportez l'image au besoin.", 14);
+            // A10 b (06/12) : de même pour des images qui dormaient dans le fichier et n'ont pu être ni recopiées ni relues.
+            if (outcome.Result.LostImages > 0)
+                ShowToast(null, "Images manquantes", project.Name,
+                    TimeSystem.Count(outcome.Result.LostImages, "image n'a pas pu être relue", "images n'ont pas pu être relues")
+                    + " dans le fichier d'origine (déplacé ou remplacé pendant la session) : le projet est enregistré sans elles. La version d'avant est dans les sauvegardes ; réimportez-les au besoin.", 14);
             if (outcome.BackupError != null && !_backupWarned)
             {
                 _backupWarned = true;
                 ShowToast(null, "Copie de sauvegarde impossible", project.Name,
-                    outcome.BackupError + "\nLe projet est enregistré ; vérifiez le dossier des sauvegardes (Préférences › Général).", 8);
+                    outcome.BackupError + "\nLe projet est enregistré ; vérifiez le dossier des sauvegardes (Préférences › Projet).", 8);
             }
             try { _lastSavedBytes = new FileInfo(path).Length; } catch (IOException) { }
             if (path == _path) RememberDisk(path, savedId); // la nouvelle référence du disque (1.0.3)
@@ -3110,7 +3376,7 @@ namespace Marabook.App
                 {
                     if (_autosaveWarned) return;
                     _autosaveWarned = true;
-                    ShowNotice(NoticeToast.Build("warning-bold", "Sauvegarde automatique impossible",
+                    ShowNotice(NoticeToast.Build(AlertLevel.Blocking, "Sauvegarde automatique impossible",
                         detail + "\n\nLe secours continue d'écrire vos textes ; réessayez Fichier › Enregistrer quand le fichier sera libre.",
                         "Enregistrer maintenant", delegate { SaveProject(false); }, "Plus tard", null));
                     return;
@@ -3186,15 +3452,20 @@ namespace Marabook.App
 
         private async void OnClosingWindow(object sender, WindowClosingEventArgs e)
         {
+            ReadAloud.Stop(); // la voix ne survit pas à la fenêtre
             if (!_closeConfirmed)
             {
                 e.Cancel = true;
+                // L'Atelier tient du travail pas enregistré (22/11) : on le dit avant de quitter.
+                var pending = _atelierView == null ? null : _atelierView.PendingWork();
+                if (pending != null && await MessageDialog.Show(this, _atelierView.LeaveWarningFor(pending) + "\n\nQuitter Marabook quand même ?", AppName, MessageButtons.YesNo, MessageIcon.Warning) != MessageResult.Yes) return;
                 if (!await ConfirmDiscard()) return;
                 await SaveCompletion(); // une écriture de fond encore en route finit avant de quitter (01/10)
                 _closeConfirmed = true;
                 Close();
                 return;
             }
+            if (_notebookPanel != null) _notebookPanel.Flush(); // le carnet part avec ce qui vient d'être écrit (14/11)
             // L'accueil se ferme avec l'app (c'est sa seule autre sortie).
             if (_welcome != null) _welcome.Release();
             // Quitter n'attend jamais la correction différée (batch 29).
@@ -3289,6 +3560,7 @@ namespace Marabook.App
             // écrivent directement dans le pivot (le classique et son Commit
             // ont disparu le 13/09).
             if (_sheetView.HasItem) _sheetView.Commit();
+            if (_split != null) _split.Commit(); // la fiche du volet scindé aussi (21/11)
             // Template zones normally commit on focus loss, but a pending
             // debounced edit must not be lost by a save that races it.
             _templateView.CommitZones();
@@ -3296,9 +3568,31 @@ namespace Marabook.App
 
         // Historique de PANNEAUX (batch 28) : précédent/suivant aux boutons
         // latéraux de la souris — d'un texte ouvert au panneau livre d'avant.
-        private readonly List<string> _navBack = new List<string>();
-        private readonly List<string> _navForward = new List<string>();
+        // Un pas est soit un PANNEAU (l'id de l'élément qu'on quittait), soit un
+        // ÉCRAN basculé sur place (21/11, Rémi) : le Tableau à la place des
+        // cartes, la liste des fiches, le calendrier d'une frise, la vue
+        // planétaire… « Précédent » défait la bascule avant de quitter le panneau.
+        private sealed class NavStep
+        {
+            public string Id;            // un panneau ; null pour un écran
+            public Control View;         // la vue qui a basculé
+            public Action Back, Forward; // défaire et refaire la bascule
+        }
+        private readonly List<NavStep> _navBack = new List<NavStep>();
+        private readonly List<NavStep> _navForward = new List<NavStep>();
         private bool _navTravelling;
+
+        /// <summary>Une vue vient de basculer d'écran À LA MAIN : le pas entre dans l'historique.</summary>
+        private void RecordScreenStep(Control view, Action back, Action forward)
+        {
+            if (_navTravelling || view == null || back == null || forward == null) return;
+            _navBack.Add(new NavStep { View = view, Back = back, Forward = forward });
+            if (_navBack.Count > 60) _navBack.RemoveAt(0);
+            _navForward.Clear();
+        }
+
+        internal bool NavigateBackForProbe() { var had = _navBack.Count; NavigateHistory(true); return had > 0; }
+        internal void NavigateForwardForProbe() { NavigateHistory(false); }
 
         /// <summary>Remonte (ou redescend) l'historique des panneaux ouverts.
         /// Un élément disparu entre-temps est sauté sans bruit.</summary>
@@ -3307,12 +3601,23 @@ namespace Marabook.App
             var source = back ? _navBack : _navForward;
             while (source.Count > 0)
             {
-                var targetId = source[source.Count - 1];
+                var step = source[source.Count - 1];
                 source.RemoveAt(source.Count - 1);
+                var other = back ? _navForward : _navBack;
+                if (step.Id == null)
+                {
+                    // Un écran basculé : il ne se défait que là où il a été fait.
+                    if (step.View == null || !step.View.IsEffectivelyVisible) continue;
+                    other.Add(step);
+                    _navTravelling = true;
+                    try { if (back) step.Back(); else step.Forward(); }
+                    finally { _navTravelling = false; }
+                    return;
+                }
+                var targetId = step.Id;
                 var target = targetId.Length == 0 ? null : ResolveItem(targetId); // du projet, ou le graphe (28/10)
                 if (targetId.Length > 0 && target == null) continue; // disparu
-                var other = back ? _navForward : _navBack;
-                other.Add(_current == null ? "" : _current.Id);
+                other.Add(new NavStep { Id = _current == null ? "" : _current.Id });
                 _navTravelling = true;
                 try
                 {
@@ -3347,7 +3652,7 @@ namespace Marabook.App
             // un voyage dans l'historique lui-même.
             if (!_navTravelling && !ReferenceEquals(_current, item))
             {
-                _navBack.Add(_current == null ? "" : _current.Id);
+                _navBack.Add(new NavStep { Id = _current == null ? "" : _current.Id });
                 if (_navBack.Count > 60) _navBack.RemoveAt(0);
                 _navForward.Clear();
             }
@@ -3355,7 +3660,7 @@ namespace Marabook.App
             try
             {
                 CommitActive();
-                _current = item; _inspected = null; _inspectedGroup = null;
+                _current = item; _inspected = null; _inspectedGroup = null; _inspectedCategory = null;
                 ShowItem(item);
                 TabsFollow(item); // l'onglet actif montre ce que la Pile vient d'ouvrir (1.1.0)
             }
@@ -3380,7 +3685,10 @@ namespace Marabook.App
             UpdateInspector();
             UpdateStats();
             _searchPanel.SetCurrent(item);
-            _versionsPanel.SetCurrent(item);
+            // Le panneau Versions FERMÉ ne se rebâtit pas (24/12) : il recomptait les mots de l'écrit et pesait ses
+            // instantanés à chaque ouverture (270 ms sur 250 pages), pour un panneau qu'on ne regarde pas. Il se
+            // met à jour quand on l'ouvre (SetRightPanel) — et tout de suite s'il est à l'écran.
+            _versionsPanel.SetCurrent(item, _versionsHost.IsVisible);
         }
 
         /// <summary>True when the center already displays THIS item's view —
@@ -3389,8 +3697,16 @@ namespace Marabook.App
         /// « double-clic obligatoire » from a book's corkboard).</summary>
         private bool IsItemViewVisible(BinderItem item)
         {
-            if (IsGraphItem(item))
-                return _graphView != null && _graphView.IsVisible;
+            if (IsGraphItem(item)) // le Gros Graph et le Profiler partagent la vue : il faut aussi que ce soit la bonne page
+                return _graphView != null && _graphView.IsVisible && _graphView.ProfilerShown == IsProfilerItem(item);
+            if (UniverseLock.Covers(item) && !UniverseLock.IsOpen(_project)) // l'Univers fermé : sa vue est l'écran verrouillé (26/12)
+                return _universeLock != null && (_universeLock.IsVisible || _universeHidden.IsVisible);
+            if (IsAtelierItem(item))
+                return _atelierView != null && _atelierView.IsVisible;
+            if (IsReviewsItem(item))
+                return _reviewsView != null && _reviewsView.IsVisible;
+            if (IsHelpItem(item))
+                return _helpView != null && _helpView.IsVisible;
             if (item.Kind == ItemKind.Text)
                 return _editor.IsVisible && _editor.ShowsItem(item);
             if (item.Kind == ItemKind.Sheet)
@@ -3407,6 +3723,16 @@ namespace Marabook.App
                 return _dictionaryView.IsVisible;
             if (item.IsHomeRoot)
                 return _homeView.IsVisible;
+            if (item.Kind == ItemKind.Timeline)
+                return _timelineView.IsVisible && _timelineView.ShowsItem(item);
+            if (item.IsCategory && item.CategoryKey == Project.KeyTimelines)
+                return _timelineHub.IsVisible;
+            if (item.Kind == ItemKind.Map)
+                return _mapView.IsVisible && _mapView.ShowsItem(item);
+            if (item.IsCategory && item.CategoryKey == Project.KeyMaps)
+                return _mapsHub.IsVisible;
+            if (item.IsCategory && item.CategoryKey == Project.KeyAstrolabe)
+                return _astrolabeHub.IsVisible;
             if (item.Kind == ItemKind.Plan)
                 return _planView.IsVisible && _planView.ShowsItem(item);
             // Une carte mentale (1/11, Rémi : « les cartes mentales flickent en
@@ -3431,6 +3757,7 @@ namespace Marabook.App
 
         private void ShowItemCore(BinderItem item)
         {
+            SplitYieldTo(item); // l'élément du volet scindé s'ouvre à gauche : le volet se ferme (21/11)
             // LE bug du « double-clic obligatoire », enfin élucidé : masquer la
             // vue qui porte le focus clavier fait retomber ce focus sur un
             // TreeViewItem de la Pile — et un TreeViewItem SE SÉLECTIONNE
@@ -3442,9 +3769,12 @@ namespace Marabook.App
 
             HideCenterViews();
             DropStyleReportIfStale(item); // le bilan de style ne suit pas un autre écrit (09/10)
-            SlideJournalOut(); // la feuille du journal redescend sur la vue qui arrive (03/10)
             ScheduleBinderRebuild(); // la Pile se rafraîchit à la navigation (29/10, Rémi)
             if (item == null || item.Kind != ItemKind.Text) { _statusPages.Text = ""; _statusBook.Text = ""; _docPages = 0; }
+
+            // L'UNIVERS FERMÉ (26/12) : quelle que soit la porte (Pile, recherche rapide, onglet, historique, menu),
+            // une page de l'Univers que le profil ne montre pas rend l'écran verrouillé.
+            if (UniverseLock.Covers(item) && ShowUniverseLockIfClosed()) return;
 
             if (item != null && item.Kind == ItemKind.Text)
             {
@@ -3455,8 +3785,12 @@ namespace Marabook.App
                 // header/footer decor (menu Gabarit ou gabarit de pages).
                 if (ExtraPages.IsDynamic(item)) RegenerateDynamic(item); // table des matières, index, notes, glossaire à jour
                 _editor.FolioOffset = ComputeFolioOffset(item);
+                _editor.FigureOffset = ComputeFigureOffset(item);
                 _editor.Decor = PageDecor.For(item, _project);
-                _editor.ApplyPageSetup(item.Page ?? _project.Page);
+                // La page de CET écrit, posée sans recomposer (24/12) : ApplyPageSetup recomposait d'abord l'écrit
+                // qu'on QUITTE, encore attaché, avec la page du suivant — un travail jeté l'instant d'après par
+                // LoadItem (280 ms en sortant d'un très long écrit). LoadItem compose l'écrit ouvert, une fois.
+                _editor.SetPageSetupForLoad(item.Page ?? _project.Page);
                 _editor.LoadItem(item);
                 _editor.RefreshPlanButton(); // « Plan » si une colonne le raconte (b35)
                 _editor.IsVisible = true;
@@ -3466,6 +3800,21 @@ namespace Marabook.App
             if (IsGraphItem(item)) // le graphe relationnel, une page comme une autre (28/10)
             {
                 ShowGraphCore();
+                return;
+            }
+            if (IsHelpItem(item)) // le Centre d'aide (21/12)
+            {
+                ShowHelpCore();
+                return;
+            }
+            if (IsAtelierItem(item)) // l'Atelier, la première page de la section Outils (21/11)
+            {
+                ShowAtelierCore();
+                return;
+            }
+            if (IsReviewsItem(item)) // les Relectures (02/12)
+            {
+                ShowReviewsCore();
                 return;
             }
             if (item != null && item.Kind == ItemKind.PageTemplate)
@@ -3492,6 +3841,55 @@ namespace Marabook.App
                 _sheetView.Clear();
                 ShowMindMap(item);
                 _mindMapHost.IsVisible = true;
+                return;
+            }
+            if (item != null && item.Kind == ItemKind.Timeline) // une frise (1.2.0)
+            {
+                _editor.Clear();
+                _sheetView.Clear();
+                _timelineView.Load(item, _project, _history);
+                _timelineView.IsVisible = true;
+                _timelineView.Focus();
+                RefreshTimelineSection(item);
+                return;
+            }
+            // La racine « Frises » (1.2.0) : la page des frises et des systèmes temporels.
+            if (item != null && item.IsCategory && item.CategoryKey == Project.KeyTimelines)
+            {
+                _editor.Clear();
+                _sheetView.Clear();
+                _timelineHub.Load(_project);
+                _timelineHub.IsVisible = true;
+                _timelineHub.Focus();
+                return;
+            }
+            // L'Astrolabe (16/11) : les systèmes temporels et les mondes — les frises sont en Chronologie.
+            if (item != null && item.IsCategory && item.CategoryKey == Project.KeyAstrolabe)
+            {
+                _editor.Clear();
+                _sheetView.Clear();
+                _astrolabeHub.Load(_project);
+                _astrolabeHub.IsVisible = true;
+                _astrolabeHub.Focus();
+                return;
+            }
+            // Les cartes (2.0.0, 16/11) : la page de la racine, l'écran d'une carte.
+            if (item != null && item.IsCategory && item.CategoryKey == Project.KeyMaps)
+            {
+                _editor.Clear();
+                _sheetView.Clear();
+                _mapsHub.Load(_project);
+                _mapsHub.IsVisible = true;
+                _mapsHub.Focus();
+                return;
+            }
+            if (item != null && item.Kind == ItemKind.Map)
+            {
+                _editor.Clear();
+                _sheetView.Clear();
+                _mapView.Load(item, _project, _history);
+                _mapView.IsVisible = true;
+                _mapView.Focus();
                 return;
             }
             if (item != null && item.Kind == ItemKind.Plan)
@@ -3593,6 +3991,14 @@ namespace Marabook.App
             _homeView.IsVisible = false;
             _planView.IsVisible = false;
             _planView.Clear();
+            _timelineView.IsVisible = false;
+            _timelineView.Clear();
+            _timelineHub.IsVisible = false;
+            _astrolabeHub.IsVisible = false;
+            if (_universeLock != null) { _universeLock.IsVisible = false; _universeHidden.IsVisible = false; }
+            _mapsHub.IsVisible = false;
+            _mapView.IsVisible = false;
+            _mapView.Clear();
             CommitMindMap(); // la carte quittée rend ses octets (22/09)
             _mindMapHost.IsVisible = false;
             _corkboard.IsVisible = false;
@@ -3602,111 +4008,58 @@ namespace Marabook.App
             _templateView.Clear();
             _mediaView.IsVisible = false;
             if (_graphView != null) _graphView.IsVisible = false; // le graphe relationnel (1.1.0)
+            if (_reviewsView != null) _reviewsView.IsVisible = false; // les Relectures (02/12)
+            if (_helpView != null) _helpView.IsVisible = false; // le Centre d'aide (21/12)
+            if (_atelierView != null && _atelierView.IsVisible) { _atelierView.IsVisible = false; AtelierHidden(); } // l'Atelier (2.0.0) ; quitté, son outil rend son PDF (22/11)
             _placeholder.IsVisible = false;
         }
 
-        /// <summary>Ouvre le Journal perso au centre (entrée fixe de la Pile).
-        /// Aucun élément d'arbre : la sélection courante est simplement rendue,
-        /// et tout clic dans la Pile reprend la main. La feuille se glisse
-        /// depuis le bas par-dessus la vue en cours (03/10) ; celle-ci se
-        /// range une fois couverte.</summary>
-        private void ShowJournal()
+        /// <summary>Ouvre le JOURNAL PERSO — une fenêtre posée par-dessus l'application, comme les
+        /// Préférences (25/11, Rémi ; avant : une feuille glissée sur la zone centrale, qui en chassait
+        /// la vue en cours). Rien ne bouge dessous : ni la sélection de la Pile, ni l'élément ouvert,
+        /// ni le rail. Elle se ferme par sa croix ou par Échap. Déjà ouverte : elle se rafraîchit et
+        /// repasse devant. Pendant le tutoriel, elle est montrée sans bloquer (à regarder, pas à toucher).</summary>
+        private async void ShowJournal()
         {
-            if (_journalView.IsVisible)
+            if (_project == null) return;
+            if (_journalDialog != null)
             {
                 _journalView.Refresh();
+                _journalDialog.Activate();
                 return;
             }
-            _navigating = true;
-            try
-            {
-                CommitActive();
-                _current = null; _inspected = null; _inspectedGroup = null;
-                _placeholder.IsVisible = false;
-                _journalView.Load(_project);
-                RememberRightWidth();
-                _journalOpen = true;
-                ApplyPanelVisibility();
-                SlideJournalIn();
-            }
-            finally
-            {
-                _navigating = false;
-            }
-            UpdateInspector();
-            UpdateStats();
-        }
-
-        /// <summary>La feuille monte depuis le bas (320 ms, sortie cubique),
-        /// image par image comme la Pile ; sans animation (sonde, démarrage)
-        /// elle est posée d'un coup. Arrivée, la vue d'en dessous se range.</summary>
-        private void SlideJournalIn()
-        {
+            CommitActive(); // les mots de l'écrit en cours comptent dans le journal qu'on ouvre
+            _journalView.Load(_project);
             _journalView.IsVisible = true;
-            _journalSheet.IsVisible = true;
-            _journalHost.IsVisible = true;
-            _journalHost.Background = Brushes.Transparent;
-            var generation = ++_journalMotion;
-            var top = _rightAnimationsOn ? TopLevel.GetTopLevel(this) : null;
-            var travel = _journalHost.Bounds.Height;
-            if (top == null || travel < 1)
+            var dialog = _journalDialog = new JournalDialog(this, _journalView);
+            dialog.Closed += delegate
             {
-                _journalSlide.Y = 0;
-                _journalHost.Background = Chrome.WindowBg;
-                HideCenterViews();
+                if (!ReferenceEquals(_journalDialog, dialog)) return;
+                _journalDialog = null;
+                _journalView.IsVisible = false; // les rafraîchissements du journal s'arrêtent
+                RefreshHomeIfShown(); // l'objectif du jour a pu être réglé : l'Accueil le reprend
+                UpdateStats();
+            };
+            if (TutorialActive)
+            {
+                TutorialOpen(dialog);
+                dialog.Show(this);
                 return;
             }
-            _journalSlide.Y = travel;
-            var started = DateTime.Now;
-            Action frame = null;
-            frame = delegate
-            {
-                if (generation != _journalMotion) return;
-                var t = Math.Min(1, (DateTime.Now - started).TotalMilliseconds / 320.0);
-                var eased = 1 - Math.Pow(1 - t, 3);
-                _journalSlide.Y = travel * (1 - eased);
-                if (t >= 1) { _journalSlide.Y = 0; _journalHost.Background = Chrome.WindowBg; HideCenterViews(); }
-                else top.RequestAnimationFrame(delegate { frame(); });
-            };
-            frame();
+            await Dialogs.ShowModal(dialog, this);
         }
 
-        /// <summary>La feuille redescend (260 ms, entrée cubique) par-dessus la
-        /// vue qui arrive, puis se range ; l'inspecteur revient aussitôt.</summary>
-        private void SlideJournalOut()
+        /// <summary>Referme le Journal perso s'il est ouvert (changement de projet, sprint lancé depuis lui).</summary>
+        private void CloseJournal()
         {
-            var wasOpen = _journalOpen;
-            if (_journalOpen)
-            {
-                _journalOpen = false;
-                ApplyPanelVisibility(); // l'inspecteur revient en quittant le journal
-            }
-            _journalView.IsVisible = false; // les rafraîchissements du journal s'arrêtent tout de suite
-            if (!_journalHost.IsVisible) return;
-            _journalHost.Background = Brushes.Transparent; // la vue qui arrive se voit sous la feuille
-            var generation = ++_journalMotion;
-            var top = wasOpen && _rightAnimationsOn ? TopLevel.GetTopLevel(this) : null;
-            var travel = _journalHost.Bounds.Height;
-            if (top == null || travel < 1)
-            {
-                _journalHost.IsVisible = false;
-                _journalSlide.Y = 0;
-                return;
-            }
-            var from = _journalSlide.Y;
-            var started = DateTime.Now;
-            Action frame = null;
-            frame = delegate
-            {
-                if (generation != _journalMotion) return;
-                var t = Math.Min(1, (DateTime.Now - started).TotalMilliseconds / 260.0);
-                var eased = t * t * t;
-                _journalSlide.Y = from + (travel - from) * eased;
-                if (t >= 1) { _journalHost.IsVisible = false; _journalSlide.Y = 0; }
-                else top.RequestAnimationFrame(delegate { frame(); });
-            };
-            frame();
+            var dialog = _journalDialog;
+            if (dialog != null) dialog.Close();
         }
+
+        internal bool JournalWindowShownForProbe { get { return _journalDialog != null && _journalDialog.IsVisible; } }
+        internal Window JournalWindowForProbe { get { return _journalDialog; } }
+        internal void CloseJournalForProbe() { CloseJournal(); }
+        internal JournalView JournalViewForProbe { get { return _journalView; } }
 
         // ----- routing to whichever editor is on screen -----
 
@@ -3726,10 +4079,51 @@ namespace Marabook.App
         {
             if (_project == null) return;
             if (_quickOpen == null) _quickOpen = new QuickOpenPalette(_shellGrid);
-            _quickOpen.Show(_project, delegate(string id) { _binder.SelectItem(id); });
+            _quickOpen.Sesame = SaySesame;
+            _quickOpen.DevAscension = delegate { OfferWorld(null, true); };
+            _quickOpen.DevLauncher = delegate { LaunchSplash.Preview(this); };
+            _quickOpen.Show(_project, delegate(string id) { _binder.SelectItem(id); }, QuickDestinations());
+        }
+
+        /// <summary>Ce qui répond à son nom dans la palette sans être un élément du projet (24/12, Rémi) : les
+        /// pages de la Pile et, nommément, chaque outil de l'Atelier.</summary>
+        internal List<QuickDestination> QuickDestinations()
+        {
+            var list = new List<QuickDestination>();
+            if (Profiles.Enabled(Profiles.Graph))
+            {
+                list.Add(new QuickDestination { Title = _graphItem.Title, Path = "Encyclopédie", Item = _graphItem, Open = delegate { _binder.SelectItem(GraphItemId, true); } });
+                list.Add(new QuickDestination { Title = _profilerItem.Title, Path = "Encyclopédie", Item = _profilerItem, Open = delegate { _binder.SelectItem(ProfilerItemId, true); } });
+            }
+            if (_binder.AtelierItem != null) list.Add(new QuickDestination { Title = _atelierItem.Title, Path = "Outils", Item = _atelierItem, Open = ShowAtelier });
+            if (_binder.ReviewsItem != null) list.Add(new QuickDestination { Title = _reviewsItem.Title, Path = "Outils", Item = _reviewsItem, Open = ShowReviews });
+            if (_binder.HelpItem != null) list.Add(new QuickDestination { Title = _helpItem.Title, Path = "Outils", Item = _helpItem, Open = ShowHelpCenter });
+            list.Add(new QuickDestination { Title = "Journal perso", Path = "Pile", Icon = "journal-perso", Open = ShowJournal });
+            if (_binder.AtelierItem != null)
+                foreach (var screen in AtelierView.AllScreens()) // ceux des modules compris (24/12)
+                {
+                    var key = screen.Key;
+                    var box = screen.Box == null ? null : AtelierView.ScreenByKey(screen.Box);
+                    list.Add(new QuickDestination { Title = screen.Title, Path = box == null ? "Atelier" : "Atelier › " + box.Title, Icon = screen.Icon, Open = delegate { ShowAtelier(); _atelierView.OpenTool(key); } });
+                }
+            return list;
+        }
+
+        /// <summary>LE SÉSAME (25/11/2026, Rémi) : « Je veux un monde meilleur », tapé seul dans la palette
+        /// Ctrl+, puis validé — tous les skins sont débloqués (et, à terme, tout ce qui se débloque dans
+        /// l'application, hors succès). Les succès eux-mêmes restent à gagner.</summary>
+        private void SaySesame()
+        {
+            var already = AppSettings.EverythingUnlocked;
+            AppSettings.EverythingUnlocked = true;
+            AppSettings.Save();
+            Sounds.Success();
+            ShowToast(null, "Un monde meilleur", already ? "Tout est déjà débloqué." : "Tous les skins sont débloqués.", "Préférences › Personnalisation — les succès, eux, restent à gagner.", 7, false);
         }
 
         internal QuickOpenPalette QuickOpenForProbe { get { ShowQuickOpen(); return _quickOpen; } }
+        /// <summary>La palette telle qu'elle est (sans l'ouvrir) : pour l'essai qui l'ouvre par son raccourci.</summary>
+        internal QuickOpenPalette QuickOpenAsIsForProbe { get { return _quickOpen; } }
 
         private void InsertFootnoteInActive()
         {
@@ -3761,6 +4155,12 @@ namespace Marabook.App
             // lieu de la remplacer (« [[Keira Varenh]]Keira Varenh »).
             if (sheet && !_sheetView.HasLinkTarget()) return; // aucune zone de texte n'a le clavier (07/10 soir)
             var existing = sheet ? _sheetView.CaptureLinkContext() : _editor.LinkAtCaret();
+            if (existing != null && TimeLinks.IsTimeLink(existing.Target)) // un lien de date : sa propre fenêtre (1.2.0)
+            {
+                _sheetView.ForgetLinkContext();
+                InsertTimeLinkInActive();
+                return;
+            }
             if (!sheet) _editor.CaptureLinkContext();
             string target, text;
             if (existing != null)
@@ -3801,6 +4201,7 @@ namespace Marabook.App
 
         private async void NavigateToTitle(string title)
         {
+            if (FollowTimeLink(title)) return; // un lien de date ouvre sa frise (1.2.0)
             var target = _project.FindByTitle(title);
             if (target != null)
             {
@@ -3830,17 +4231,22 @@ namespace Marabook.App
 
         private void OnEditorEdited()
         {
+            var perf = Perf.Begin();
             MarkDirty();
+            Perf.End("abonnés : marquer modifié", perf);
+            perf = Perf.Begin();
+            OnEditorEditedCore();
+            Perf.End("abonnés : capture du jour, pages, statistiques", perf);
+        }
+
+        private void OnEditorEditedCore()
+        {
             // Le miroir épinglé suit l'original en cours de frappe (b47).
             if (_sidePin != null && _sidePin == _current) { _pinTimer.Stop(); _pinTimer.Start(); }
             // La capture quotidienne (b38, lot C) : à la première modification
             // du jour, l'état d'AVANT la frappe (la pile locale du composé s'en
             // souvient) — une par jour et par item, débrayable (Préférences).
-            if (_current != null && _project != null && AppSettings.DailySnapshot
-                && SnapshotStore.GuardDaily(_project, _current,
-                    _current.Kind == ItemKind.Text ? _editor.DocumentAtOpen() : null,
-                    true, AppSettings.SnapshotCap) != null)
-                OnSnapshotsChanged();
+            if (_current != null && _project != null && AppSettings.DailySnapshot) GuardDailySnapshot(_current);
             // The edited document's page count is stale (book folio offsets).
             if (_current != null)
             {
@@ -3855,6 +4261,46 @@ namespace Marabook.App
             _statsTimer.Stop();
             _statsTimer.Start();
         }
+
+        private readonly HashSet<string> _dailyPending = new HashSet<string>();
+        /// <summary>Au-delà, la capture du jour se prépare hors du fil d'interface.</summary>
+        internal const int DailyAsyncChars = 120000;
+
+        /// <summary>LA CAPTURE DU JOUR, SANS ACCROC (21/11). Elle fige l'état d'avant la première
+        /// frappe du jour : sérialiser un écrit de 250 pages prenait 0,6 s, EN PLEINE FRAPPE.
+        /// Pour un long écrit, la copie d'avant (un point d'annulation, que plus rien ne modifie)
+        /// est sérialisée sur un autre fil, puis rangée au retour. Un écrit ordinaire reste
+        /// capturé sur-le-champ, comme avant.</summary>
+        private void GuardDailySnapshot(BinderItem item)
+        {
+            if (item.Kind != ItemKind.Text || SnapshotStore.HasToday(_project, item.Id, null) || _dailyPending.Contains(item.Id)) return;
+            var atOpen = _editor.DocumentAtOpen();
+            var project = _project;
+            var size = 0;
+            if (atOpen != null) foreach (var paragraph in atOpen.Paragraphs) size += PivotEdit.FlatLength(paragraph);
+            if (atOpen == null || size < DailyAsyncChars || _launch.Probe && !DailyAsyncInProbe)
+            {
+                if (SnapshotStore.GuardDaily(project, item, atOpen, true, AppSettings.SnapshotCap) != null) OnSnapshotsChanged();
+                return;
+            }
+            _dailyPending.Add(item.Id);
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                Snapshot prepared = null;
+                try { prepared = SnapshotStore.Prepare(item, atOpen, "", SnapshotOrigin.Daily); }
+                catch (Exception) { }
+                Avalonia.Threading.Dispatcher.UIThread.Post(delegate
+                {
+                    _dailyPending.Remove(item.Id);
+                    if (prepared == null || !ReferenceEquals(project, _project) || project.FindById(item.Id) == null) return;
+                    if (SnapshotStore.HasToday(project, item.Id, null)) return;
+                    if (SnapshotStore.Commit(project, prepared, AppSettings.SnapshotCap)) OnSnapshotsChanged();
+                });
+            });
+        }
+
+        /// <summary>Sonde : jouer la capture hors fil même en sonde (elle y est sinon immédiate, pour les étapes qui la lisent aussitôt).</summary>
+        internal bool DailyAsyncInProbe;
 
         private void OnSynopsisChanged(object sender, TextChangedEventArgs e)
         {
@@ -3876,6 +4322,10 @@ namespace Marabook.App
         /// ever swallowing a text undo/redo into the (often empty) Pile stack.</summary>
         private async void DoUndo()
         {
+            // L'outil de l'Atelier d'abord (25/12) : Chop-Chop annule son dernier geste sur les pages.
+            var tool = _atelierView == null ? null : _atelierView.UndoOwner;
+            if (tool != null && tool.CanUndo) { tool.Undo(); RefreshHistoryMenu(); return; }
+            if (SplitOpen && _split.HasKeyboard && _split.TryUndo()) return; // le clavier est dans le volet scindé : c'est lui qu'on annule (21/11)
             if (_editor.IsVisible && _editor.TryUndo()) return;
             if (_sheetView.IsVisible && _sheetView.TryUndo()) return;
             if (!_history.CanUndo) return;
@@ -3890,17 +4340,65 @@ namespace Marabook.App
                 if (answer != MessageResult.Yes) return;
                 if (!_history.CanUndo) return;
             }
+            var undoing = _history.PeekUndo;
             _history.Undo();
             AfterHistoryJump();
+            NotifyHistoryStep(true, UndoNature.Of(undoing), null);
         }
 
         private void DoRedo()
         {
+            var tool = _atelierView == null ? null : _atelierView.UndoOwner;
+            if (tool != null && tool.CanRedo) { tool.Redo(); RefreshHistoryMenu(); return; }
+            if (SplitOpen && _split.HasKeyboard && _split.TryRedo()) return;
             if (_editor.IsVisible && _editor.TryRedo()) return;
             if (_sheetView.IsVisible && _sheetView.TryRedo()) return;
             if (!_history.CanRedo) return;
+            var redoing = _history.PeekRedo;
             _history.Redo();
             AfterHistoryJump();
+            NotifyHistoryStep(false, UndoNature.Of(redoing), null);
+        }
+
+        /// <summary>CE QU'UN CTRL+Z VIENT DE RENDRE (30/11, Rémi) : dès qu'il ne
+        /// s'agit pas du texte qu'on a sous les yeux — une suppression, une
+        /// mise en forme, un réglage, un signalement ignoré — une notification
+        /// dit quoi, pour qu'on ne défasse pas à la chaîne sans le savoir. Une
+        /// seule à la fois : la suivante remplace la précédente. Sans son.</summary>
+        private void NotifyHistoryStep(bool undone, string label, string detail)
+        {
+            if (string.IsNullOrEmpty(label)) return;
+            LastHistoryNoticeForProbe = (undone ? "Annulé : " : "Rétabli : ") + label;
+            for (var i = _toastHost.Children.Count - 1; i >= 0; i--)
+                if (Equals(_toastHost.Children[i].Tag, "toast-history")) _toastHost.Children.RemoveAt(i);
+            ShowToast(null, undone ? "Annulé" : "Rétabli", label, detail, 4, false);
+            if (_toastHost.Children.Count > 0) _toastHost.Children[_toastHost.Children.Count - 1].Tag = "toast-history";
+        }
+
+        internal string LastHistoryNoticeForProbe;
+        internal void DoUndoForProbe() { DoUndo(); }
+        /// <summary>Sonde : le menu Édition s'ouvre ; « Annuler » et « Rétablir » y sont-ils actifs ?</summary>
+        internal bool[] EditMenuOpenedForProbe()
+        {
+            _editMenu.RaiseEvent(new RoutedEventArgs(MenuItem.SubmenuOpenedEvent));
+            return new[] { _undoMenu.IsEnabled, _redoMenu.IsEnabled };
+        }
+        /// <summary>Sonde : l'historique du PROJET a un geste à rétablir (laissé, parfois, par une sonde jouée avant).</summary>
+        internal bool ProjectRedoForProbe { get { return _history.CanRedo; } }
+        internal void RefreshShortcutsForProbe() { RefreshShortcuts(); }
+        internal int ToastsForProbe { get { return _toastHost.Children.Count; } }
+        internal void ClearToastsForProbe() { _toastHost.Children.Clear(); }
+        internal SearchPanel SearchPanelForProbe { get { return _searchPanel; } }
+        internal void SetCalmForProbe(bool calm) { SetCalmMode(calm); }
+        internal void DoRedoForProbe() { DoRedo(); }
+        internal int HistoryToastsForProbe
+        {
+            get
+            {
+                var count = 0;
+                foreach (var child in _toastHost.Children) if (Equals(child.Tag, "toast-history")) count++;
+                return count;
+            }
         }
 
         private void AfterHistoryJump()
@@ -3917,15 +4415,70 @@ namespace Marabook.App
             TabsPrune(); // un ajout annulé emporte son onglet (1.1.0)
         }
 
+        /// <summary>« ANNULER » ET « RÉTABLIR » DISENT CE QUE LA TOUCHE FERA (24/12, revue 2.0.0) : le menu ne
+        /// suivait que l'historique du projet, alors que DoUndo et DoRedo essaient d'abord le volet scindé,
+        /// l'éditeur, puis la fiche — « Annuler » restait grisé pendant qu'on écrivait. Les mêmes sources,
+        /// dans le même ordre.</summary>
+        private bool CanUndoNow()
+        {
+            var tool = _atelierView == null ? null : _atelierView.UndoOwner;
+            if (tool != null && tool.CanUndo) return true;
+            return (SplitOpen && _split.HasKeyboard && _split.CanUndo) || (_editor.IsVisible && _editor.CanUndo)
+                || (_sheetView.IsVisible && _sheetView.CanUndo) || _history.CanUndo;
+        }
+
+        private bool CanRedoNow()
+        {
+            var tool = _atelierView == null ? null : _atelierView.UndoOwner;
+            if (tool != null && tool.CanRedo) return true;
+            return (SplitOpen && _split.HasKeyboard && _split.CanRedo) || (_editor.IsVisible && _editor.CanRedo)
+                || (_sheetView.IsVisible && _sheetView.CanRedo) || _history.CanRedo;
+        }
+
+        private void RefreshHistoryMenu()
+        {
+            _undoMenu.IsEnabled = CanUndoNow();
+            _redoMenu.IsEnabled = CanRedoNow();
+        }
+
         private void OnHistoryChanged()
         {
-            _undoMenu.IsEnabled = _history.CanUndo;
-            _redoMenu.IsEnabled = _history.CanRedo;
+            RefreshHistoryMenu();
             ScheduleAchievementCheck(); // états, épingles, fiches, plans…
+        }
+
+        private DispatcherTimer _sectionsTimer;
+
+        /// <summary>LES AGRÉGATS RESTÉS À L'ÉCRAN (24/12, Rémi) : la liste d'un agrégat se calcule à l'affichage de sa
+        /// fiche. Une fiche qui RESTE affichée — épinglée au rail, dans le volet scindé, ou au centre pendant qu'on
+        /// écrit dans le volet — ne se réaffiche pas : toute modification du projet la fait donc recalculer, un
+        /// instant après la dernière frappe (rien ne se passe si aucune fiche montrée ne porte d'agrégat).</summary>
+        private void TouchSections()
+        {
+            var pinned = _sidePin != null && _sidePin.Kind == ItemKind.Sheet && _pinnedHost != null && _pinnedHost.IsVisible && _sidePin.Document != null
+                && SheetSections.Find(_sidePin.Document.ToPlainText() ?? "").Count > 0;
+            var shown = (_sheetView != null && _sheetView.IsVisible && _sheetView.HasSections) || (SplitOpen && _split.SheetHasSections);
+            if (!pinned && !shown) return;
+            if (_sectionsTimer == null)
+            {
+                _sectionsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
+                _sectionsTimer.Tick += delegate { _sectionsTimer.Stop(); RefreshShownSections(); };
+            }
+            _sectionsTimer.Stop();
+            _sectionsTimer.Start();
+        }
+
+        internal void RefreshShownSections()
+        {
+            if (_project == null) return;
+            if (_sidePin != null && _sidePin.Kind == ItemKind.Sheet) RefreshSidePin();
+            if (_sheetView != null && _sheetView.IsVisible) _sheetView.RefreshSections();
+            if (SplitOpen) _split.RefreshSections();
         }
 
         private void MarkDirty()
         {
+            TouchSections();
             if (_graphView != null) _graphView.Stale = true; // le graphe se recalculera à sa prochaine ouverture (28/10)
             _recoveryDirty = true; // le secours suit chaque modification (18/09)
             if (_dirty) return;
@@ -3936,23 +4489,77 @@ namespace Marabook.App
 
         // ============================================================= import / export
 
-        private const string DocumentExportFilter =
-            "Document Word (*.docx)|*.docx|Document OpenDocument (*.odt)|*.odt|" +
-            "Texte enrichi (*.rtf)|*.rtf|Markdown (*.md)|*.md|Texte brut (*.txt)|*.txt";
         private const string DocumentImportFilter =
-            "Documents (*.docx;*.odt;*.rtf;*.md;*.txt;*.doc;*.gdoc)|*.docx;*.odt;*.rtf;*.md;*.txt;*.doc;*.gdoc|" +
+            "Documents (*.docx;*.odt;*.rtf;*.md;*.txt;*.doc;*.gdoc;*.pdf)|*.docx;*.odt;*.rtf;*.md;*.txt;*.doc;*.gdoc;*.pdf|" +
             "Tous les fichiers (*.*)|*.*";
 
         private async void ImportDocuments()
         {
             var dialogPaths = await Ui.PickOpenFiles(this, "", DocumentImportFilter);
             if (dialogPaths == null || dialogPaths.Length == 0) return;
-            ImportDocumentFiles(_binder.CurrentContainer(), dialogPaths, true);
+            var container = _binder.CurrentContainer();
+            dialogPaths = await PreparePdfImport(dialogPaths);
+            if (dialogPaths.Length == 0) return;
+            ImportDocumentFiles(container, dialogPaths, true);
+        }
+
+        // ---------------------------------------------------------------- l'import PDF (21/11)
+
+        private static bool IsPdfPath(string path) { return System.IO.Path.GetExtension(path ?? "").ToLowerInvariant() == ".pdf"; }
+
+        /// <summary>Sonde : la réponse à la question « télécharger PdfPig ? » sans fenêtre (null = la poser).</summary>
+        internal bool? PdfPigAnswerForProbe;
+        /// <summary>Sonde : une archive locale à installer au lieu du téléchargement.</summary>
+        internal string PdfPigPackageForProbe;
+        internal string LastPdfPromptForProbe;
+        private readonly List<string> _pdfImportNotes = new List<string>();
+
+        /// <summary>AVANT D'IMPORTER UN PDF (21/11, Rémi) : PdfPig, la
+        /// bibliothèque qui les lit, n'est pas livrée avec Marabook. Si elle
+        /// manque, on le DIT et on demande ; sur un oui, elle est téléchargée
+        /// depuis NuGet, vérifiée, installée, puis l'import continue. Sur un
+        /// non (ou un échec), les PDF sont retirés du lot, le reste s'importe.</summary>
+        private async Task<string[]> PreparePdfImport(string[] paths)
+        {
+            var any = false;
+            foreach (var path in paths) if (IsPdfPath(path)) any = true;
+            if (!any || PdfPigBridge.Installed) return paths;
+            var others = new List<string>();
+            foreach (var path in paths) if (!IsPdfPath(path)) others.Add(path);
+            LastPdfPromptForProbe = Exchange.PdfPigPackage.Prompt;
+            var accepted = PdfPigAnswerForProbe ?? (await MessageDialog.Show(this, Exchange.PdfPigPackage.Prompt, "Importer un PDF", MessageButtons.YesNo, MessageIcon.Question) == MessageResult.Yes);
+            if (!accepted) return others.ToArray();
+            ShowToast(null, "Import PDF", "Téléchargement de PdfPig…", Exchange.PdfPigPackage.DownloadMegabytes + " Mo depuis " + Exchange.PdfPigPackage.Host + " — l'import suivra.", 8);
+            var local = PdfPigPackageForProbe;
+            var problem = await Task.Run(delegate { return local != null ? Task.FromResult(PdfPigBridge.InstallFromFile(local)) : PdfPigBridge.DownloadAndInstall(); });
+            if (problem != null)
+            {
+                if (PdfPigAnswerForProbe == null) await MessageDialog.Show(this, problem, "Importer un PDF", MessageButtons.OK, MessageIcon.Warning);
+                else ShowToast(null, "Import PDF", null, problem, 5);
+                return others.ToArray();
+            }
+            ShowToast(null, "Import PDF", "PdfPig est installée", "Version " + Exchange.PdfPigPackage.Version + ", vérifiée. Les prochains PDF s'importeront sans rien télécharger.", 5);
+            return paths;
+        }
+
+        /// <summary>Le lot déposé à la souris : même question avant, si un PDF en fait partie.</summary>
+        private async void ImportDocumentsPrepared(BinderItem container, string[] paths, bool select)
+        {
+            paths = await PreparePdfImport(paths);
+            if (paths.Length > 0) ImportDocumentFiles(container, paths, select);
+        }
+
+        internal List<string> LastSkippedImagesForProbe = new List<string>();
+
+        internal async Task ImportDocumentsForProbe(BinderItem container, string[] paths)
+        {
+            paths = await PreparePdfImport(paths);
+            if (paths.Length > 0) ImportDocumentFiles(container, paths, false);
         }
 
         /// <summary>Les extensions que « Importer des documents » sait lire —
         /// les mêmes pour le glisser-déposer (29/09).</summary>
-        private static readonly string[] DocumentExtensions = { ".docx", ".odt", ".rtf", ".md", ".markdown", ".txt", ".doc", ".gdoc" };
+        private static readonly string[] DocumentExtensions = { ".docx", ".odt", ".rtf", ".md", ".markdown", ".txt", ".doc", ".gdoc", ".pdf" };
 
         public static bool IsDocumentPath(string path)
         {
@@ -3980,13 +4587,13 @@ namespace Marabook.App
             var others = new List<string>();
             foreach (var path in paths)
                 (IsDocumentPath(path) ? documents : others).Add(path);
-            if (documents.Count > 0) ImportDocumentFiles(container, documents.ToArray(), false);
+            if (documents.Count > 0) ImportDocumentsPrepared(container, documents.ToArray(), false);
             if (others.Count > 0)
             {
                 var names = new List<string>();
                 foreach (var path in others) names.Add(System.IO.Path.GetFileName(path));
                 MessageDialog.Show(this,
-                    "Dans Écrits, seuls les documents s'importent par glisser-déposer (Word, LibreOffice, RTF, Markdown, texte brut). "
+                    "Dans Écrits, seuls les documents s'importent par glisser-déposer (Word, LibreOffice, RTF, Markdown, texte brut, PDF). "
                     + "Pour les autres fichiers, déposez-les dans Recherche :\n\n" + string.Join("\n", names.ToArray()),
                     AppName, MessageButtons.OK, MessageIcon.Information);
             }
@@ -4000,12 +4607,18 @@ namespace Marabook.App
             if (parent == null || paths == null || paths.Length == 0) return;
             var items = new List<BinderItem>();
             var errors = new List<string>();
+            var skippedImages = new List<string>(); // « document — 2 images EMF » (21/11)
+            _pdfImportNotes.Clear();
             foreach (var path in paths)
             {
                 var name = System.IO.Path.GetFileNameWithoutExtension(path);
+                var skipped = new List<string>();
                 try
                 {
+                    Exchange.ImportedImages.SkippedSink = skipped.Add;
                     var document = ImportOneDocument(path);
+                    Exchange.ImportedImages.SkippedSink = null;
+                    if (skipped.Count > 0) skippedImages.Add("« " + System.IO.Path.GetFileName(path) + " » — " + Exchange.ImportedImages.Describe(skipped));
                     if (document == null) continue; // .gdoc guidance already shown
                     items.Add(new BinderItem { Kind = ItemKind.Text, Title = name, Document = document });
                 }
@@ -4013,7 +4626,9 @@ namespace Marabook.App
                 {
                     errors.Add(name + " — " + error.Message);
                 }
+                finally { Exchange.ImportedImages.SkippedSink = null; }
             }
+            LastSkippedImagesForProbe = skippedImages;
             if (items.Count > 0)
             {
                 _history.Run(new History.AddItemsAction(parent, items));
@@ -4021,13 +4636,20 @@ namespace Marabook.App
                 // Imports may have merged new named styles into the sheet.
                 _editor.SetStyleSheet(_project.Styles);
                 _stylesBefore = _project.Styles.Clone(); // nouvelle base, sans point d'annulation (28/09)
-                _sheetView.SetStyleSheet(_project.Styles);
+                _sheetView.SetStyleSheet(_project.Styles); SplitReload();
                 if (select) _binder.SelectItem(items[items.Count - 1].Id);
                 else { _binder.Rebuild(); RefreshOpenCorkboards(); UpdateInspector(); }
             }
             if (errors.Count > 0)
                 MessageDialog.Show(this, "Documents non importés :\n\n" + string.Join("\n", errors.ToArray()),
                     AppName, MessageButtons.OK, MessageIcon.Warning);
+            // Les images que l'import n'a pas pu reprendre (EMF, WMF, SVG…) : dites, avec le remède (21/11).
+            if (skippedImages.Count > 0 && !_launch.Probe)
+                MessageDialog.Show(this, "Images non reprises à l'import :\n\n" + string.Join("\n", skippedImages.ToArray()) + "\n\n" + Exchange.ImportedImages.SkippedAdvice,
+                    AppName, MessageButtons.OK, MessageIcon.Information);
+            // Un PDF importé dit ce qui a été DÉDUIT de sa mise en page (21/11) : l'auteur sait quoi relire.
+            if (_pdfImportNotes.Count > 0)
+                ShowToast(null, _pdfImportNotes.Count > 1 ? "PDF importés" : "PDF importé", null, string.Join("\n", _pdfImportNotes.ToArray()), 9);
             // Les personnages du texte importé (b49) : proposés, jamais imposés — ni proposés sans fiches (profil, 1.1.0).
             if (items.Count > 0 && Profiles.Enabled(Profiles.Sheets))
                 OfferCharacters(items, items.Count == 1 ? items[0].Title : items.Count + " documents importés", false);
@@ -4045,6 +4667,14 @@ namespace Marabook.App
             if (ext == ".txt") return TextDocument.FromPlainText(File.ReadAllText(path));
             if (ext == ".doc")
                 return Exchange.Docx.Import(Exchange.ExternalBridge.DocToDocx(path), _project.Styles, _project);
+            if (ext == ".pdf")
+            {
+                // PdfPig lit les mots, Marabook refait les paragraphes (21/11) ; un PDF scanné n'a rien à lire.
+                var imported = PdfPigBridge.Import(path);
+                if (imported.NoText) throw new InvalidOperationException(Exchange.PdfImport.Summary(imported));
+                _pdfImportNotes.Add(System.IO.Path.GetFileName(path) + " : " + Exchange.PdfImport.Summary(imported));
+                return imported.Document;
+            }
             if (ext == ".gdoc")
             {
                 MessageDialog.Show(this, Exchange.ExternalBridge.GdocGuidance,
@@ -4052,6 +4682,118 @@ namespace Marabook.App
                 return null;
             }
             throw new InvalidOperationException("format non pris en charge (" + ext + ")");
+        }
+
+        /// <summary>L'OBJECTIF JOURNALIER (04/12, Rémi) : il a quitté le Journal pour une fenêtre à lui,
+        /// ouverte par « Régler l'objectif » de l'Accueil.</summary>
+        private async void ShowDailyGoal()
+        {
+            if (_project == null) return;
+            var answer = await DailyGoalDialog.Ask(this, _project.Journal.DailyGoal);
+            if (answer == null || answer.Value == _project.Journal.DailyGoal) return;
+            _project.Journal.DailyGoal = answer.Value;
+            MarkDirty();
+            if (_homeView.IsVisible) _homeView.Refresh();
+            _journalView.Refresh();
+            UpdateStats();
+        }
+
+        // ---------------------------------------------------------------- importer depuis un .plot (04/12)
+
+        private async void ImportFromPlotDialog()
+        {
+            if (_project == null) return;
+            var path = await Ui.PickOpenFile(this, "", PlotFile.OpenFilter);
+            if (path == null) return;
+            await ImportFromPlot(path, null);
+        }
+
+        /// <summary>IMPORTER DEPUIS UN .PLOT (2.0.0, 04/12, Rémi) : l'autre projet est relu du disque,
+        /// la fenêtre laisse choisir (« Tout » ou au détail) et dit les conflits, puis l'import se
+        /// fait en UNE action annulable. choose = la sonde, qui coche à la place de la fenêtre.</summary>
+        internal async Task<PlotImport.Outcome> ImportFromPlot(string path, Action<PlotImport> choose)
+        {
+            if (_project == null) return null;
+            if (_path != null && PlotTiles.SamePath(path, _path))
+            {
+                if (choose == null) await MessageDialog.Show(this, "C'est le projet ouvert : il n'a rien à s'importer à lui-même.", "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Information);
+                return null;
+            }
+            Project source = null;
+            Exception failure = null;
+            var warnings = new List<string>();
+            _busy.Begin();
+            try { source = await Task.Run(delegate { return PlotFile.Load(path, warnings); }); }
+            catch (Exception error) { failure = error; }
+            finally { _busy.End(); }
+            if (failure != null || source == null)
+            {
+                if (choose == null) await MessageDialog.Show(this, "Ce fichier n'a pas pu être lu : " + (failure == null ? "il est vide." : failure.Message), "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Warning);
+                return null;
+            }
+            if (source.ReadOnlyNewerFormat)
+            {
+                if (choose == null) await MessageDialog.Show(this, "Ce projet a été enregistré par un Marabook plus récent : mettez Marabook à jour pour en importer des éléments.", "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Warning);
+                return null;
+            }
+            var import = new PlotImport(source, _project);
+            var name = System.IO.Path.GetFileNameWithoutExtension(path);
+            if (choose != null) choose(import);
+            else
+            {
+                var any = import.Sections().Count > 0;
+                foreach (var frame in PlotImport.Frames) if (import.FrameCount(frame) > 0) any = true;
+                if (!any)
+                {
+                    await MessageDialog.Show(this, "« " + name + " » n'a rien que ce projet n'ait déjà.", "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Information);
+                    return null;
+                }
+                if (!await PlotImportDialog.Show(this, import, name)) return null;
+            }
+            if (!import.HasSelection) return null;
+            CommitCurrentForImport();
+            PlotImport.Outcome outcome = null;
+            _busy.Run(delegate { outcome = import.Apply(); });
+            if (outcome == null || outcome.Empty)
+            {
+                if (choose == null) await MessageDialog.Show(this, "Rien à importer : tout était déjà dans ce projet.", "Importer depuis un .plot", MessageButtons.OK, MessageIcon.Information);
+                return outcome;
+            }
+            _history.Run(new History.PlotImportAction(outcome)); // OnHistoryApplied rafraîchit tout
+            if (choose == null)
+            {
+                var lines = new List<string> { outcome.Summary };
+                foreach (var note in outcome.Notes) lines.Add(note.Text);
+                lines.Add(Ui.ActionKeys("undo") + " annule tout l'import d'un coup.");
+                var warned = outcome.Notes.Exists(delegate(PlotImport.Note note) { return note.Warning; });
+                await MessageDialog.Show(this, string.Join("\n\n", lines.ToArray()), "Importer depuis un .plot", MessageButtons.OK, warned ? MessageIcon.Warning : MessageIcon.Information);
+            }
+            return outcome;
+        }
+
+        /// <summary>Ce qui est en cours de frappe rejoint le modèle avant que l'import ne le lise.</summary>
+        private void CommitCurrentForImport()
+        {
+            try { CommitActive(); }
+            catch (Exception) { }
+        }
+
+        /// <summary>Un import depuis un .plot vient d'être posé, défait ou refait : tout ce qui montre
+        /// le projet suit — la Pile, les styles, les polices, les fiches, les frises, les cartes.</summary>
+        private void AfterPlotImport(PlotImport.Outcome outcome)
+        {
+            MarkDirty();
+            _project.ForgetIndex();
+            if (outcome.FontsChanged) ProjectFontStore.Use(_project);
+            if (outcome.StylesChanged) ApplyStyleSheet();
+            ApplyFontSubstitutions();
+            RefreshFontAlert();
+            RefreshOpenCorkboards();
+            if (_sheetLibrary.IsVisible) _sheetLibrary.Refresh();
+            if (_dictionaryView.IsVisible) _dictionaryView.Refresh();
+            RefreshTimelineViews();
+            RefreshMapViews();
+            UpdateInspector();
         }
 
         private async void ImportScrivener()
@@ -4066,7 +4808,7 @@ namespace Marabook.App
                 _dirty = true; // freshly migrated, not yet saved as .plot
                 UpdateTitle();
                 MessageDialog.Show(this,
-                    "Projet Scrivener importé. Pensez à l'enregistrer au format .plot (" + Ui.Keys("Ctrl+S") + ").",
+                    "Projet Scrivener importé. Pensez à l'enregistrer au format .plot (" + Ui.ActionKeys("save") + ").",
                     AppName, MessageButtons.OK, MessageIcon.Information);
             }
             catch (Exception error)
@@ -4076,79 +4818,9 @@ namespace Marabook.App
             }
         }
 
-        private void ExportCurrentItem()
-        {
-            CommitActive();
-            TextDocument document = null;
-            if (_current != null && _current.Kind == ItemKind.Text) document = _current.Document;
-            else if (_current != null && _current.Kind == ItemKind.Sheet) document = _current.Document;
-            if (document == null)
-            {
-                MessageDialog.Show(this, "Sélectionnez d'abord un écrit (ou une fiche) à exporter.",
-                    AppName, MessageButtons.OK, MessageIcon.Information);
-                return;
-            }
-            ExportDocument(document, _current.Title);
-        }
-
-        /// <summary>Export from a corkboard card's ⋮ menu.</summary>
-        private void ExportItem(BinderItem item)
-        {
-            if (item == null || (item.Kind != ItemKind.Text && item.Kind != ItemKind.Sheet)) return;
-            CommitActive();
-            ExportDocument(item.Document, item.Title);
-        }
-
-        private async void CompileManuscript()
-        {
-            CommitActive();
-            var request = await CompileDialog.Show(this, _project);
-            if (request == null) return;
-            var manuscript = Exchange.Compiler.Build(_project, request.Root, request.Options);
-            ExportDocument(manuscript, _project.Name, request.Root);
-        }
-
-        /// <summary>scope : l'élément dont le séparateur de scène fait foi (la
-        /// racine compilée) — sinon l'élément ouvert (revue 22/09).</summary>
-        private async void ExportDocument(TextDocument document, string defaultName, BinderItem scope = null)
-        {
-            var dialogPath = await Ui.PickSaveFile(this, "", DocumentExportFilter, SafeFileName(defaultName));
-            if (dialogPath == null) return;
-            // Les [[liens]] restent dans l'application (18/09) : à l'export,
-            // les marques tombent, les mots restent tels quels.
-            document = Links.Strip(document);
-            var path = dialogPath;
-            try
-            {
-                var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
-                var exportStyles = _project.Styles.EffectiveFor(scope ?? _current); // le séparateur du livre (22/09)
-                var commentsAuthor = Defaults.Or(_project.Author, Defaults.Author); // Préférences › Auteur (22/09)
-                if (ext == ".docx") Exchange.Docx.Export(document, exportStyles, path, _project.Page, commentsAuthor, _project); // annotations → commentaires Word (b49), images ancrées (0.50.0)
-                else if (ext == ".odt")
-                    Exchange.Odt.Export(Exchange.Compiler.FlattenLists(document), exportStyles, path);
-                else if (ext == ".rtf")
-                    Exchange.Rtf.Export(Exchange.Compiler.FlattenRules(document), exportStyles, path, _project);
-                else if (ext == ".md")
-                    File.WriteAllText(path, Exchange.MarkdownExchange.Export(document), new System.Text.UTF8Encoding(false));
-                else
-                    File.WriteAllText(path, Exchange.Compiler.FlattenLists(document).ToPlainText(),
-                        new System.Text.UTF8Encoding(false));
-                MessageDialog.Show(this, "Export terminé :\n" + path,
-                    AppName, MessageButtons.OK, MessageIcon.Information);
-            }
-            catch (Exception error)
-            {
-                MessageDialog.Show(this, "Export impossible :\n" + error.Message,
-                    AppName, MessageButtons.OK, MessageIcon.Error);
-            }
-        }
-
         private static string SafeFileName(string name)
         {
-            var sb = new System.Text.StringBuilder();
-            foreach (var c in name)
-                sb.Append(Array.IndexOf(System.IO.Path.GetInvalidFileNameChars(), c) >= 0 ? '_' : c);
-            return sb.Length == 0 ? "document" : sb.ToString();
+            return Persistence.FileNames.Clean(name, "document");
         }
 
         // ============================================================= styles
@@ -4177,7 +4849,7 @@ namespace Marabook.App
             GlobalStyles.Push(_project);
             _editor.SetStyleSheet(_project.Styles);
             _editor.Reload();
-            _sheetView.SetStyleSheet(_project.Styles);
+            _sheetView.SetStyleSheet(_project.Styles); SplitReload();
             _sheetView.ReloadBody();
         }
 
@@ -4275,6 +4947,12 @@ namespace Marabook.App
             {
                 name = _current.Title;
                 if (_current.Page != null) setup = _current.Page;
+                // Une fiche qui porte un agrégat s'imprime avec sa liste, figée (24/12, Rémi) — jamais avec sa marque.
+                if (_current.Kind == ItemKind.Sheet && _current.Document != null)
+                {
+                    var source = _current.Document.ToPlainText() ?? "";
+                    if (SheetSections.Find(source).Count > 0) return Links.Strip(TextDocument.FromPlainText(SheetSections.Expand(source, _project, _current)));
+                }
                 return Links.Strip(_current.Document); // marques de [[liens]] retirées (18/09)
             }
             if (_current != null && _current.IsContainer)
@@ -4348,11 +5026,6 @@ namespace Marabook.App
             return _current != null && (_current.Kind == ItemKind.Text || _current.Kind == ItemKind.Book);
         }
 
-        private void ExportEpubCurrent()
-        {
-            if (TextOrBookActive()) ExportEpub(_current);
-        }
-
         // ---------------------------------------------------------------- l'Encyclopédie (31/10)
 
         private void ExportEncyclopediaAll()
@@ -4388,7 +5061,22 @@ namespace Marabook.App
             try
             {
                 if (System.IO.File.Exists(folder)) throw new InvalidOperationException("un fichier porte déjà ce nom — choisissez un autre nom de dossier.");
-                var document = Exchange.Encyclopedia.Build(_project, answer.Selection, answer.Options, AppSettings.Lexicon);
+                if (EncyclopediaOptions.IsData(answer.Options.Format))
+                {
+                    // 21/11 — les fiches en données : Markdown (un fichier par fiche) ou CSV (un tableau par catégorie).
+                    var data = Exchange.Encyclopedia.Build(_project, answer.Selection, Exchange.SheetData.DataOptions(answer.Options), AppSettings.Lexicon);
+                    var markdown = answer.Options.Format == EncyclopediaOptions.FormatMarkdown;
+                    var files = markdown ? Exchange.SheetData.WriteMarkdown(folder, data) : Exchange.SheetData.WriteCsv(folder, data);
+                    ShowToast(null, markdown ? "Fiches exportées en Markdown" : "Fiches exportées en CSV", data.Title,
+                        data.SheetCount + (data.SheetCount > 1 ? " fiches" : " fiche") + " — " + files.Count + (files.Count > 1 ? " fichiers" : " fichier") + " dans " + folder, 6);
+                    if (answer.Options.OpenAfter)
+                    {
+                        try { AppPlatform.OpenWithShell(folder); }
+                        catch { }
+                    }
+                    return;
+                }
+                var document = Exchange.Encyclopedia.Build(_project, answer.Selection, Skin.DressExport(answer.Options), AppSettings.Lexicon); // au skin de l'application (21/11)
                 var written = Exchange.HtmlEncyclopedia.Write(folder, document, _project);
                 ShowToast(null, "Encyclopédie exportée", document.Title,
                     document.SheetCount + (document.SheetCount > 1 ? " fiches" : " fiche") + (document.Lexicon.Count > 0 ? ", le Lexique" : "") + " — " + written.Count + " fichiers dans " + folder, 6);
@@ -4416,63 +5104,16 @@ namespace Marabook.App
         }
 
         /// <summary>Sonde : toutes les fiches, options d'office, dans ce dossier ; rend le nombre de fichiers écrits.</summary>
+        internal int ExportSheetDataForProbe(string folder, bool markdown)
+        {
+            var data = Exchange.Encyclopedia.Build(_project, Exchange.EncyclopediaSelection.All(), Exchange.SheetData.DataOptions(Exchange.Encyclopedia.DefaultOptions(_project)), AppSettings.Lexicon);
+            return (markdown ? Exchange.SheetData.WriteMarkdown(folder, data) : Exchange.SheetData.WriteCsv(folder, data)).Count;
+        }
+
         internal int ExportEncyclopediaForProbe(string folder)
         {
-            var document = Exchange.Encyclopedia.Build(_project, Exchange.EncyclopediaSelection.All(), Exchange.Encyclopedia.DefaultOptions(_project), AppSettings.Lexicon);
+            var document = Exchange.Encyclopedia.Build(_project, Exchange.EncyclopediaSelection.All(), Skin.DressExport(Exchange.Encyclopedia.DefaultOptions(_project)), AppSettings.Lexicon);
             return Exchange.HtmlEncyclopedia.Write(folder, document, _project).Count;
-        }
-
-        /// <summary>« Créer un EPUB » : le plan (écrits, pages dynamiques
-        /// écartées, couverture), le dialogue (titre pré-rempli, métadonnées,
-        /// couverture), le fichier « Titre.epub », et le dossier ouvert.</summary>
-        private async void ExportEpub(BinderItem root)
-        {
-            if (root == null || _project == null) return;
-            CommitActive();
-            var plan = Exchange.Epub.Plan(_project, root);
-            if (plan.Chapters.Count == 0)
-            {
-                MessageDialog.Show(this, "Rien à mettre dans l'EPUB : le livre n'a aucun écrit.", "EPUB", MessageButtons.OK, MessageIcon.Information);
-                return;
-            }
-            var answer = await EpubExportDialog.Ask(this, plan, Exchange.Epub.DefaultOptions(_project, root));
-            if (answer == null) return;
-            var options = answer.Options;
-            var openFolder = answer.OpenFolder;
-            var title = options.Title.Length > 0 ? options.Title : root.Title;
-            var dialogPath = await Ui.PickSaveFile(this, "Créer l'EPUB", "EPUB (*.epub)|*.epub", SafeFileName(title) + ".epub");
-            if (dialogPath == null) return;
-            try
-            {
-                Exchange.Epub.Write(dialogPath, _project, plan, options);
-                UnlockAchievement(Achievements.GenZ); // « Gen Zer »
-                if (openFolder)
-                {
-                    try { AppPlatform.RevealInFolder(dialogPath); }
-                    catch { }
-                }
-            }
-            catch (Exception error)
-            {
-                MessageDialog.Show(this, "EPUB impossible : " + error.Message, "EPUB", MessageButtons.OK, MessageIcon.Warning);
-            }
-        }
-
-        private async void ExportPdf()
-        {
-            string name;
-            PageSetup setup;
-            var document = BuildPrintable(out name, out setup);
-            if (document == null) return;
-            var decor = _current != null && _current.Kind == ItemKind.Text
-                ? PageDecor.For(_current, _project) : null;
-            var offset = _current != null && _current.Kind == ItemKind.Text
-                ? ComputeFolioOffset(_current) : 0;
-            var options = await PdfExportDialog.Ask(this, name, false, 0,
-                delegate(Print.PdfExportOptions o)
-                { return PreviewPdf(document, setup, name, o, decor, offset); });
-            if (options == null) return;
-            WritePdf(document, setup, name, options, decor, offset);
         }
 
         /// <summary>Le BAT dans l'aperçu (4b-3) : produit le PDF EXACT dans un
@@ -4512,16 +5153,9 @@ namespace Marabook.App
         {
             var book = item.EnclosingBook();
             if (book == null || book.Book == null || book == item) return 0;
-            var texts = new List<BinderItem>();
-            CollectBookTexts(book, texts);
-            var offset = 0;
-            foreach (var text in texts)
-            {
-                if (text == item) return offset;
-                offset += PageCountOf(text);
-                if (offset % 2 == 1) offset++; // le prochain document ouvre un recto
-            }
-            return 0; // item not found (moved?): behave like a standalone doc
+            // Le compte vit dans le modèle (BookFlow.FolioOffset, 02/12) : un écrit hors pagination
+            // (chapitrage) ne le fait pas avancer. Écrit introuvable (déplacé ?) : 0, comme un document seul.
+            return BookFlow.FolioOffset(book, item, PageCountOf);
         }
 
         private static void CollectBookTexts(BinderItem root, List<BinderItem> texts)
@@ -4573,6 +5207,64 @@ namespace Marabook.App
         internal void UnifyForProbe(BinderItem text) { UnifyChapter(text); }
         internal int ChapterOddEndForProbe(BinderItem text) { return ChapterOddEnd(text); }
         internal bool UndoForProbe() { if (!_history.CanUndo) return false; _history.Undo(); return true; }
+
+        /// <summary>LES ILLUSTRATIONS D'UN LIVRE (B3 bis, 05/12) : chaque image
+        /// à légende ou numérotée de ses écrits, dans l'ordre du texte, avec
+        /// le folio de la page où la composition la pose. Les figures se
+        /// numérotent à la suite d'un écrit à l'autre (ImageFigures).</summary>
+        private List<ExtraPages.FigureEntry> CollectFigures(BinderItem book)
+        {
+            var entries = new List<ExtraPages.FigureEntry>();
+            var texts = new List<BinderItem>();
+            BookFlow.Texts(book, texts);
+            var figure = 0;
+            foreach (var text in texts)
+            {
+                if (text.Document == null || ExtraPages.IsDynamic(text)) continue;
+                var any = false;
+                foreach (var paragraph in text.Document.Paragraphs)
+                    foreach (var run in paragraph.Runs)
+                        if (run.ImageId != null && run.Image != null && run.Image.HasCaption) any = true;
+                if (!any) continue;
+                try
+                {
+                    var engine = new Print.CompositionEngine(Links.Strip(text.Document), _project.Styles.EffectiveFor(text),
+                        BookInfo.CountingPageFor(text, _project), _project, true, new AvaloniaFontEngine());
+                    engine.FigureOffset = figure;
+                    engine.ComposeAll();
+                    var folioOffset = text.OffPagination ? -1 : ComputeFolioOffset(text);
+                    var seen = new HashSet<TextRun>();
+                    for (var k = 0; k < engine.Current.Pages.Count; k++)
+                        foreach (var image in engine.Current.Pages[k].Images)
+                        {
+                            var layout = image.Run.Image;
+                            if (layout == null || !layout.HasCaption || !seen.Add(image.Run)) continue;
+                            var label = layout.CaptionText(image.Figure);
+                            if (label.Length == 0) continue; // un crédit seul n'entre pas dans la table
+                            entries.Add(new ExtraPages.FigureEntry
+                            {
+                                Label = label,
+                                Credit = layout.Credit,
+                                Folio = folioOffset < 0 ? 0 : folioOffset + k + 1
+                            });
+                        }
+                }
+                catch { }
+                figure += ImageFigures.Count(text.Document);
+            }
+            return entries;
+        }
+
+        internal List<ExtraPages.FigureEntry> CollectFiguresForProbe(BinderItem book) { return CollectFigures(book); }
+
+        /// <summary>Les figures numérotées des écrits qui précèdent celui-ci dans son livre.</summary>
+        private int ComputeFigureOffset(BinderItem item)
+        {
+            if (item == null) return 0;
+            var book = item.EnclosingBook();
+            if (book == null || book.Book == null || book == item) return 0;
+            return ImageFigures.Offset(book, item);
+        }
 
         private int PageCountOf(BinderItem text)
         {
@@ -4824,7 +5516,7 @@ namespace Marabook.App
             // Une page extra se place d'elle-même selon sa section (b49) :
             // liminaire en tête, page de fin après le corps, annexe en queue —
             // l'auteur la déplace ensuite à sa guise.
-            var index = item.IsExtraPage ? ExtraPages.InsertIndex(book, ExtraPages.SectionOf(item)) : -1;
+            var index = ExtraPages.SectionOf(item) != null ? ExtraPages.InsertIndex(book, ExtraPages.SectionOf(item)) : -1;
             _history.Run(new AddItemAction(book, item, index));
             if (ExtraPages.IsDynamic(item)) RegenerateDynamic(item);
             MarkDirty();
@@ -4845,9 +5537,15 @@ namespace Marabook.App
             BookProgress.StoryTexts(book, story); // le récit seul : ni liminaire, ni page de fin, ni annexe
             if (page.IsToc || page.ExtraKind == ExtraPages.KindToc)
             {
+                // La table suit « Afficher dans la table des matières » (chapitrage du 02/12) : tout écrit
+                // du livre qui le veut, récit ou non, dans l'ordre des pages ; hors pagination = sans numéro.
+                story.Clear();
+                var flow = new List<BinderItem>();
+                BookFlow.Texts(book, flow);
+                foreach (var text in flow) if (text.InToc) story.Add(text);
                 var entries = new List<ExtraPages.TocEntry>();
                 foreach (var text in story)
-                    entries.Add(new ExtraPages.TocEntry { Title = text.Title, Folio = ComputeFolioOffset(text) + 1 });
+                    entries.Add(new ExtraPages.TocEntry { Title = text.Title, Folio = text.OffPagination ? 0 : ComputeFolioOffset(text) + 1 });
                 ExtraPages.FillToc(page.Document, entries, lines);
             }
             else if (page.ExtraKind == ExtraPages.KindIndex)
@@ -4872,6 +5570,10 @@ namespace Marabook.App
                     if (entry.Folios.Count > 0) entries.Add(entry);
                 }
                 ExtraPages.FillIndex(page.Document, entries, lines);
+            }
+            else if (page.ExtraKind == ExtraPages.KindFigures)
+            {
+                ExtraPages.FillFigures(page.Document, CollectFigures(book), lines);
             }
             else if (page.ExtraKind == ExtraPages.KindEndnotes)
             {
@@ -5018,57 +5720,6 @@ namespace Marabook.App
                 _bookView.Load(_current, _history, _project);
         }
 
-        /// <summary>« Publier » : the whole book compiled into one PDF —
-        /// title page from its metadata, continuous pagination, its gabarit,
-        /// print-shop defaults (CMJN FOGRA39, traits de coupe, fond perdu du
-        /// livre).</summary>
-        private async void PublishBook(BinderItem book)
-        {
-            if (book == null || book.Book == null) return;
-            CommitActive();
-            // Pages dynamiques (table des matières, index, notes, glossaire) à jour avant compilation.
-            foreach (var item in _project.AllItems())
-                if (ExtraPages.IsDynamic(item) && item.EnclosingBook() == book) RegenerateDynamic(item);
-            // Pas de page de titre générée : sa personnalisation arrive — le
-            // PDF publié n'est que le contenu, chaque document sur un recto.
-            var document = CompileForPublish(book);
-            var options = await PdfExportDialog.Ask(this, book.Title, true, book.Book.BleedMm,
-                delegate(Print.PdfExportOptions o)
-                { return PreviewPdf(document, book.Book.Template, book.Title, o, null, 0, _project.Styles.EffectiveFor(book)); });
-            if (options == null) return;
-            // « Complétionniste » (12/09) : le PDF d'un livre fini à 100 %.
-            if (await WritePdf(document, book.Book.Template, book.Title, options, null, 0, _project.Styles.EffectiveFor(book)))
-            {
-                if (Achievements.IsBookComplete(_project, book)) UnlockAchievement(Achievements.Completionist);
-                if (Achievements.IsMinimalist(book)) UnlockAchievement(Achievements.Minimalist);
-            }
-        }
-
-        /// <summary>True quand le fichier a été écrit (dialogue confirmé, pas d'erreur).</summary>
-        private async Task<bool> WritePdf(TextDocument document, PageSetup setup, string name,
-            Print.PdfExportOptions options, PageDecor decor = null, int folioOffset = 0, StyleSheet styles = null)
-        {
-            var dialogPath = await Ui.PickSaveFile(this, "PDF prêt à imprimer", "PDF (*.pdf)|*.pdf", SafeFileName(name) + ".pdf");
-            if (dialogPath == null) return false;
-            try
-            {
-                var composition = Print.Composer.Compose(
-                    document, styles ?? _project.Styles.EffectiveFor(_current), setup, _project, new AvaloniaFontEngine());
-                composition.DefaultDecor = decor;
-                composition.FolioOffset = folioOffset;
-                Print.PdfWriter.Write(dialogPath, composition, options);
-                MessageDialog.Show(this, "Export terminé :\n" + dialogPath,
-                    AppName, MessageButtons.OK, MessageIcon.Information);
-                return true;
-            }
-            catch (Exception error)
-            {
-                MessageDialog.Show(this, "Export PDF impossible :\n" + error.Message,
-                    AppName, MessageButtons.OK, MessageIcon.Error);
-                return false;
-            }
-        }
-
         // ============================================================= session goal
 
         // ============================================================= sprints (b48)
@@ -5106,6 +5757,7 @@ namespace Marabook.App
             if (_homeStartPlan != null) _homeStartPlan.IsVisible = plans;
             if (!sprints && (_sprintActive || _sprintFinished)) CloseSprint();
             if (_binder != null) _binder.Rebuild();
+            RefreshUniverseLock(); // l'écran verrouillé suit le profil et le cinquième personnage (26/12)
             if (_bookView != null) _bookView.ApplyProfile();
             if (_corkboard != null) _corkboard.Refresh();
             if (_editor != null) _editor.ApplyProfile();
@@ -5126,11 +5778,17 @@ namespace Marabook.App
             if (_project == null || !Profiles.Enabled(Profiles.Sprints)) return; // profil sans sprints (1.1.0) : le raccourci se tait
             var choice = await SprintDialog.Ask(this);
             if (choice == null) return;
+            BeginSprint(choice.Minutes, choice.Goal);
+        }
+
+        /// <summary>Le sprint part : la pastille, le minuteur, la carte de l'Accueil.</summary>
+        private void BeginSprint(int minutes, int goal)
+        {
             if (_sprintActive) FinishSprint();
-            _sessionGoal = choice.Goal;
+            _sessionGoal = goal;
             _sessionBaseWords = ProjectWords();
             _sprintStart = DateTime.Now;
-            _sprintMinutes = choice.Minutes;
+            _sprintMinutes = minutes;
             _sprintActive = true;
             _sprintFinished = false;
             _sprintPill.BorderBrush = Chrome.Accent;
@@ -5149,6 +5807,8 @@ namespace Marabook.App
         private void TickSprint()
         {
             if (!_sprintActive) return;
+            // La carte de l'Accueil décompte avec la pastille (25/11) : elle restait figée au lancement.
+            if (_homeView != null && _homeView.IsVisible) _homeView.TickSprint();
             var elapsed = DateTime.Now - _sprintStart;
             var words = SprintWords();
             var culture = CultureInfo.CurrentCulture;
@@ -5215,6 +5875,13 @@ namespace Marabook.App
             _sprintFinished = false;
             if (_sprintPill != null) _sprintPill.IsVisible = false;
         }
+
+        // — Sonde (25/11) : un sprint lancé sans dialogue, reculé dans le temps, un battement du minuteur.
+        internal void BeginSprintForProbe(int minutes, int goal) { BeginSprint(minutes, goal); }
+        internal void AgeSprintForProbe(int seconds) { _sprintStart = _sprintStart.AddSeconds(-seconds); }
+        internal void TickSprintForProbe() { TickSprint(); }
+        internal void CloseSprintForProbe() { CloseSprint(); }
+        internal Border RailLockForProbe { get { return _railLock; } }
 
         private SprintStatus SprintStatusNow()
         {
@@ -5337,7 +6004,7 @@ namespace Marabook.App
         {
             if (TutorialActive) return; // le tutoriel ne débloque rien (29/10) — hors « Tour du proprio », au retour à l'accueil
             var now = DateTime.Now;
-            var facts = Achievements.Gather(_project, CachedPageCount, CachedBookPages, AppSettings.BlankSince, now);
+            var facts = Achievements.Gather(_project, CachedPageCount, CachedBookPages, AppSettings.BlankSince, now, AppSettings.Achievements.Keys);
             facts.PermanentlyDeleted = AppSettings.PermanentlyDeleted;
             facts.UsageStreak = AppSettings.UsageStreak;
             facts.PlotBytes = _lastSavedBytes;
@@ -5360,6 +6027,8 @@ namespace Marabook.App
             facts.ModuleHolds = Modules.Holding(_project); // succès des modules (DLC)
             var earned = Achievements.Earned(facts, AppSettings.Achievements.Keys);
             foreach (var id in earned) UnlockAchievement(id);
+            // Les succès secrets à condition : ceux qui débloquent un skin (25/11).
+            foreach (var id in Achievements.SecretsEarned(facts, AppSettings.Achievements.Keys)) UnlockAchievement(id);
         }
 
         /// <summary>Le compte de pages déjà mesuré d'un écrit (cache du batch
@@ -5460,7 +6129,7 @@ namespace Marabook.App
         private void ShowAchievementToast(Achievement achievement)
         {
             var badge = AchievementBadge.Build(achievement, true, 48);
-            ShowToast(badge, "Succès débloqué", achievement.Name, achievement.Description, 6, false); // le son du succès suffit
+            ShowToast(badge, "Succès débloqué", achievement.Name, achievement.Description, achievement.Reward == null ? 6 : 9, false, achievement.Reward); // le son du succès suffit
         }
 
         /// <summary>Le toast « enregistré » (0.50.0) : la carte des succès, sans
@@ -5482,7 +6151,7 @@ namespace Marabook.App
 
         /// <summary>sound : la notification sonne (31/10, Rémi) — sauf
         /// l'enregistrement et le succès, qui ont leur propre son.</summary>
-        private void ShowToast(Control badge, string kicker, string title, string description, double seconds, bool sound)
+        private void ShowToast(Control badge, string kicker, string title, string description, double seconds, bool sound, string strong = null)
         {
             if (sound) Sounds.Notification();
             var row = new DockPanel();
@@ -5516,6 +6185,9 @@ namespace Marabook.App
                     FontSize = 11,
                     TextWrapping = TextWrapping.Wrap
                 });
+            // Ce qu'un succès débloque (25/11) : à la ligne, en gras.
+            if (!string.IsNullOrEmpty(strong))
+                text.Children.Add(new TextBlock { Text = strong, Foreground = Chrome.Ink, FontSize = 11, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0), Tag = "toast-reward" });
             row.Children.Add(text);
             // L'ombre vit sur un cadre VIDE dessous (correctif 0.50.0) : un
             // DropShadowEffect posé sur le cadre qui porte le texte le rend
@@ -5534,7 +6206,7 @@ namespace Marabook.App
                     OffsetY = 2
                 }
             });
-            card.Children.Add(new Border
+            var frame = new Border
             {
                 Background = Chrome.RaisedBg,
                 BorderBrush = Chrome.Accent,
@@ -5542,7 +6214,23 @@ namespace Marabook.App
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(12, 10, 16, 10),
                 Child = row
-            });
+            };
+            card.Children.Add(frame);
+            // Série « Museum » (24/11) : le titre en garalde, un filet qui fait le tour du toast,
+            // et la plaque de métal sur un succès (le toast à écusson) — le cadre du dessous porte le fond.
+            if (Skin.Museum)
+            {
+                Skin.Title(text.Children[1] as TextBlock);
+                if (badge != null) frame.Background = Skin.Plaque();
+                card.Children.Add(new OrbitLine(frame));
+                // L'ombre en BoxShadow, pas en effet : sous un filet qui tourne, un effet était refloué à chaque image.
+                var under = card.Children[0] as Border;
+                if (under != null)
+                {
+                    under.Effect = null;
+                    under.BoxShadow = new BoxShadows(new BoxShadow { OffsetY = 2, Blur = 14, Color = Color.FromArgb(0x4D, 0, 0, 0) });
+                }
+            }
             var toast = new Border
             {
                 Margin = new Thickness(0, 8, 0, 0),
@@ -5694,8 +6382,8 @@ namespace Marabook.App
         /// la colonne (il ne déborde pas pendant la course).</summary>
         private void ShowRightHost(RightPanel shown)
         {
-            var hosts = new[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _styleReportHost };
-            var panels = new[] { RightPanel.Inspector, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned, RightPanel.Lexicon, RightPanel.StyleReport };
+            var hosts = new[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost, _imageHost };
+            var panels = new[] { RightPanel.Inspector, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned, RightPanel.Lexicon, RightPanel.Notebook, RightPanel.Calculator, RightPanel.StyleReport, RightPanel.MapSky, RightPanel.MapShapes, RightPanel.MapNavigation, RightPanel.Image };
             for (var i = 0; i < hosts.Length; i++)
             {
                 if (hosts[i] == null) continue;
@@ -5761,7 +6449,7 @@ namespace Marabook.App
         /// de la course) ou libre (NaN).</summary>
         private void FreezeRightHosts(double width)
         {
-            var hosts = new Control[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _styleReportHost };
+            var hosts = new Control[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost, _imageHost };
             foreach (var host in hosts)
             {
                 if (host == null) continue;
@@ -5773,6 +6461,9 @@ namespace Marabook.App
         /// <summary>Le panneau à montrer : l'actif s'il est disponible, sinon rien.</summary>
         private RightPanel ShownRightPanel()
         {
+            // L'onglet « Image » ne survit pas à son image (05/12) : écrit quitté, image effacée — l'onglet d'avant revient.
+            if (AppSettings.RightPanel == RightPanel.Image && !HasImagePanel)
+                AppSettings.RightPanel = _panelBeforeImage == RightPanel.Image ? RightPanel.Inspector : _panelBeforeImage;
             return IsPanelAvailable(AppSettings.RightPanel) ? AppSettings.RightPanel : RightPanel.None;
         }
 
@@ -5785,15 +6476,15 @@ namespace Marabook.App
         {
             var shown = ShownRightPanel();
             if (!AppSettings.RailLocked || shown != RightPanel.None || AppSettings.RightPanel == RightPanel.None
-                || _journalOpen || _calmMode || _project == null) return shown;
-            foreach (var candidate in RightPanels.Offered(PanelKind(), PanelHomeRoot(), HasLexiconPanel, HasStyleReport))
+                || _calmMode || _project == null) return shown;
+            foreach (var candidate in RightPanels.Offered(PanelKind(), PanelHomeRoot(), HasLexiconPanel, HasStyleReport, HasCalculatorPanel))
                 if (IsPanelAvailable(candidate)) return candidate;
             return shown;
         }
 
         private bool IsPanelAvailable(RightPanel panel)
         {
-            return RightPanels.Available(panel, _journalOpen || _calmMode, _project != null, PanelKind(), PanelHomeRoot(), _sidePin != null, HasLexiconPanel, HasStyleReport);
+            return RightPanels.Available(panel, _calmMode, _project != null, PanelKind(), PanelHomeRoot(), _sidePin != null, HasLexiconPanel, HasStyleReport, HasCalculatorPanel, HasImagePanel);
         }
 
         /// <summary>La nature qui décide du panneau de droite (30/09) : la
@@ -5810,7 +6501,8 @@ namespace Marabook.App
         /// autres racines de la Pile ont l'onglet grisé.</summary>
         private bool PanelHomeRoot()
         {
-            return _inspected == null && (CurrentIsHomeRoot() || IsGraphItem(_current));
+            // …et la racine Fiches le temps qu'une sous-catégorie cliquée s'y montre (25/11).
+            return _inspectedCategory != null || (_inspected == null && (CurrentIsHomeRoot() || IsGraphItem(_current)));
         }
 
         /// <summary>La nature de l'élément courant, null sans sélection — ce
@@ -5861,6 +6553,40 @@ namespace Marabook.App
         /// 32 px — l'inspecteur (il décrit l'élément courant), un filet, puis
         /// les trois outils. Il ne se masque pas ; il suit seulement le mode
         /// calme et le journal, comme le reste de la colonne.</summary>
+        private Border _vitrail;
+        private KintsugiLayer _kintsugi;
+        private Grid _sideGrid;
+        private string _vitrailClip;
+
+        /// <summary>« Ascension » (25/11, Rémi : « la texture derrière la Pile est trop uniforme ») : la texture de
+        /// vitrail n'est plus peinte NETTE sous la Pile ni sous le rail — elle y est rognée, et ces colonnes portent
+        /// la leur, dépolie par leur verre (Skin.Glass.cs). Refait quand une colonne change de largeur.</summary>
+        private void ClipVitrail()
+        {
+            if (_vitrail == null || _sideGrid == null) return;
+            if (!Skin.GroundTextured) // le vitrail d'« Ascension », les fissures d'or d'« Assermenté »
+            {
+                if (_vitrailClip != null) { _vitrail.Clip = null; _vitrailClip = null; }
+                return;
+            }
+            var origin = _sideGrid.TranslatePoint(new Point(0, 0), _vitrail);
+            if (!origin.HasValue) return;
+            double left = _binderCol.ActualWidth, right = _inspectorCol.ActualWidth + _railCol.ActualWidth;
+            var full = new Rect(_vitrail.Bounds.Size);
+            var box = new Rect(origin.Value, _sideGrid.Bounds.Size);
+            if (_kintsugi != null) _kintsugi.PlaceCenter(new Rect(box.X + left, box.Y, Math.Max(0, box.Width - left - right), box.Height));
+            var key = full.Width + "|" + full.Height + "|" + box.X + "|" + box.Y + "|" + box.Width + "|" + box.Height + "|" + left + "|" + right;
+            if (key == _vitrailClip) return;
+            _vitrailClip = key;
+            var clip = new GeometryGroup { FillRule = FillRule.EvenOdd };
+            clip.Children.Add(new RectangleGeometry(full));
+            if (left > 0) clip.Children.Add(new RectangleGeometry(new Rect(box.X, box.Y, left, box.Height)));
+            if (right > 0) clip.Children.Add(new RectangleGeometry(new Rect(box.Right - right, box.Y, right, box.Height)));
+            _vitrail.Clip = clip;
+        }
+
+        internal bool VitrailClippedForProbe { get { return _vitrail != null && _vitrail.Clip is GeometryGroup && ((GeometryGroup)_vitrail.Clip).Children.Count >= 2; } }
+
         private Border BuildRail()
         {
             _railStack = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
@@ -5876,6 +6602,11 @@ namespace Marabook.App
                 Background = Brushes.Transparent,
                 Cursor = new Cursor(StandardCursorType.Hand)
             };
+            // L'infobulle à GAUCHE de l'icône, flèche vers elle (25/11, Rémi) : collé au bas de la
+            // fenêtre, le verrou n'avait pas la place dessous — la bulle sautait au-dessus, flèche en l'air.
+            ToolTip.SetPlacement(_railLock, PlacementMode.Left);
+            ToolTip.SetHorizontalOffset(_railLock, -2);
+            ToolTip.SetVerticalOffset(_railLock, 0);
             _railLock.PointerReleased += delegate { ToggleRailLock(); };
             _railLock.PointerEntered += delegate { _railLock.Background = Chrome.Border; };
             _railLock.PointerExited += delegate { UpdateRailLock(); };
@@ -5886,7 +6617,7 @@ namespace Marabook.App
             layout.Children.Add(_railStack);
             return new Border
             {
-                Background = Chrome.BarBg,
+                [!Border.BackgroundProperty] = Skin.SideBinding,
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(1, 0, 0, 0),
                 Child = layout
@@ -5925,8 +6656,15 @@ namespace Marabook.App
             _railBadge = null;
             _railBadgeText = null;
             var separated = false;
+            var mapSeparated = false;
             foreach (var panel in offered)
             {
+                // Les onglets de la carte ouverte (lot 12) : en bas, sous leur propre filet.
+                if (!mapSeparated && RightPanels.BelongsToMap(panel))
+                {
+                    mapSeparated = true;
+                    _railStack.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(9, 6, 9, 6), Tag = "rail-map-separator" });
+                }
                 if (!separated && !RightPanels.DescribesCurrent(panel))
                 {
                     separated = true;
@@ -5965,7 +6703,7 @@ namespace Marabook.App
             });
             return new Border
             {
-                Background = Chrome.BarBgLight,
+                [!Border.BackgroundProperty] = Skin.SidePanelBinding,
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(1, 0, 0, 0),
                 Padding = new Thickness(12, 10, 12, 10),
@@ -5994,8 +6732,20 @@ namespace Marabook.App
                     icon = "push-pin-bold"; name = "Épinglé au rail"; break;
                 case RightPanel.Lexicon:
                     icon = "pile-dictionnaire"; name = "Lexique — la définition d'un mot du dictionnaire personnel"; break;
+                case RightPanel.Notebook:
+                    icon = "notebook"; name = "Carnet — vos notes, gardées d'un projet à l'autre"; break;
+                case RightPanel.Calculator:
+                    icon = "pile-frises"; name = "Calculateur de dates"; break;
                 case RightPanel.StyleReport:
                     icon = "exam-bold"; name = "Bilan de style de l'écrit ouvert"; break;
+                case RightPanel.MapSky:
+                    icon = "carte-ciel"; name = "Jour, nuit et saisons de la carte"; break;
+                case RightPanel.MapShapes:
+                    icon = "carte-reperes"; name = "Zones et repères de la carte"; break;
+                case RightPanel.MapNavigation:
+                    icon = "carte-navigation"; name = "Repères de navigation de la carte"; break;
+                case RightPanel.Image: // l'icône d'« Insérer une image » (05/12, Rémi)
+                    icon = "image-square-bold"; name = "Image — les réglages de l'image sélectionnée dans l'écrit"; break;
                 default:
                     icon = "book-open-text-bold"; name = "Publication du livre"; break;
             }
@@ -6069,10 +6819,10 @@ namespace Marabook.App
         private void UpdateRail()
         {
             if (_rail == null) return;
-            var railOn = !_journalOpen && !_calmMode;
+            var railOn = !_calmMode;
             _rail.IsVisible = railOn ? true : false;
             _railCol.Width = new GridLength(railOn ? RailWidth : 0);
-            var offered = RightPanels.Offered(PanelKind(), PanelHomeRoot(), HasLexiconPanel, HasStyleReport);
+            var offered = RightPanels.Offered(PanelKind(), PanelHomeRoot(), HasLexiconPanel, HasStyleReport, HasCalculatorPanel);
             if (!ReferenceEquals(offered, _railOffered)) RebuildRailTabs(offered);
             UpdatePinTip();
             UpdateRailLock();
@@ -6118,6 +6868,8 @@ namespace Marabook.App
 
         /// <summary>Re-applies the mutable chrome brushes and the themed styles
         /// after any appearance change (dark theme, accent, white paper).</summary>
+        internal void ApplyAppearanceFromOutside() { ApplyAppearance(); } // la fenêtre de relecture change le thème (02/12)
+
         private void ApplyAppearance()
         {
             Chrome.Toggle(AppSettings.DarkTheme);
@@ -6126,14 +6878,66 @@ namespace Marabook.App
             var themeHandler = ThemeChanged; // les modules à code suivent le thème (22/09)
             if (themeHandler != null) themeHandler();
             if (_sheetView != null) _sheetView.OnThemeChanged(); // l'arbre généalogique fige ses teintes au dessin (1.1.1)
+            // « Ascension » (25/11) habille les rubriques de la Pile et l'anneau de l'Accueil à leur fabrication : on les refait.
+            if (_binder != null && _project != null) _binder.Rebuild();
+            if (_homeView != null && _homeView.IsVisible) _homeView.Refresh();
             CodeModuleHost.Instance.SetDarkTheme(AppSettings.DarkTheme); // Mental-O en DLC (26/10)
+            // Accessibilité (22/11) : le curseur épais ou fixe et les liens soulignés se lisent au dessin — les textes ouverts se redessinent.
+            foreach (var visual in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(this))
+            {
+                var composed = visual as ComposedView;
+                if (composed == null) continue;
+                composed.RedrawPages();
+                composed.RefreshCaretNow();
+            }
+            ScheduleAppearanceReload();
         }
+
+        private Avalonia.Threading.DispatcherTimer _appearanceReload;
+
+        /// <summary>Un skin ou un mode changé (2.0.0, 21/12, Rémi) : la page ouverte se RECHARGE, pour que
+        /// tout ce qui fige ses teintes à la fabrication (tuiles, cartes, tableaux) prenne aussitôt le
+        /// nouvel habit. Une seule fois par rafale : un curseur des Préférences prévient à chaque cran,
+        /// le rechargement attend un quart de seconde de calme. L'écrit ouvert — au centre comme dans le
+        /// volet scindé — vient d'être redessiné sur place : son curseur, sa note ouverte et son image
+        /// choisie ne bougent pas.</summary>
+        private void ScheduleAppearanceReload()
+        {
+            if (_appearanceReload == null)
+            {
+                // En sonde, sans attendre : un rechargement différé tomberait au milieu du contrôle suivant.
+                _appearanceReload = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(_launch != null && _launch.Probe ? 1 : 250) };
+                _appearanceReload.Tick += delegate { _appearanceReload.Stop(); ReloadForAppearance(); };
+            }
+            _appearanceReload.Stop();
+            _appearanceReload.Start();
+        }
+
+        private void ReloadForAppearance()
+        {
+            if (_project == null || _current == null || _staging) return;
+            if (SplitOpen) _split.OnThemeChanged(); // une fiche dans le volet : son arbre fige ses teintes au dessin
+            if (_current.Kind == ItemKind.Text && _editor.IsVisible) return;
+            if (!IsItemViewVisible(_current)) return; // un écran basculé (Tableau, Accueil…) : il se relit à son retour
+            CommitActive();
+            ReloadCurrentView();
+        }
+
+        internal void ReloadForAppearanceForProbe() { if (_appearanceReload != null) _appearanceReload.Stop(); ReloadForAppearance(); }
 
         private string _preferencesTab; // l'onglet à montrer d'abord (Aide › Catalogue de DLC…, 1/11)
 
         private async void OpenPreferences()
         {
             var dialog = new PreferencesDialog(this, _project);
+            // Les Préférences rouvrent sur le DERNIER ONGLET VISITÉ (26/11, Rémi), sauf demande expresse (Aide › Catalogue de DLC…).
+            if (_preferencesTab == null) _preferencesTab = AppSettings.PreferencesTab;
+            dialog.Closed += delegate
+            {
+                var last = dialog.Tabs.SelectedItem as TabItem;
+                var header = last == null ? null : last.Header as string;
+                if (header != null && header != AppSettings.PreferencesTab) { AppSettings.PreferencesTab = header; AppSettings.Save(); }
+            };
             if (_preferencesTab != null)
             {
                 foreach (var entry in dialog.Tabs.Items)
@@ -6146,6 +6950,7 @@ namespace Marabook.App
             dialog.AppearanceChanged += ApplyAppearance;
             dialog.AppearanceChanged += ScheduleAchievementCheck; // « Pimp my write »
             dialog.TabsChanged += ApplyTabsSettings; // bascule et plafond des onglets (1.1.0)
+            dialog.ProjectTouched += delegate { if (_project != null) MarkDirty(); }; // une couleur du projet retirée de la palette (22/11)
             dialog.ShortcutsChanged += ScheduleAchievementCheck;  // « Picky eater »
             dialog.ProofingChanged += delegate
             {
@@ -6164,7 +6969,7 @@ namespace Marabook.App
                     RememberStylesForUndo(); // un point d'annulation par changement (28/09)
                     _editor.SetStyleSheet(_project.Styles);
                     _editor.Reload();
-                    _sheetView.SetStyleSheet(_project.Styles);
+                    _sheetView.SetStyleSheet(_project.Styles); SplitReload();
                     _sheetView.ReloadBody();
                     if (_bookView.IsVisible) _bookView.RefreshStyles(); // styles ajoutés/retirés (revue 22/09)
                     MarkDirty();
@@ -6226,6 +7031,8 @@ namespace Marabook.App
         {
             _inspected = item;
             _inspectedGroup = null;
+            if (item != null && _inspectedCategory != null) { _inspectedCategory = null; _sheetLibrary.ClearCategorySelection(); } // une fiche remplace la sous-catégorie (25/11)
+            if (IsBookPart(item)) OpenGeneralPanel(); // une partie cliquée ouvre le Général (25/11)
             OpenInspectorForSheet(item);
             UpdateInspector();
         }
@@ -6262,6 +7069,21 @@ namespace Marabook.App
                 _batchSection.IsVisible = false;
                 _statsSection.IsVisible = (_inspStats.Text ?? "").Length > 0 ? true : false;
             }
+            if (CategoryInspected())
+            {
+                // Une sous-catégorie de fiches cliquée au tableau (25/11) : le Général à son visage.
+                ShowCategoryInspector(_inspectedCategory);
+                _loadingInspector = false;
+                ApplyPanelVisibility();
+                return;
+            }
+            if (_groupCategoryMode)
+            {
+                // Retour de ce visage : comme pour le mode lot.
+                _groupCategoryMode = false;
+                _groupSection.IsVisible = false;
+                _statsSection.IsVisible = (_inspStats.Text ?? "").Length > 0 ? true : false;
+            }
             var item = InspectedItem; // la tuile cliquée au tableau, sinon l'élément ouvert (29/09)
             if (item == null)
             {
@@ -6277,13 +7099,19 @@ namespace Marabook.App
                 _tagsSection.IsVisible = false;
                 SetInspectorFieldVisibility(true, false);
                 RefreshModuleSection(null);
+                RefreshTimelineSection(null);
+                RefreshMapSection(null);
             }
             else
             {
                 _inspTitle.Text = item.Title;
                 var template = item.Kind == ItemKind.Sheet
                     ? _project.TemplateOf(item) : null;
-                _inspKind.Text = IsGraphItem(item) ? "Graphe relationnel"
+                _inspKind.Text = IsProfilerItem(item) ? "Tableau des présences"
+                               : IsGraphItem(item) ? "Graphe relationnel"
+                               : IsAtelierItem(item) ? "Outils"
+                               : IsReviewsItem(item) ? "Bêta-lectures et comités de lecture"
+                               : IsHelpItem(item) ? "Aides, tutoriel et FAQ"
                                : item.IsCategory ? "Catégorie"
                                : item.Kind == ItemKind.Folder ? "Dossier"
                                : item.Kind == ItemKind.Sheet
@@ -6294,6 +7122,8 @@ namespace Marabook.App
                                : item.Kind == ItemKind.PageTemplate ? "Gabarit de pages"
                                : item.Kind == ItemKind.Plan ? "Plan"
                                : item.Kind == ItemKind.MindMap ? "Carte mentale"
+                               : item.Kind == ItemKind.Map ? "Carte"
+                               : item.Kind == ItemKind.Timeline ? "Frise — " + Timelines.SystemOf(_project, item).Name
                                : "Écrit";
                 _synopsisBox.Text = item.Synopsis ?? "";
                 _synopsisBox.IsEnabled = !item.IsCategory;
@@ -6309,9 +7139,13 @@ namespace Marabook.App
                         && item.Kind != ItemKind.Plan // un plan : la couleur, rien d'autre (b35)
                         && item.Kind != ItemKind.Book // le synopsis d'un livre vit dans Édition (b43)
                         && item.Kind != ItemKind.MindMap // une carte : l'inspecteur du module (26/10 soir)
+                        && item.Kind != ItemKind.Timeline // une frise : son propre panneau (1.2.0)
+                        && item.Kind != ItemKind.Map      // une carte : son panneau est dans son écran (16/11)
                         && !item.IsCategory,
                     item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet);
                 RefreshModuleSection(item);
+                RefreshTimelineSection(item);
+                RefreshMapSection(item);
 
                 // État (textes seulement) + couleur de carte (documents,
                 // fiches, médias — et dossiers, dont les boîtes de livre).
@@ -6339,6 +7173,7 @@ namespace Marabook.App
                 RefreshGoalBars(); // l'objectif et la limite d'un écrit (1.1.0)
                 RefreshTagChips(); // les tags d'une fiche (1.1.0)
             }
+            RefreshPartSection(); // une partie de livre cliquée au tableau : son nom, ses options (25/11)
             _loadingInspector = false;
 
             // À l'Accueil, le Général s'efface derrière les raccourcis
@@ -6355,6 +7190,7 @@ namespace Marabook.App
                 _tagsSection.IsVisible = false;
                 SetInspectorFieldVisibility(false, false);
                 RefreshModuleSection(null);
+                RefreshTimelineSection(null);
             }
 
             // Le plan d'un livre ou d'un dossier (batch 35).
@@ -6377,6 +7213,7 @@ namespace Marabook.App
 
             UpdateLinksPanel();
             UpdatePresenceSection();
+            UpdateScenePanel();
             RefreshGraphSection(); // les outils de la Carte du Gros Graph (31/10)
 
             _inspDates.Text = string.IsNullOrEmpty(_project.CreatedAt) ? ""
@@ -6702,7 +7539,7 @@ namespace Marabook.App
             _colorDot.Background = value == null
                 ? Brushes.Transparent
                 : new SolidColorBrush(Ink.Parse(value).ToColor());
-            ToolTip.SetTip(_colorButton, value == null ? "Aucune couleur" : value);
+            ToolTip.SetTip(_colorButton, value == null ? "Aucune couleur" : ColorPalette.Describe(value));
         }
 
         /// <summary>Le menu du bouton couleur : le nuancier, les couleurs
@@ -6711,24 +7548,8 @@ namespace Marabook.App
         {
             if (InspectedItem == null) return;
             var menu = new ContextMenu();
-            foreach (var swatch in ItemIcons.TintSwatches)
-                menu.Items.Add(ColorMenuItem(swatch));
-            if (_project != null && _project.CustomColors.Count > 0)
-            {
-                menu.Items.Add(new Separator());
-                foreach (var hex in _project.CustomColors)
-                    menu.Items.Add(ColorMenuItem(hex));
-            }
-            menu.Items.Add(new Separator());
-            var custom = new MenuItem { Header = "Nouvelle couleur…" };
-            custom.Click += async delegate
-            {
-                var hex = await ColorDialog.Ask(this);
-                if (hex == null || _project == null) return;
-                if (!_project.CustomColors.Contains(hex)) _project.CustomColors.Insert(0, hex);
-                SetCardColor(hex);
-            };
-            menu.Items.Add(custom);
+            // Le nuancier partagé (22/11) : les noms de la palette, ses couleurs personnalisées.
+            ColorMenus.Fill(menu, this, _project, InspectedItem.CardColor, SetCardColor);
             menu.PlacementTarget = _colorButton;
             menu.Placement = PlacementMode.Bottom;
             Ui.ShowMenu(menu, _colorButton); // une cible, sinon Avalonia lève (28/09)
@@ -6822,7 +7643,7 @@ namespace Marabook.App
             // Un plan ne montre pas de liens (batch 43) : ses [[liens]] de
             // briques rendaient la liste confuse. L'Accueil non plus (son
             // Général = les raccourcis, rien d'autre).
-            var hidden = _current != null && (_current.Kind == ItemKind.Plan || _current.IsHomeRoot);
+            var hidden = _current != null && (_current.Kind == ItemKind.Plan || _current.Kind == ItemKind.Timeline || _current.Kind == ItemKind.Map || _current.IsHomeRoot);
             _linksLabel.IsVisible = hidden ? false : true;
             _linksPanel.IsVisible = _linksLabel.IsVisible;
             if (hidden) return;
@@ -6839,7 +7660,16 @@ namespace Marabook.App
 
             // Outgoing: the [[targets]] of this item's own text (« [[Cible|texte]] » compris, 18/09).
             foreach (var title in Links.Targets(_current.SearchText()))
+            {
+                if (TimeLinks.IsTimeLink(title)) // un lien de date : « E5.902 — Frise »
+                {
+                    string frise, notation;
+                    if (TimeLinks.Split(title, out frise, out notation))
+                        _linksPanel.Children.Add(LinkRow("arrow-right-bold", notation + " — " + frise, title, Timelines.FindByTitle(_project, frise) != null, true));
+                    continue;
+                }
                 _linksPanel.Children.Add(LinkRow("arrow-right-bold", title, title, _project.FindByTitle(title) != null));
+            }
 
             // Incoming: items whose text links to this title.
             foreach (var item in _project.AllItems())
@@ -6861,9 +7691,9 @@ namespace Marabook.App
 
         /// <summary>Une ligne du panneau des liens : la flèche livrée (b36 —
         /// sortant → / entrant ↖) puis le titre.</summary>
-        private Control LinkRow(string icon, string label, string targetTitle, bool resolved)
+        private Control LinkRow(string icon, string label, string targetTitle, bool resolved, bool time = false)
         {
-            var brush = resolved ? (IBrush)Chrome.Accent : Chrome.SoftText;
+            var brush = resolved ? (time ? (IBrush)Chrome.Time : Chrome.Accent) : Chrome.SoftText;
             var row = new DockPanel
             {
                 Margin = new Thickness(0, 1, 0, 1),
@@ -6897,7 +7727,7 @@ namespace Marabook.App
         /// <summary>« Personnages présents » (b47) : sur un écrit seulement.</summary>
         private void UpdatePresenceSection()
         {
-            var isText = _current != null && _current.Kind == ItemKind.Text && !_current.IsExtraPage;
+            var isText = _current != null && _current.Kind == ItemKind.Text && !_current.OffStory;
             _presenceSection.IsVisible = isText ? true : false;
             _presencePanel.Children.Clear();
             if (!isText) return;
@@ -6971,6 +7801,9 @@ namespace Marabook.App
             if (!(AppSettings.RailLocked && AppSettings.RightPanel == RightPanel.None)) SetRightPanel(RightPanel.Pinned);
             UpdateRail();
         }
+
+        internal void PinToSideForProbe(BinderItem item) { PinToSide(item); }
+        internal void UnpinSideForProbe() { UnpinSide(); }
 
         private void UnpinSide()
         {
@@ -7060,6 +7893,16 @@ namespace Marabook.App
                 _statusRight.Text = summary.Label;
                 _inspStats.Text = summary.Label;
             }
+            else if (_current != null && _current.Kind == ItemKind.Map && _mapView.IsVisible)
+            {
+                _statusRight.Text = _mapView.StatusLabel;
+                _inspStats.Text = _mapView.StatusLabel;
+            }
+            else if (_current != null && _current.Kind == ItemKind.Timeline && _timelineView.IsVisible)
+            {
+                _statusRight.Text = _timelineView.StatusLabel;
+                _inspStats.Text = ""; // le panneau de la frise dit tout
+            }
             else if (_current != null && _current.Kind == ItemKind.Book)
             {
                 _statusRight.Text = "";
@@ -7111,17 +7954,28 @@ namespace Marabook.App
         {
             if (_project == null || _fontAlert == null) { if (_fontAlert != null) _fontAlert.IsVisible = false; return; }
             List<string> missing;
-            try { missing = FontAudit.Missing(_project, FontCatalog.Names()); }
+            // Une police incorporée au projet ne manque pas, même absente du poste (04/12).
+            try
+            {
+                var present = FontCatalog.Names();
+                if (_project.EmbedFonts) foreach (var face in _project.FontFaces) present.Add(face.Family);
+                missing = FontAudit.Missing(_project, present);
+            }
             catch (Exception) { missing = new List<string>(); }
             _missingFonts = missing;
             if (missing.Count == 0) { _fontAlert.IsVisible = false; return; }
             var unresolved = 0;
             foreach (var family in missing)
                 if (string.Equals(AppSettings.SubstituteFont(family), family, StringComparison.OrdinalIgnoreCase)) unresolved++;
-            _fontAlertDot.Background = unresolved > 0 ? (IBrush)Chrome.Danger : Chrome.Ok;
+            // ORANGE, et ce qui est FAIT (26/11, Rémi) : une police qui manque est remplacée d'office — la pastille
+            // rouge « 1 police manquante », en permanence dans la barre, avait l'air d'une alarme.
+            string firstUnresolved = null;
+            foreach (var family in missing)
+                if (firstUnresolved == null && string.Equals(AppSettings.SubstituteFont(family), family, StringComparison.OrdinalIgnoreCase)) firstUnresolved = family;
+            _fontAlertDot.Background = unresolved > 0 ? (IBrush)Chrome.Warn : Chrome.Ok;
             _fontAlertText.Text = unresolved > 0
-                ? (unresolved > 1 ? unresolved + " polices manquantes" : "1 police manquante")
-                : "Tout va bien"; // toutes remplacées (09/10) — l'infobulle dit lesquelles
+                ? (unresolved > 1 ? unresolved + " polices remplacées" : firstUnresolved + " remplacée")
+                : "Tout va bien"; // toutes remplacées par un choix de l'auteur (09/10) — le dialogue dit lesquelles
             // Plus d'infobulle sur les infos de la barre (10/10, Rémi) : le clic ouvre le dialogue, qui dit tout.
             _fontAlert.IsVisible = true;
         }
@@ -7140,6 +7994,24 @@ namespace Marabook.App
             var applied = await FontSubstitutionDialog.Show(this, new List<string>(_missingFonts), _project);
             if (!applied) return;
             ApplyFontSubstitutions();
+        }
+
+        /// <summary>La bascule « Incorporer les polices du projet » (Préférences › Projet, 04/12) : posée,
+        /// les polices employées sont lues sur ce poste et rangées dans le projet ; coupée, elles en
+        /// sortent. Le projet est marqué modifié, tout se recompose avec les faces qui servent désormais.</summary>
+        public ProjectFontStore.SyncReport SetEmbedFonts(bool on)
+        {
+            if (_project == null) return new ProjectFontStore.SyncReport();
+            ProjectFontStore.SyncReport report = null;
+            _busy.Run(delegate
+            {
+                _project.EmbedFonts = on;
+                report = ProjectFontStore.Sync(_project);
+            });
+            MarkDirty();
+            ApplyFontSubstitutions();
+            RefreshFontAlert();
+            return report ?? new ProjectFontStore.SyncReport();
         }
 
         /// <summary>Après un changement des remplacements (dialogue ou sonde).</summary>
@@ -7162,7 +8034,7 @@ namespace Marabook.App
             CollectBookTexts(book, all);
             var texts = new List<BinderItem>();
             foreach (var text in all)
-                if (!text.IsExtraPage && !text.IsToc) texts.Add(text);
+                if (text.IsStory) texts.Add(text);
             var words = 0;
             var signs = 0;
             foreach (var text in all) // extras et TdM compris
@@ -7186,6 +8058,10 @@ namespace Marabook.App
                   + "\nPages : " + BookPageTotal(book).ToString("N0", culture);
             return label;
         }
+
+        /// <summary>« À propos de Marabook », depuis le menu de l'application sur Mac (26/12).</summary>
+        internal void ShowAboutFromSystemMenu() { ShowAbout(); }
+        internal void MarkDirtyForProbe() { MarkDirty(); }
 
         private void ShowAbout()
         {

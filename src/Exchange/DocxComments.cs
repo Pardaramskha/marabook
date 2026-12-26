@@ -174,6 +174,36 @@ namespace Marabook.Exchange
             return k > start ? k : 0;
         }
 
+        public const int Placed = 0, Fallback = 1, Lost = 2;
+
+        /// <summary>Pose UNE annotation toute faite (2.0.0, les retours de
+        /// relecture) : sur son passage s'il se retrouve — Placed —, sinon en
+        /// tête du paragraphe de même rang, le passage cité dans son texte —
+        /// Fallback —, sinon nulle part — Lost.</summary>
+        public static int Place(TextDocument document, string anchor, int paragraphIndex, Annotation annotation)
+        {
+            if (document == null || annotation == null) return Lost;
+            int paragraph, start, end;
+            var line = FirstLine(anchor);
+            if (line.Length > 0 && Find(document, line, paragraphIndex, out paragraph, out start, out end))
+            {
+                Attach(document, paragraph, start, end, annotation);
+                return Placed;
+            }
+            if (!FallbackRange(document, paragraphIndex, out paragraph, out start, out end)) return Lost;
+            if (line.Length > 0) annotation.Text = "« " + line + " »\n\n" + (annotation.Text ?? "");
+            Attach(document, paragraph, start, end, annotation);
+            return Fallback;
+        }
+
+        private static void Attach(TextDocument document, int paragraph, int start, int end, Annotation annotation)
+        {
+            var id = annotation.Id;
+            PivotEdit.ApplyFormat(document.Paragraphs[paragraph], start, end,
+                delegate(TextRun run) { run.AnnotationId = id; });
+            document.Annotations.Add(annotation);
+        }
+
         private static void Annotate(TextDocument document, int paragraph, int start, int end, string text, string isoDate)
         {
             var annotation = new Annotation { Text = text, Created = ToCreated(isoDate) };

@@ -203,6 +203,10 @@ jobs:
           # est une application FENÊTRÉE que PowerShell n'attend pas ($LASTEXITCODE
           # reste vide et la sonde continue en arrière-plan — 01/10) ; l'hôte
           # console attend et rend le code de retour sur les deux systèmes.
+          # Sans écran (26/12), comme sur le poste de qui développe : les machines de GitHub n'ont ni
+          # vraie carte graphique ni session à elles — en fenêtre visible, le clic droit n'ouvrait pas son
+          # menu (Windows, macOS) et le rendu plantait sur Mac Intel. Le dessin reste celui de Skia. La
+          # sonde en fenêtre visible (--visible) se joue à la main, avant une fusion.
           dotnet dotnet/Marabook.App/bin/Release/net8.0/Marabook.dll --probe --settings (Join-Path ([IO.Path]::GetTempPath()) 'marabook-sonde.json')
           if ($LASTEXITCODE -ne 0) { throw "La sonde signale $LASTEXITCODE échec(s)." }
 
@@ -211,6 +215,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libx11-6 libice6 libsm6 libfontconfig1 fonts-liberation > /dev/null
+          # Sans écran aussi (26/12) ; Xvfb reste là pour ce qui demanderait un affichage au système.
           xvfb-run -a dotnet/Marabook.App/bin/Release/net8.0/Marabook --probe --settings /tmp/marabook-sonde.json
 
       - name: Sonde de la mise à jour (Windows, macOS)

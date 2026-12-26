@@ -34,8 +34,8 @@ namespace Marabook.Tests
             var part = new BinderItem { Kind = ItemKind.Folder, Title = "Partie" };
             book.Children.Add(new BinderItem { Kind = ItemKind.Text, Title = "1", Status = "done" });
             book.Children.Add(new BinderItem { Kind = ItemKind.Text, Title = "2", Status = "revise" });
-            book.Children.Add(new BinderItem { Kind = ItemKind.Text, Title = "Faux-titre", IsExtraPage = true, Status = "done" });
-            book.Children.Add(new BinderItem { Kind = ItemKind.Text, Title = "TdM", IsExtraPage = true, IsToc = true });
+            book.Children.Add(new BinderItem { Kind = ItemKind.Text, Title = "Faux-titre", NoFolio = true, NotChapter = true, OffToc = true, OffStory = true, ExtraSection = ExtraPages.SectionFront, Status = "done" });
+            book.Children.Add(new BinderItem { Kind = ItemKind.Text, Title = "TdM", NoFolio = true, NotChapter = true, OffToc = true, OffStory = true, ExtraSection = ExtraPages.SectionFront, IsToc = true });
             book.Children.Add(new BinderItem { Kind = ItemKind.PageTemplate, Title = "Gabarit" });
             part.Children.Add(new BinderItem { Kind = ItemKind.Text, Title = "3", Status = "done" });
             book.Children.Add(part);
@@ -468,10 +468,10 @@ namespace Marabook.Tests
             };
             inBook.Document = SimpleDocument("Chapitre dans la partie.");
             part.Children.Add(inBook);
-            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Faux-titre", IsExtraPage = true };
+            var extra = new BinderItem { Kind = ItemKind.Text, Title = "Faux-titre", NoFolio = true, NotChapter = true, OffToc = true, OffStory = true, ExtraSection = ExtraPages.SectionFront };
             extra.Document = SimpleDocument("LE LIVRE");
             book.Children.Add(extra);
-            var toc = new BinderItem { Kind = ItemKind.Text, Title = "Table des matières", IsExtraPage = true, IsToc = true };
+            var toc = new BinderItem { Kind = ItemKind.Text, Title = "Table des matières", NoFolio = true, NotChapter = true, OffToc = true, OffStory = true, ExtraSection = ExtraPages.SectionFront, IsToc = true };
             toc.Document = SimpleDocument("Sommaire");
             book.Children.Add(toc);
 
@@ -564,6 +564,12 @@ namespace Marabook.Tests
             // sérialisation fait échouer FullRoundTrip tout seul. Un objet
             // de CHAQUE type persisté passe au filler ; les sous-objets et
             // les ids croisés restent exercés à la main (voir FixtureFiller).
+            // Une police incorporée (v48) : sa face et son fichier, semés à la main ; la bascule
+            // (EmbedFonts) est posée par le filler — sans elle, rien ne s'écrit.
+            var fontFace = new ProjectFontFace { Family = "Police de la fixture", File = "fixture-police.ttf" };
+            project.FontFaces.Add(fontFace);
+            project.FontFiles[fontFace.File] = new byte[] { 0, 1, 0, 0, 0, 7, 42, 43, 44, 45, 46, 47 };
+            FixtureFiller.Fill(fontFace);
             FixtureFiller.Fill(project);
             FixtureFiller.Fill(project.Lexicon[0]);
             FixtureFiller.Fill(project.Page);

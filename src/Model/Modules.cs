@@ -48,6 +48,9 @@ namespace Marabook.Model
         public string Name = "";
         public string Title = "";
         public string Version = "";
+        /// <summary>Le numéro de contrat que le module demande (24/12/2026) :
+        /// absent du manifeste = 1 (FPDM, Mental-O 1.0.1). Voir Modules.ContractVersion.</summary>
+        public int Contract = 1;
         public List<string> Features = new List<string>();
         public List<string> Categories = new List<string>(); // « Personnage »…
         public string Button = "";                           // « Créer une fiche FPDM »
@@ -130,6 +133,22 @@ namespace Marabook.Model
         public const string Manifest = "module.json";
         public const string Extension = ".mdlc";
 
+        /// <summary>LE NUMÉRO DE CONTRAT (24/12/2026, la Toolbox) : ce que cette
+        /// version de Marabook sait offrir à un module. 1 = les fiches de module,
+        /// les succès, les cartes mentales et l'onglet de Préférences (FPDM,
+        /// Mental-O). 2 = les boîtes et les outils de l'Atelier (IToolProvider),
+        /// les dépendances déclarées (IDependencyProvider). Un module dit ce
+        /// qu'il demande par le champ entier « contract » de son module.json ;
+        /// s'il demande plus, il est refusé AVANT l'installation. Ce n'est pas
+        /// VERSION : elle suit les sorties, pas ce que les modules peuvent attendre.</summary>
+        public const int ContractVersion = 2;
+
+        /// <summary>Le refus d'un module trop récent, tel qu'il est dit à l'utilisateur.</summary>
+        public const string ContractRefusal = "Ce module demande une version plus récente de Marabook";
+
+        /// <summary>Vrai si cette version de Marabook sait recevoir ce module.</summary>
+        public static bool Accepts(ModuleInfo module) { return module != null && module.Contract <= ContractVersion; }
+
         /// <summary>Le catalogue : les modules connus de cette version.</summary>
         public static readonly ModuleSource[] Catalogue =
         {
@@ -173,6 +192,27 @@ namespace Marabook.Model
                     "Chaque carte en tuile sur le tableau, avec son schéma",
                     "Import et export des .tea de Mental-O, export PNG, SVG, Markdown, OPML et JSON Canvas",
                     "Un onglet « Mental-O (dlc) » dans les Préférences, trois succès"
+                }
+            },
+            // 24/12/2026 : les outils de fichiers de l'Atelier. PDFaah (les treize
+            // outils PDF, livrés avec Marabook jusqu'à la 2.0.0 de travail) y a
+            // déménagé ; l'Atelier propose ce module tant qu'il manque.
+            new ModuleSource
+            {
+                Id = "toolbox",
+                Name = "Toolbox",
+                Title = "Les boîtes à outils de l'Atelier",
+                Repository = "Pardaramskha/marabook-dlc-toolbox",
+                Asset = "toolbox.mdlc",
+                Tagline = "Des outils pour vos PDF, vos textes et vos images",
+                Pitch = "La **Toolbox** remplit l'Atelier : des boîtes à outils qui travaillent sur les fichiers de votre disque, hors du projet ouvert. Aucun outil n'écrit par-dessus le fichier que vous lui donnez, et rien ne part en ligne.",
+                Features =
+                {
+                    "PDFaah, les outils PDF : Chop-Chop, scinder, fusionner, pages blanches, pivoter, filigrane, signer, compresser, convertir, verrouiller, Unlocker, contrôle d'impression, contrôle PDF/X",
+                    "Lettres et le néant, pour les textes : convertir entre Word, OpenDocument, RTF, Markdown et texte brut, fusionner, découper un manuscrit en chapitres, nettoyer la typographie",
+                    "Imagie-noire, pour les images : convertir, redimensionner, effacer les données cachées d'une photo, réunir des images dans un PDF",
+                    "Les outils s'ouvrent depuis l'Atelier (section Outils de la Pile) et depuis la recherche rapide",
+                    "PDFium, le moteur PDF, se télécharge à la demande, après votre accord, empreinte vérifiée ; il se retire dans Préférences › Dépendances"
                 }
             }
         };
@@ -218,6 +258,7 @@ namespace Marabook.Model
             };
             if (module.Id.Length == 0) throw new Exception("module.json sans identifiant");
             if (module.Name.Length == 0) module.Name = module.Id;
+            module.Contract = Math.Max(1, Json.AsInt(Json.Field(root, "contract"), 1));
             module.Features.AddRange(Json.AsStringList(Json.Field(root, "features")));
             var entry = Json.AsObject(Json.Field(root, "entry")); // module à code (22/09)
             if (entry != null)
@@ -321,19 +362,26 @@ namespace Marabook.Model
             try
             {
                 if (Directory.Exists(Root))
+                {
+                    PromotePending();
                     foreach (var dir in Directory.GetDirectories(Root))
                     {
                         if (IsCondemned(dir)) continue; // désinstallé, DLL encore verrouillée
+                        if (dir.EndsWith(PendingSuffix, StringComparison.Ordinal) || dir.EndsWith(".tmp", StringComparison.Ordinal)) continue;
                         var manifest = Path.Combine(dir, Manifest);
                         if (!File.Exists(manifest)) continue;
                         try
                         {
                             var module = Parse(File.ReadAllText(manifest, Encoding.UTF8));
+                            // Un module posé à la main dans le dossier, ou resté d'une version
+                            // plus récente de Marabook : il n'est ni listé ni chargé.
+                            if (!Accepts(module)) { LastLoadError = ContractRefusal + " (" + module.Name + ")"; continue; }
                             Installed.Add(module);
                             if (module.HasCode) LoadCode(dir, module);
                         }
                         catch (Exception error) { LastLoadError = error.GetType().Name + " : " + error.Message; }
                     }
+                }
             }
             catch { }
             Installed.Sort(delegate(ModuleInfo a, ModuleInfo b) { return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase); });
@@ -359,7 +407,12 @@ namespace Marabook.Model
         public static ModuleInfo Install(string mdlcPath)
         {
             var module = Read(mdlcPath);
+            if (!Accepts(module)) throw new InvalidOperationException(ContractRefusal);
             var dir = DirOf(module.Id);
+            // Un module à code DÉJÀ CHARGÉ (24/12) : sa bibliothèque reste en
+            // mémoire jusqu'à la fermeture, la nouvelle ne servira qu'au
+            // prochain lancement — NeedsRestart le dit à l'interface.
+            var loaded = CodeHost != null && CodeHost.IsLoaded(module.Id);
             var fresh = dir + ".tmp";
             if (Directory.Exists(fresh)) Directory.Delete(fresh, true);
             Directory.CreateDirectory(fresh);
@@ -374,11 +427,79 @@ namespace Marabook.Model
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     entry.ExtractToFile(target, true);
                 }
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-            Directory.Move(fresh, dir);
+            if (loaded) ReplaceLoaded(dir, fresh);
+            else
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                Directory.Move(fresh, dir);
+            }
+            if (loaded) _restart.Add(module.Id);
             Load();
             RaiseChanged();
             return Find(module.Id) ?? module;
+        }
+
+        private static readonly HashSet<string> _restart = new HashSet<string>();
+
+        /// <summary>Vrai si ce module à code a été remplacé pendant qu'il tournait
+        /// (24/12) : l'ancienne bibliothèque sert encore, la nouvelle attend le
+        /// prochain lancement. L'interface dit alors « Redémarrez Marabook pour
+        /// utiliser la nouvelle version ».</summary>
+        public static bool NeedsRestart(string id) { return _restart.Contains(id ?? ""); }
+
+        /// <summary>Ce que l'interface dit après une installation ou une mise à jour.</summary>
+        public static string ReadyNote(string id)
+        {
+            return NeedsRestart(id) ? "Redémarrez Marabook pour utiliser la nouvelle version." : "prêt, sans redémarrage.";
+        }
+
+        /// <summary>Le dossier d'une mise à jour qui attend le prochain lancement.</summary>
+        public const string PendingSuffix = ".maj";
+
+        /// <summary>Remplace le dossier d'un module dont la bibliothèque est
+        /// chargée. Windows refuse de supprimer une DLL chargée : on ne tente
+        /// donc JAMAIS une suppression qui s'arrêterait à moitié. L'ancien
+        /// dossier est écarté d'un seul geste (renommé), puis condamné ; si même
+        /// cela est refusé, la mise à jour attend à côté (« .maj ») et prend sa
+        /// place au prochain lancement.</summary>
+        private static void ReplaceLoaded(string dir, string fresh)
+        {
+            if (!Directory.Exists(dir)) { Directory.Move(fresh, dir); return; }
+            var old = dir + ".vieux-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            var moved = false;
+            try { Directory.Move(dir, old); moved = true; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            if (!moved)
+            {
+                var pending = dir + PendingSuffix;
+                if (Directory.Exists(pending)) Directory.Delete(pending, true);
+                Directory.Move(fresh, pending);
+                return;
+            }
+            Directory.Move(fresh, dir);
+            try { Directory.Delete(old, true); }
+            catch (IOException) { MarkForRemoval(old); }
+            catch (UnauthorizedAccessException) { MarkForRemoval(old); }
+        }
+
+        /// <summary>Au lancement : une mise à jour restée en attente prend la
+        /// place de l'ancienne version, tant que sa bibliothèque n'est pas chargée.</summary>
+        private static void PromotePending()
+        {
+            foreach (var pending in Directory.GetDirectories(Root, "*" + PendingSuffix))
+            {
+                var dir = pending.Substring(0, pending.Length - PendingSuffix.Length);
+                var id = Path.GetFileName(dir);
+                if (CodeHost != null && CodeHost.IsLoaded(id)) continue;
+                try
+                {
+                    if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                    Directory.Move(pending, dir);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         public static void Uninstall(string id)

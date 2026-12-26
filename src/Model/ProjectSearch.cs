@@ -8,7 +8,7 @@ namespace Marabook.Model
 {
     /// <summary>La portée d'une recherche : le document courant, le livre ou
     /// dossier courant (et tout ce qu'il contient), le projet entier.</summary>
-    public enum SearchScope { Document, Container, Project }
+    public enum SearchScope { Document, Container, Project, Chosen } // Chosen (02/12) : un livre, un dossier ou un écrit DÉSIGNÉ, passé à la place du courant
 
     /// <summary>Le filtre par nature d'item.</summary>
     public enum SearchKind { All, Texts, Sheets, Plans, Dictionary, Media }
@@ -129,6 +129,7 @@ namespace Marabook.Model
             {
                 order++;
                 if (scope == SearchScope.Document && item != current) continue;
+                if (scope == SearchScope.Chosen && (current == null || (item != current && !item.IsDescendantOf(current)))) continue;
                 if (scope == SearchScope.Container && container != null && item != container && !item.IsDescendantOf(container)) continue;
                 if (!Matches(kind, item)) continue;
                 if (!includeTrash && !item.IsCategory && item.RootCategory().CategoryKey == Project.KeyTrash) continue;

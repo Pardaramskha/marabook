@@ -40,6 +40,7 @@ namespace Marabook.Model
         public const string KindBibliography = "bibliography";
         public const string KindEndnotes = "endnotes";       // dynamique : les notes de bas de page du livre
         public const string KindIllustrations = "illustrations";
+        public const string KindFigures = "figures";         // dynamique : la table des illustrations (B3 bis, 05/12)
 
         // Les trois SECTIONS (b49) : où la page vit dans le livre. Le
         // placement à la création les suit (InsertIndex) ; l'auteur peut
@@ -69,18 +70,26 @@ namespace Marabook.Model
                 case KindBibliography:
                 case KindEndnotes:
                 case KindIllustrations:
+                case KindFigures:
                     return SectionAnnex;
                 default:
                     return SectionFront;
             }
         }
 
-        /// <summary>La section d'une page extra : la sienne, ou liminaire pour
-        /// une page d'avant les sections (v25 et moins). Null hors page extra.</summary>
+        /// <summary>La place d'un écrit dans son livre : liminaire, page de
+        /// fin, annexe — null pour le corps du texte. (Une page extra d'avant
+        /// les sections, v25 et moins, est rangée en liminaire à l'ouverture.)</summary>
         public static string SectionOf(BinderItem item)
         {
-            if (item == null || !item.IsExtraPage) return null;
-            return item.ExtraSection ?? SectionFront;
+            if (item == null) return null;
+            return item.ExtraSection ?? (item.IsToc ? SectionFront : null);
+        }
+
+        /// <summary>Le libellé complet d'une place, corps compris — la fenêtre « Chapitrage &amp; Pagination ».</summary>
+        public static string PlaceLabel(string section)
+        {
+            return section == null ? "Corps du texte" : SectionLabel(section);
         }
 
         /// <summary>Le libellé d'une section : « Liminaire », « Page de fin », « Annexe ».</summary>
@@ -100,12 +109,12 @@ namespace Marabook.Model
         public static bool IsDynamicKind(string kind)
         {
             return kind == KindToc || kind == KindTocBack || kind == KindIndex
-                || kind == KindEndnotes || kind == KindGlossary;
+                || kind == KindEndnotes || kind == KindGlossary || kind == KindFigures;
         }
 
         public static bool IsDynamic(BinderItem item)
         {
-            return item != null && item.IsExtraPage && (item.IsToc || IsDynamicKind(item.ExtraKind));
+            return item != null && item.Kind == ItemKind.Text && (item.IsToc || IsDynamicKind(item.ExtraKind));
         }
 
         /// <summary>Où insérer une page neuve dans les enfants du livre selon
@@ -143,10 +152,9 @@ namespace Marabook.Model
             var item = new BinderItem
             {
                 Kind = ItemKind.Text,
-                IsExtraPage = true,
-                ExtraSection = SectionOfKind(kind),
                 ExtraKind = kind ?? KindBlank
             };
+            Chaptering.DefaultsFor(kind).ApplyTo(item); // les réglages de l'ancienne page extra, à sa place (02/12)
             switch (kind)
             {
                 case KindTitle:
@@ -239,6 +247,11 @@ namespace Marabook.Model
                     item.Title = "Cartes et illustrations";
                     item.Document = BuildIllustrations(lines);
                     break;
+                case KindFigures:
+                    item.Title = "Table des illustrations";
+                    item.Document = new TextDocument();
+                    FillFigures(item.Document, new List<FigureEntry>(), lines);
+                    break;
                 case KindBlankBack:
                     item.Title = "Page de fin";
                     item.Document = TextDocument.FromPlainText("");
@@ -278,10 +291,12 @@ namespace Marabook.Model
                 var paragraph = new TextParagraph { StyleId = StyleId, AlignOverride = "left" };
                 paragraph.Runs.Add(new TextRun { Text = entry.Title, Bold = true });
                 var width = entry.Title.Length + entry.Folio.ToString().Length;
-                paragraph.Runs.Add(new TextRun
-                {
-                    Text = new string('.', Math.Max(3, 64 - width)) + " " + entry.Folio
-                });
+                // Folio 0 : un écrit hors pagination (02/12) — sa ligne, sans points de conduite ni numéro.
+                if (entry.Folio > 0)
+                    paragraph.Runs.Add(new TextRun
+                    {
+                        Text = new string('.', Math.Max(3, 64 - width)) + " " + entry.Folio
+                    });
                 document.Paragraphs.Add(paragraph);
                 document.Paragraphs.Add(P());
             }
@@ -496,6 +511,43 @@ namespace Marabook.Model
             }
             if (entries.Count == 0)
                 document.Paragraphs.Add(Center("(L'index se remplit d'après les fiches Personnage et Lieu nommées dans les écrits du livre.)", null, false, true));
+        }
+
+        // ---- Table des illustrations (B3 bis, 05/12) -------------------------
+
+        public class FigureEntry
+        {
+            public string Label;  // « Figure 3 — La gare en 1912 », ou la légende seule
+            public string Credit; // facultatif
+            public int Folio;     // 0 : écrit hors pagination
+        }
+
+        /// <summary>La table des illustrations : une ligne par image à
+        /// légende (ou numérotée) du livre, dans l'ordre du texte, avec ses
+        /// points de conduite et le folio de la page qui la porte.</summary>
+        public static void FillFigures(TextDocument document, List<FigureEntry> entries, int linesPerPage)
+        {
+            document.Paragraphs.Clear();
+            Fill(document, (int)Math.Round(linesPerPage * 0.20));
+            document.Paragraphs.Add(Caps("Table des illustrations", 26, true));
+            Fill(document, 3);
+            foreach (var entry in entries)
+            {
+                var label = entry.Label ?? "";
+                var paragraph = new TextParagraph { StyleId = StyleId, AlignOverride = "left" };
+                paragraph.Runs.Add(new TextRun { Text = label });
+                if (!string.IsNullOrWhiteSpace(entry.Credit))
+                    paragraph.Runs.Add(new TextRun { Text = " (" + entry.Credit.Trim() + ")", Italic = true });
+                if (entry.Folio > 0)
+                {
+                    var width = label.Length + (string.IsNullOrWhiteSpace(entry.Credit) ? 0 : entry.Credit.Trim().Length + 3)
+                        + entry.Folio.ToString().Length;
+                    paragraph.Runs.Add(new TextRun { Text = " " + new string('.', Math.Max(3, 62 - width)) + " " + entry.Folio });
+                }
+                document.Paragraphs.Add(paragraph);
+            }
+            if (entries.Count == 0)
+                document.Paragraphs.Add(Center("(La table se remplit d'après les images du livre qui ont une légende.)", null, false, true));
         }
 
         /// <summary>Les notes de fin : par écrit, ses notes de bas de page

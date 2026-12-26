@@ -55,6 +55,29 @@ namespace Marabook.Model
             }
         }
 
+        /// <summary>LES PAGES COMPTÉES AVANT UN ÉCRIT — son folio de livre moins
+        /// un. Chaque document ouvre un RECTO (folio impair) : un compte impair
+        /// reçoit un verso blanc. Un écrit « hors pagination » (chapitrage du
+        /// 02/12) ne fait pas avancer le compte : la numérotation reprend après
+        /// lui là où elle s'était arrêtée — et la parité tient, puisqu'il occupe
+        /// un nombre pair de pages, verso blanc compris. 0 si l'écrit n'est pas
+        /// (ou plus) dans le livre.</summary>
+        public static int FolioOffset(BinderItem book, BinderItem item, Func<BinderItem, int> pages)
+        {
+            if (book == null || item == null || pages == null) return 0;
+            var texts = new List<BinderItem>();
+            Texts(book, texts);
+            var offset = 0;
+            foreach (var text in texts)
+            {
+                if (text == item) return offset;
+                if (text.OffPagination) continue;
+                offset += Math.Max(0, pages(text));
+                if (offset % 2 == 1) offset++; // le prochain document ouvre un recto
+            }
+            return 0;
+        }
+
         public static Report Analyse(BinderItem book, Func<BinderItem, int> pages)
         {
             var texts = new List<BinderItem>();

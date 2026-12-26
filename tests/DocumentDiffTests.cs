@@ -231,6 +231,15 @@ namespace Marabook.Tests
             t.Equal(2, SnapshotStore.PurgeItem(project, chapter.Id), "purge de tout un item");
             t.Equal(0, project.Snapshots.Count, "…plus rien");
             t.Equal(0, SnapshotStore.PurgeAutomatic(project, null), "purge globale à vide : zéro");
+            // Une version d'envoi en relecture ne se purge pas à la main (24/12) : c'est le texte exact que le relecteur a reçu.
+            SnapshotStore.Capture(project, other, "", SnapshotOrigin.Review, 20);
+            other.Document = TextDocument.FromPlainText("Autre texte, repris."); // un état différent : un instantané de plus
+            SnapshotStore.Capture(project, other, "", SnapshotOrigin.Manual, 20);
+            foreach (var snapshot in project.Snapshots) snapshot.Date = "2020-01-01 10:00:00";
+            t.Equal(1, SnapshotStore.PurgeOlderThan(project, 30), "purge par l'âge : la version d'envoi en relecture reste");
+            t.Equal(0, SnapshotStore.PurgeItem(project, other.Id), "purge de tout un item : la version d'envoi reste encore");
+            t.Check(project.Snapshots.Count == 1 && project.Snapshots[0].Origin == SnapshotOrigin.Review, "…elle seule, intacte");
+            project.Snapshots.Clear();
         }
 
         private static void PlotRoundTrip(Harness t)
