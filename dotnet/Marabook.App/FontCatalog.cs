@@ -33,7 +33,10 @@ namespace Marabook.App
             /// <summary>Le doublon d'une favorite en tête de liste (0.50.0) :
             /// une étoile devant son nom dans les sélecteurs.</summary>
             public bool IsFavoriteCopy { get; set; }
-            public string Badge { get { return IsFavoriteCopy ? "★" : ""; } }
+            /// <summary>Le rappel d'une police récente en tête de liste (28/12) :
+            /// marqué, pour ne pas passer pour un doublon de la police.</summary>
+            public bool IsRecentCopy { get; set; }
+            public string Badge { get { return IsFavoriteCopy ? "★" : IsRecentCopy ? FontOrder.Slot.RecentBadge : ""; } }
             public override string ToString() { return Name ?? ""; }
         }
 
@@ -56,7 +59,7 @@ namespace Marabook.App
                 if (slot.IsSeparator) { result.Add(new Entry { Name = "" }); continue; }
                 var entry = FindIn(catalog, slot.Name);
                 if (entry == null) continue;
-                result.Add(slot.IsCopy ? new Entry { Name = entry.Name, Family = entry.Family, IsFavoriteCopy = slot.IsFavoriteCopy } : entry);
+                result.Add(slot.IsCopy ? new Entry { Name = entry.Name, Family = entry.Family, IsFavoriteCopy = slot.IsFavoriteCopy, IsRecentCopy = slot.IsRecentCopy } : entry);
             }
             return result;
         }

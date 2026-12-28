@@ -141,6 +141,7 @@ namespace Marabook.Tests
                 ImagesLotA2Tests.Run,      // C105 — 2.0.0 : images, restes du lot A — profils ICC, encres CMJN d'origine, images lues à la demande (06/12)
                 ImagesLotETests.Run,       // C106 — 2.0.0 : images, lot E — retouches, images liées, médiathèque, contrôle en amont (07/12)
                 ImagesLotFTests.Run,       // C107 — 2.0.0 : images, lot F — les exports : Word aller et retour, EPUB en figures, OpenDocument, Markdown (07/12)
+                Patch2812Tests.Run,        // C109 — 2.1.0 : séparateur de scène à l'export sur demande, gabarits annulables, polices récentes marquées (28/12)
                 TocTests.Run,              // C108 — 2.1.0 : la table des matières réglable, le dépôt entre deux dossiers de la Pile (28/12)
                 ImagesLotDTests.Run,       // C104 — 2.0.0 : images, lot D — colonnes, image sur N colonnes, grille de lignes, mosaïque (05/12)
                 ModulesTests.Run,        // C33 — modules (DLC, 22/09)

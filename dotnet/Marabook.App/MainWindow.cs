@@ -1093,6 +1093,21 @@ namespace Marabook.App
             {
                 MarkDirty(); UpdateInspector(); _binder.Rebuild();
             };
+            // Une frappe dans l'onglet Édition (2.1.0, 28/12, Rémi : « taper dans
+            // n'importe quel champ ralentit LOURDEMENT toute l'app ») : chaque
+            // lettre refaisait toute la Pile et le rail. Le projet est marqué
+            // modifié tout de suite ; la Pile et le rail suivent à la pause.
+            _bookView.EditionTyped += delegate
+            {
+                MarkDirty();
+                if (_editionTimer == null)
+                {
+                    _editionTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+                    _editionTimer.Tick += delegate { FlushEditionTyping(); };
+                }
+                _editionTimer.Stop();
+                _editionTimer.Start();
+            };
             // La page livre (22/09) : Publier et l'onglet Styles.
             _bookView.PublishRequested += PublishBook;
             _bookView.EpubRequested += ExportEpub;
@@ -1143,7 +1158,15 @@ namespace Marabook.App
                 // l'arbre à cet instant détruit le nœud cliqué sous la souris.
                 Ui.Post(DispatcherPriority.Background, new Action(delegate { _binder.Rebuild(); }));
             };
+            // Ctrl+Z dans les gabarits (2.1.0, 28/12, Rémi : « on ne peut pas annuler ») :
+            // chaque modification part dans l'historique du projet.
+            _templateView.Edited += delegate(BinderItem gabarit, string before, string after)
+            {
+                _history.Push(new History.GabaritEditAction(gabarit, before, after));
+            };
+            _templateView.HistoryRequested += delegate(bool undo) { if (undo) DoUndo(); else DoRedo(); };
             center.Children.Add(_templateView);
+            AttachTemplateZoom();
 
             _mediaView = new MediaView { IsVisible = false };
             center.Children.Add(_mediaView);
@@ -1613,6 +1636,15 @@ namespace Marabook.App
             {
                 MarkDirty();
                 RefreshMapViews();
+                return;
+            }
+            // Un gabarit de pages (28/12) : sa vue se refait d'après le modèle, la Pile suit (sa pastille).
+            var gabaritEdit = action as History.GabaritEditAction;
+            if (gabaritEdit != null)
+            {
+                MarkDirty();
+                if (_templateView.IsVisible && _templateView.ShowsItem(gabaritEdit.Item)) _templateView.ReloadAfterHistory();
+                _binder.Rebuild();
                 return;
             }
             // Les frises (1.2.0, lot 2) : une brique ou un système défait ou refait.
@@ -2206,6 +2238,7 @@ namespace Marabook.App
             dock.Children.Add(zoomPanel);
             _statusDock = dock;
             AttachTimelineZoom();
+            AttachTemplateZoom();
 
             // L'objectif de session (à droite, avant le zoom) — le chemin du
             // fichier n'est plus affiché (07/10, demande de Rémi).
@@ -2366,6 +2399,20 @@ namespace Marabook.App
             _statusDock.Children.Insert(0, host);
             Ui.OnVisibilityChanged(_timelineView, delegate { host.IsVisible = _timelineView.IsVisible; });
         }
+
+        /// <summary>Le zoom d'un gabarit de pages (2.1.0, 28/12), à la même place.</summary>
+        private void AttachTemplateZoom()
+        {
+            if (_statusDock == null || _templateView == null) return;
+            var zoom = _templateView.ZoomControls;
+            if (zoom.Parent != null) return;
+            var host = new Border { Child = zoom };
+            host.IsVisible = _templateView.IsVisible;
+            DockPanel.SetDock(host, Dock.Right);
+            _statusDock.Children.Insert(0, host);
+            Ui.OnVisibilityChanged(_templateView, delegate { host.IsVisible = _templateView.IsVisible; });
+        }
+        internal TemplateView TemplateViewForProbe { get { return _templateView; } }
 
         private void SyncZoomForView()
         {
@@ -4333,6 +4380,7 @@ namespace Marabook.App
             if (SplitOpen && _split.HasKeyboard && _split.TryUndo()) return; // le clavier est dans le volet scindé : c'est lui qu'on annule (21/11)
             if (_editor.IsVisible && _editor.TryUndo()) return;
             if (_sheetView.IsVisible && _sheetView.TryUndo()) return;
+            if (_templateView.IsVisible) _templateView.CommitZones(); // la frappe en attente dans une zone de gabarit devient une étape (28/12)
             if (!_history.CanUndo) return;
             // Une annulation qui détruit du contenu (29/09 : Rémi a perdu des
             // fiches en défaisant leur création) demande d'abord.
@@ -4479,6 +4527,19 @@ namespace Marabook.App
             if (_sidePin != null && _sidePin.Kind == ItemKind.Sheet) RefreshSidePin();
             if (_sheetView != null && _sheetView.IsVisible) _sheetView.RefreshSections();
             if (SplitOpen) _split.RefreshSections();
+        }
+
+        private DispatcherTimer _editionTimer;
+        internal int EditionRefreshesForProbe;
+
+        /// <summary>La Pile et le rail rattrapent ce qui a été tapé dans l'onglet Édition.</summary>
+        internal void FlushEditionTyping()
+        {
+            if (_editionTimer == null || !_editionTimer.IsEnabled) return;
+            _editionTimer.Stop();
+            EditionRefreshesForProbe++;
+            UpdateInspector();
+            _binder.Rebuild();
         }
 
         private void MarkDirty()

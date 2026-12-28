@@ -45,6 +45,7 @@ namespace Marabook.App
             }),
             T("retouches", "retouche des images", ProbeRetouches),
             T("chapitrage", "Chapitrage & Pagination", ProbeChaptering),
+            T("retouches2812", "Édition sans ralentissement, gabarits (zoom, annulation, faux texte, zones lisibles), séparateur de scène à l'export", ProbePatch2812),
             T("tdm", "table des matières réglable (menu du rail, mise à jour), dépôt entre deux dossiers de la Pile", ProbeToc),
             T("relectures", "relectures : envoi, retour, fusion", ProbeReviews),
             T("relecture", "mode relecture de l'éditeur", ProbeProofing),

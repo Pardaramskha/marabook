@@ -81,7 +81,7 @@ namespace Marabook.App
         // ---- options
         private readonly ComboBox _format, _pages;
         private readonly List<string> _formatIds = new List<string>();
-        private readonly CheckBox _titlePage, _headings, _numbers, _pageBreak;
+        private readonly CheckBox _titlePage, _headings, _numbers, _pageBreak, _sceneSeparators;
         // ---- structure
         private readonly RadioButton _seqDefault, _seqRecto, _seqNoBlank;
         private readonly CheckBox _splitTypes, _splitBooks, _splitFolders, _splitSubfolders, _splitOwnPage;
@@ -298,7 +298,10 @@ namespace Marabook.App
             _headings = Check(structure, "Titre de chaque écrit en tête de chapitre", "export-headings", "Dès que l'export compte deux écrits ; un écrit seul sort tel quel. Dans un EPUB, toujours.");
             _numbers = Check(structure, "Numéroter les chapitres", "export-numbers", "« 1. », « 2. »… devant le titre de chaque écrit.");
             _numbers.Margin = new Thickness(22, 2, 0, 2);
-            _pageBreak = Check(structure, "Chaque écrit commence sur une nouvelle page", "export-page-break", "Sinon, le séparateur de scène les sépare.");
+            _pageBreak = Check(structure, "Chaque écrit commence sur une nouvelle page", "export-page-break", "Sinon, les écrits s'enchaînent sur la même page.");
+            _sceneSeparators = Check(structure, "Séparer les écrits par le séparateur de scène du livre", "export-scene-separators",
+                "Décoché d'office : cette option AJOUTE des caractères au texte exporté (le séparateur de scène du livre, entre deux écrits), ce que votre maquette ne prévoit pas.");
+            _sceneSeparators.Margin = new Thickness(22, 2, 0, 2);
             structurePage.Children.Add(AstrolabeUi.Section("Écrits", null, structure, "export-section-structure"));
 
             var sequence = new StackPanel();
@@ -429,7 +432,7 @@ namespace Marabook.App
             _pages.SelectionChanged += selection;
             _profile.SelectionChanged += selection;
             _imposition.SelectionChanged += selection;
-            foreach (var box in new[] { _titlePage, _headings, _numbers, _pageBreak, _headersFooters, _plainMargins, _capFont, _spacing, _comments, _uniformColor, _links, _outline, _check, _bookBleed, _marks, _guides, _coverInclude,
+            foreach (var box in new[] { _titlePage, _headings, _numbers, _pageBreak, _sceneSeparators, _headersFooters, _plainMargins, _capFont, _spacing, _comments, _uniformColor, _links, _outline, _check, _bookBleed, _marks, _guides, _coverInclude,
                 _splitTypes, _splitBooks, _splitFolders, _splitSubfolders, _splitOwnPage, _dropCaps, _smallCaps, _kindle, _pdfx, _oneFile })
                 box.IsCheckedChanged += delegate { OptionsChanged(); };
             // L'exclusion des trois choix est tenue ici : le groupe d'Avalonia ne joue que pour des boutons à l'écran.
@@ -666,6 +669,7 @@ namespace Marabook.App
             _headings.IsChecked = _preset.ChapterHeadings;
             _numbers.IsChecked = _preset.NumberChapters;
             _pageBreak.IsChecked = _preset.PageBreakPerText;
+            _sceneSeparators.IsChecked = _preset.SceneSeparators;
             _seqRecto.IsChecked = _preset.RectoStarts;
             _seqNoBlank.IsChecked = !_preset.RectoStarts && _preset.DropBlankPages;
             _seqDefault.IsChecked = !_preset.RectoStarts && !_preset.DropBlankPages;
@@ -718,6 +722,7 @@ namespace Marabook.App
             p.ChapterHeadings = _headings.IsChecked == true;
             p.NumberChapters = _numbers.IsChecked == true;
             p.PageBreakPerText = _pageBreak.IsChecked == true;
+            p.SceneSeparators = _sceneSeparators.IsChecked == true;
             p.RectoStarts = _seqRecto.IsChecked == true;
             p.DropBlankPages = _seqNoBlank.IsChecked == true && !p.RectoStarts;
             p.SplitTypes = _splitTypes.IsChecked == true;
@@ -774,6 +779,8 @@ namespace Marabook.App
             Avail(_titlePage, true, null);
             Avail(_numbers, _preset.ChapterHeadings, "Cochez d'abord « Titre de chaque écrit en tête de chapitre » : c'est ce titre qui porte le numéro.");
             Avail(_pageBreak, !epub, "Dans un EPUB, chaque écrit est un chapitre : il ouvre toujours un nouvel écran.");
+            Avail(_sceneSeparators, !epub && !_preset.PageBreakPerText, epub ? "Dans un EPUB, chaque écrit est un chapitre : rien ne les sépare sur une même page."
+                : "Décochez d'abord « Chaque écrit commence sur une nouvelle page » : le séparateur ne se pose qu'entre deux écrits qui s'enchaînent.");
             var breakable = pdf || format == ExportFormats.Docx || format == ExportFormats.Odt || format == ExportFormats.Rtf;
             Avail(_seqRecto, pdf && _preset.PageBreakPerText, !pdf ? "Marabook ne pose les belles pages que dans un PDF : le format choisi (" + name + ") n'a pas de recto ni de verso." : "Cochez d'abord « Chaque écrit commence sur une nouvelle page ».");
             Avail(_seqNoBlank, breakable, noPages);

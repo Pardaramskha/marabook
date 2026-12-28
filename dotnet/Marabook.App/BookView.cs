@@ -84,6 +84,7 @@ namespace Marabook.App
 
             _edition = new BookEditionTab();
             _edition.Changed += delegate { RaiseChanged(); };
+            _edition.Typed += delegate { var handler = EditionTyped; if (handler != null) handler(); };
             _edition.CoverRequested += delegate(BinderItem book, bool remove)
             { var h = CardImageRequested; if (h != null) h(book, remove); };
             _tabs.Items.Add(Tab("book-bold", "Édition", Scrolled(_edition)));
@@ -577,6 +578,10 @@ namespace Marabook.App
             var handler = StylesChanged;
             if (handler != null) handler();
         }
+
+        /// <summary>Une frappe dans l'onglet Édition (28/12) : voir BookEditionTab.Typed.</summary>
+        public event Action EditionTyped;
+        internal BookEditionTab EditionForProbe { get { return _edition; } }
 
         private void RaiseChanged()
         {

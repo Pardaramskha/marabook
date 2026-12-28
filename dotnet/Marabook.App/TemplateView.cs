@@ -4,68 +4,139 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 
+using Marabook.Exchange;
 using Marabook.Model;
+using Marabook.Persistence;
+using Marabook.Print;
 
 namespace Marabook.App
 {
-    /// <summary>The page gabarit view: two facing pages (verso | recto) at the
-    /// book's margins. The four header/footer zones are REAL rich-text
-    /// surfaces — on marque leur contenu aux outils d'édition (gras, italique,
-    /// police, taille, approche par les runs) au lieu d'une boîte de dialogue.
-    /// Plus : écart en-tête/pied ↔ bloc de texte (mm), masquage sur la
-    /// première page, variables documentées. Pas de corps éditable ni de
-    /// menu Mise en page : c'est une maquette.</summary>
+    /// <summary>La vue d'un GABARIT de pages : deux pages en vis-à-vis (verso |
+    /// recto) aux marges du livre, à leur vraie taille. Les quatre zones
+    /// d'en-tête et de pied s'écrivent SUR la page ; la barre règle leur
+    /// allure (gras, italique, police, taille, alignement).
+    /// Refaite pour la 2.1.0 (28/12, Rémi) :
+    ///   • le corps de la page porte un FAUX TEXTE composé avec les styles et
+    ///     le format du livre — la maquette se juge sur une vraie page ;
+    ///   • « Aperçu » montre le rendu final, variables remplies, sur la
+    ///     première page d'un chapitre puis sur une double page ;
+    ///   • on ZOOME (Ctrl+molette, − + « Ajuster » en bas à droite) ;
+    ///   • tout s'ANNULE (Ctrl+Z) : chaque modification part dans
+    ///     l'historique du projet (Edited) ;
+    ///   • une zone garde la face du papier au survol comme au clavier
+    ///     (classe « zone ») : elle fonçait, texte noir illisible ;
+    ///   • les variables se posent d'un clic ; le recto se recopie en miroir
+    ///     sur le verso, et l'inverse.</summary>
     public class TemplateView : Border
     {
         private BinderItem _item;   // the PageTemplate
         private BinderItem _book;   // its enclosing book (margins source)
         private Project _project;
-        private readonly StackPanel _root;
+        private readonly StackPanel _head;
+        private readonly StackPanel _spread;
+        private readonly ScrollViewer _scroll;
+        private readonly LayoutTransformControl _scaler;
         private TextBox _focusedZone;
         private readonly List<TextBox> _zones = new List<TextBox>();
+        private readonly List<TextBlock> _captions = new List<TextBlock>();
         private bool _loading;
         private ComboBox _sizeCombo;   // barre d'outils des zones
         private FontPicker _fontCombo; // le sélecteur partagé (0.50.0)
         private bool _syncingBar;
+        private bool _preview;         // « Aperçu » : le rendu final, rien ne s'écrit
+        private string _baseline;      // l'état du gabarit au dernier signalement (annulation)
+
+        // Le zoom : 0 = ajusté à la place ; gardé d'un gabarit à l'autre.
+        private static double _chosenZoom;
+        private double _zoom = 1;
+        private Size _spreadSize;
+        private readonly StackPanel _zoomBar;
+        private readonly TextBlock _zoomLabel;
+        public const double MinZoom = 0.25, MaxZoom = 3;
 
         public event Action Changed;
+        /// <summary>Une modification à porter à l'historique : (gabarit, état d'avant, état d'après).</summary>
+        public event Action<BinderItem, string, string> Edited;
+        /// <summary>Ctrl+Z / Ctrl+Y tapés dans une zone : vrai = annuler.</summary>
+        public event Action<bool> HistoryRequested;
 
         public TemplateView()
         {
             Focusable = true;
             Skin.Ground(this); // Chrome.WindowBg, ou transparent sur le fond d'un skin (21/11)
-            _root = new StackPanel { Margin = new Thickness(24, 12, 24, 16) };
-            Child = new ScrollViewer
+            _head = new StackPanel { Margin = new Thickness(24, 12, 24, 8) };
+            _spread = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(24, 8, 24, 24) };
+            _scaler = new LayoutTransformControl { Child = _spread, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
+            _scroll = new ScrollViewer
             {
                 [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Auto,
                 [ScrollViewer.HorizontalScrollBarVisibilityProperty] = ScrollBarVisibility.Auto,
-                Content = _root
+                Content = _scaler
             };
+            var grid = new Grid();
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            Grid.SetRow(_scroll, 1);
+            grid.Children.Add(_head);
+            grid.Children.Add(_scroll);
+            Child = grid;
+
+            // Ctrl+molette : le zoom, avant que la page ne défile.
+            AddHandler(PointerWheelChangedEvent, delegate(object sender, PointerWheelEventArgs e)
+            {
+                if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0 || _item == null) return;
+                e.Handled = true;
+                SetZoom(_zoom * (e.Delta.Y > 0 ? 1.1 : 1 / 1.1));
+            }, RoutingStrategies.Tunnel);
+            _scroll.PropertyChanged += delegate(object sender, AvaloniaPropertyChangedEventArgs e)
+            {
+                if (e.Property == BoundsProperty && _chosenZoom <= 0) ApplyZoom();
+            };
+
+            // Le zoom (la barre d'état de la fenêtre l'héberge, en bas à droite, comme celui des pages).
+            var zoomOut = new Button { Content = "−", Width = 22, Height = 20, Padding = new Thickness(0), Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Center, Tag = "template-zoom-out", [ToolTip.TipProperty] = "Dézoomer le gabarit (Ctrl+molette)" };
+            zoomOut.Click += delegate { SetZoom(_zoom / 1.25); };
+            var zoomIn = new Button { Content = "+", Width = 22, Height = 20, Padding = new Thickness(0), Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Center, Tag = "template-zoom-in", [ToolTip.TipProperty] = "Zoomer le gabarit (Ctrl+molette)" };
+            zoomIn.Click += delegate { SetZoom(_zoom * 1.25); };
+            _zoomLabel = new TextBlock { Width = 44, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Foreground = Chrome.SoftText, Tag = "template-zoom-label" };
+            var fit = new Button { Content = "Ajuster", Height = 20, Padding = new Thickness(8, 0, 8, 0), FontSize = 12, Focusable = false, Tag = "template-zoom-fit", [ToolTip.TipProperty] = "Ramener les pages à la place disponible" };
+            fit.Click += delegate { _chosenZoom = 0; ApplyZoom(); };
+            _zoomBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Tag = "template-zoom" };
+            _zoomBar.Children.Add(zoomOut);
+            _zoomBar.Children.Add(_zoomLabel);
+            _zoomBar.Children.Add(zoomIn);
+            _zoomBar.Children.Add(fit);
         }
+
+        /// <summary>Le zoom du gabarit (− % + « Ajuster »), que la barre d'état héberge en bas à droite.</summary>
+        public Control ZoomControls { get { return _zoomBar; } }
 
         public void Load(BinderItem item, Project project)
         {
+            CommitZones(); // le gabarit d'avant, s'il restait une frappe en attente
+            _zones.Clear();
             _item = item;
             _project = project;
             _book = item.EnclosingBook();
+            _baseline = GabaritFile.Capture(item);
             Rebuild();
         }
 
         public void Clear()
         {
             CommitZones();
+            StopCommitTimer();
             _item = null;
             _zones.Clear();
             _focusedZone = null;
-            _root.Children.Clear();
+            _head.Children.Clear();
+            _spread.Children.Clear();
         }
 
         public bool ShowsItem(BinderItem item) { return _item == item; }
@@ -74,76 +145,242 @@ namespace Marabook.App
         public void CommitZones()
         {
             if (_item == null) return;
+            StopCommitTimer();
             foreach (var zone in _zones) CommitZone(zone);
         }
 
+        /// <summary>Un Ctrl+Z ou un Ctrl+Y vient de changer le gabarit : la vue
+        /// se refait d'après le modèle — SANS rapporter ses zones, qui
+        /// portent encore le texte d'avant.</summary>
+        public void ReloadAfterHistory()
+        {
+            if (_item == null) return;
+            StopCommitTimer();
+            _zones.Clear();
+            _baseline = GabaritFile.Capture(_item);
+            Rebuild();
+        }
+
+        // ============================================================ zoom
+
+        private void SetZoom(double zoom)
+        {
+            _chosenZoom = Math.Max(MinZoom, Math.Min(MaxZoom, zoom));
+            ApplyZoom();
+        }
+
+        private double FitZoom()
+        {
+            var width = _scroll.Bounds.Width - 8;
+            var height = _scroll.Bounds.Height - 8;
+            if (width < 50 || height < 50 || _spreadSize.Width < 1 || _spreadSize.Height < 1) return 1;
+            // Toute la largeur d'abord ; la hauteur seulement si elle ne coûte pas trop de lisibilité.
+            var byWidth = width / _spreadSize.Width;
+            var byHeight = height / _spreadSize.Height;
+            var zoom = Math.Min(byWidth, Math.Max(byHeight, 0.6));
+            return Math.Max(MinZoom, Math.Min(1.25, zoom));
+        }
+
+        private void ApplyZoom()
+        {
+            _zoom = _chosenZoom > 0 ? _chosenZoom : FitZoom();
+            _scaler.LayoutTransform = new ScaleTransform(_zoom, _zoom);
+            // Les légendes des pages gardent leur taille à l'écran, quel que soit le zoom.
+            foreach (var caption in _captions) caption.FontSize = Math.Max(6, Math.Min(40, 12 / _zoom));
+            _zoomLabel.Text = Math.Round(_zoom * 100).ToString("0") + " %";
+        }
+
+        internal double ZoomForProbe { get { return _zoom; } }
+        internal void SetZoomForProbe(double zoom) { if (zoom <= 0) { _chosenZoom = 0; ApplyZoom(); } else SetZoom(zoom); }
+
         // ============================================================ build
+
+        private PageSetup BookSetup()
+        {
+            if (_book != null && _book.Book != null) return _book.Book.Template;
+            return _project != null ? _project.Page : new PageSetup();
+        }
 
         private void Rebuild()
         {
             CommitZones();
-            _root.Children.Clear();
+            _head.Children.Clear();
+            _spread.Children.Clear();
             _zones.Clear();
+            _captions.Clear();
+            _focusedZone = null;
             if (_item == null) return;
             _loading = true;
             try
             {
-                _root.Children.Add(new TextBlock
+                _head.Children.Add(BuildTitleRow());
+                _head.Children.Add(BuildOptionsRow());
+                if (!_preview)
                 {
-                    Text = "Gabarit « " + _item.Title + " »",
-                    Foreground = Chrome.Ink,
-                    FontSize = 18,
-                    FontWeight = FontWeight.SemiBold
-                });
-                _root.Children.Add(BuildVariablesExpander());
-                _root.Children.Add(BuildOptionsRow());
-                _root.Children.Add(BuildFormatBar());
+                    _head.Children.Add(BuildFormatBar());
+                    _head.Children.Add(BuildVariablesRow());
+                }
+                else
+                    _head.Children.Add(new TextBlock
+                    {
+                        Text = "Le rendu final : la première page d'un chapitre, puis une double page. Les variables sont remplies par un exemple ; « Modifier » rend les zones.",
+                        Foreground = Chrome.SoftText,
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 8, 0, 0)
+                    });
 
-                var setup = _book != null && _book.Book != null
-                    ? _book.Book.Template : new PageSetup();
-                var spread = new StackPanel
+                var setup = BookSetup().Clone();
+                setup.ShowMarginGuides = !_preview;
+                var composition = ComposeSample(setup, _preview);
+                double width = 0, height = 0;
+                if (_preview)
                 {
-                    Orientation = Orientation.Horizontal,
-                    Margin = new Thickness(0, 10, 0, 0)
-                };
-                spread.Children.Add(BuildPage(setup, false));
-                spread.Children.Add(BuildPage(setup, true));
-                _root.Children.Add(spread);
+                    _spread.Children.Add(BuildPage(setup, composition, 0, "Première page d'un chapitre", 28));
+                    width += setup.PageWidthPx + 28 + 2;
+                }
+                _spread.Children.Add(BuildPage(setup, composition, 1, "Verso — page paire", 1));
+                _spread.Children.Add(BuildPage(setup, composition, 2, "Recto — page impaire", 0));
+                width += 2 * setup.PageWidthPx + 5 + 48;
+                height = setup.PageHeightMm * PageSetup.PxPerMm + 40 + 32;
+                _spreadSize = new Size(width, height);
             }
             finally
             {
                 _loading = false;
             }
+            ApplyZoom();
         }
 
-        private Control BuildVariablesExpander()
+        // ------------------------------------------------------------ le faux texte
+
+        private static readonly string[] Lorem =
         {
-            var list = new TextBlock
+            "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed non risus. Suspendisse lectus tortor, dignissim sit amet, adipiscing nec, ultricies sed, dolor. Cras elementum ultrices diam. Maecenas ligula massa, varius a, semper congue, euismod non, mi.",
+            "Proin porttitor, orci nec nonummy molestie, enim est eleifend mi, non fermentum diam nisl sit amet erat. Duis semper. Duis arcu massa, scelerisque vitae, consequat in, pretium a, enim. Pellentesque congue.",
+            "Ut in risus volutpat libero pharetra tempor. Cras vestibulum bibendum augue. Praesent egestas leo in pede. Praesent blandit odio eu enim. Pellentesque sed dui ut augue blandit sodales. Vestibulum ante ipsum primis in faucibus orci luctus et ultrices posuere cubilia curae.",
+            "Aliquam nibh. Mauris ac mauris sed pede pellentesque fermentum. Maecenas adipiscing ante non diam sodales hendrerit. Ut velit mauris, egestas sed, gravida nec, ornare ut, mi.",
+            "Aenean ut orci vel massa suscipit pulvinar. Nulla sollicitudin. Fusce varius, ligula non tempus aliquam, nunc turpis ullamcorper nibh, in tempus sapien eros vitae ligula. Pellentesque rhoncus nunc et augue. Integer id felis.",
+            "Curabitur aliquet pellentesque diam. Integer quis metus vitae elit lobortis egestas. Lorem ipsum dolor sit amet, consectetuer adipiscing elit. Morbi vel erat non mauris convallis vehicula. Nulla et sapien."
+        };
+
+        public const string SampleTitle = "Titre du chapitre";
+
+        /// <summary>Le faux texte composé comme un écrit du livre : au moins
+        /// trois pages (la première d'un chapitre, un verso, un recto). Avec
+        /// decor, les en-têtes et pieds du gabarit sont dessinés (Aperçu) ;
+        /// sinon le corps seul, les zones se posant par-dessus.</summary>
+        private Composition ComposeSample(PageSetup setup, bool decor)
+        {
+            var styles = _project == null ? new StyleSheet() : _project.Styles.EffectiveFor(_item);
+            var pageDecor = new PageDecor { Title = SampleTitle, BookTitle = SampleBookTitle(), SuppressFolio = true };
+            if (decor)
             {
+                pageDecor.HeaderRecto = _item.HeaderRecto;
+                pageDecor.HeaderVerso = _item.HeaderVerso;
+                pageDecor.FooterRecto = _item.FooterRecto;
+                pageDecor.FooterVerso = _item.FooterVerso;
+                pageDecor.HeaderGapMm = _item.HeaderGapMm;
+                pageDecor.FooterGapMm = _item.FooterGapMm;
+                pageDecor.HeaderHideFirst = _item.HeaderHideFirst;
+                pageDecor.FooterHideFirst = _item.FooterHideFirst;
+            }
+            Composition composition = null;
+            for (var rounds = 3; rounds <= 48; rounds *= 2)
+            {
+                var document = new TextDocument();
+                var title = new TextParagraph { StyleId = "title2" };
+                title.Runs.Add(new TextRun { Text = SampleTitle });
+                document.Paragraphs.Add(title);
+                for (var i = 0; i < rounds * Lorem.Length; i++)
+                {
+                    var paragraph = new TextParagraph();
+                    paragraph.Runs.Add(new TextRun { Text = Lorem[i % Lorem.Length] });
+                    document.Paragraphs.Add(paragraph);
+                }
+                var engine = new CompositionEngine(document, styles, setup, _project, true, new AvaloniaFontEngine());
+                engine.FolioOffset = 12; // la première page est un recto (13) : puis un verso (14) et un recto (15)
+                engine.DefaultDecor = pageDecor;
+                engine.ComposeAll();
+                composition = engine.Current;
+                if (composition.Pages.Count >= 3) break;
+            }
+            // Un faux texte n'a pas de veuves à signaler : pas de pastille dans la marge.
+            foreach (var page in composition.Pages) page.WidowMarks.Clear();
+            return composition;
+        }
+
+        private string SampleBookTitle()
+        {
+            var title = _book == null ? null : BookInfo.TitleOf(_book);
+            return string.IsNullOrEmpty(title) ? "Titre du livre" : title;
+        }
+
+        // ------------------------------------------------------------ l'en-tête de la vue
+
+        private Control BuildTitleRow()
+        {
+            var row = new DockPanel();
+            var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+            var edit = Buttons.TextToggle("Modifier", "Écrire les en-têtes et les pieds de page sur la maquette", Buttons.Compact);
+            edit.Tag = "template-mode-edit";
+            edit.IsChecked = !_preview;
+            var preview = Buttons.TextToggle("Aperçu", "Le rendu final, variables remplies : la première page d'un chapitre, puis une double page", Buttons.Compact);
+            preview.Tag = "template-mode-preview";
+            preview.IsChecked = _preview;
+            edit.Click += delegate { SetPreview(false); };
+            preview.Click += delegate { SetPreview(true); };
+            modes.Children.Add(edit);
+            modes.Children.Add(preview);
+            DockPanel.SetDock(modes, Dock.Right);
+            row.Children.Add(modes);
+
+            var titles = new StackPanel();
+            titles.Children.Add(new TextBlock
+            {
+                Text = "Gabarit « " + _item.Title + " »",
+                Foreground = Chrome.Ink,
+                FontSize = 18,
+                FontWeight = FontWeight.SemiBold,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            titles.Children.Add(new TextBlock
+            {
+                Text = Summary(),
                 Foreground = Chrome.SoftText,
                 FontSize = 12,
-                Margin = new Thickness(12, 4, 0, 4),
-                Text = "{page} le folio de la page (le numéro de page dans le livre)\n"
-                    + "{pages} le nombre total de pages\n"
-                    + "{titre} le titre du document auquel le gabarit est appliqué\n"
-                    + "{livre} le titre du livre"
-            };
-            return new Expander
-            {
-                Header = new TextBlock
-                {
-                    Text = "Variables insérables dans les zones",
-                    Foreground = Chrome.SoftText,
-                    FontSize = 12
-                },
-                Content = list,
-                Margin = new Thickness(0, 6, 0, 0)
-            };
+                Margin = new Thickness(0, 2, 0, 0),
+                Tag = "template-summary"
+            });
+            row.Children.Add(titles);
+            return row;
         }
+
+        /// <summary>« A5 · appliqué à 12 écrits » : le format du livre, et qui porte ce gabarit.</summary>
+        private string Summary()
+        {
+            var used = 0;
+            if (_project != null)
+                foreach (var item in _project.AllItems())
+                    if (item.PageTemplateId == _item.Id && !item.IsDescendantOf(_project.Trash)) used++;
+            var format = "Pages " + ExportPages.Describe(BookSetup());
+            return format + " · " + (used == 0 ? "appliqué à aucun écrit pour l'instant" : used == 1 ? "appliqué à 1 écrit" : "appliqué à " + used + " écrits");
+        }
+
+        private void SetPreview(bool preview)
+        {
+            if (_preview == preview) { Rebuild(); return; } // la bascule cliquée reste cochée
+            CommitZones();
+            _preview = preview;
+            Rebuild();
+        }
+
+        internal bool PreviewForProbe { get { return _preview; } }
+        internal void SetPreviewForProbe(bool preview) { SetPreview(preview); }
 
         private Control BuildOptionsRow()
         {
-            var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
 
             // Pastille de couleur.
             row.Children.Add(Label("Pastille :"));
@@ -207,12 +444,14 @@ namespace Marabook.App
                 Margin = new Thickness(14, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 IsChecked = _item.HeaderHideFirst,
+                Tag = "template-hide-header",
                 [ToolTip.TipProperty] = "Ne pas afficher l'en-tête sur la première page du document "
-                    + "(évite le titre de chapitre en corps ET en haut de page)"
+                    + "(évite le titre de chapitre en corps ET en haut de page) — « Aperçu » le montre"
             };
             hideHeader.Click += delegate
             {
                 _item.HeaderHideFirst = hideHeader.IsChecked == true;
+                if (_preview) Rebuild();
                 RaiseChanged();
             };
             row.Children.Add(hideHeader);
@@ -223,11 +462,13 @@ namespace Marabook.App
                 Margin = new Thickness(10, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 IsChecked = _item.FooterHideFirst,
-                [ToolTip.TipProperty] = "Ne pas afficher le pied de page sur la première page du document"
+                Tag = "template-hide-footer",
+                [ToolTip.TipProperty] = "Ne pas afficher le pied de page sur la première page du document — « Aperçu » le montre"
             };
             hideFooter.Click += delegate
             {
                 _item.FooterHideFirst = hideFooter.IsChecked == true;
+                if (_preview) Rebuild();
                 RaiseChanged();
             };
             row.Children.Add(hideFooter);
@@ -243,7 +484,7 @@ namespace Marabook.App
         /// HeaderFooter, comme le rendu les lit.</summary>
         private Control BuildFormatBar()
         {
-            var bar = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
             bar.Children.Add(FormatButton("text-b-bold", "Gras",
                 delegate { ApplyZone(delegate(TextRun run) { run.Bold = run.Bold == true ? (bool?)null : true; }); }));
             bar.Children.Add(FormatButton("text-italic-bold", "Italique",
@@ -273,8 +514,7 @@ namespace Marabook.App
                 if (_focusedZone == null) return;
                 double pt;
                 if (!double.TryParse((_sizeCombo.Text ?? "").Trim().Replace(',', '.'),
-                    System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out pt)) return;
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out pt)) return;
                 pt = Math.Max(4, Math.Min(96, pt));
                 var chosen = pt * 4.0 / 3.0;
                 ApplyZone(delegate(TextRun run) { run.FontSize = chosen; });
@@ -292,7 +532,7 @@ namespace Marabook.App
             {
                 if (_syncingBar || _focusedZone == null || string.IsNullOrEmpty(name)) return;
                 ApplyZone(delegate(TextRun run) { run.FontFamily = name; });
-                if (!preview) _focusedZone.Focus();
+                if (!preview && _focusedZone != null) _focusedZone.Focus();
             };
             bar.Children.Add(_fontCombo);
 
@@ -303,30 +543,96 @@ namespace Marabook.App
             bar.Children.Add(FormatButton("text-align-right-bold", "Aligné à droite",
                 delegate { ApplyAlign("right"); }));
 
-            var variables = new ComboBox
-            {
-                Width = 110,
-                Margin = new Thickness(10, 0, 0, 0),
-                [ToolTip.TipProperty] = "Insérer une variable au curseur"
-            };
-            variables.Items.Add("{page}");
-            variables.Items.Add("{pages}");
-            variables.Items.Add("{titre}");
-            variables.Items.Add("{livre}");
-            variables.SelectionChanged += delegate
-            {
-                if (_focusedZone == null || variables.SelectedItem == null) return;
-                var zone = _focusedZone;
-                var text = zone.Text ?? "";
-                var at = Math.Max(0, Math.Min(text.Length, zone.CaretIndex));
-                var variable = (string)variables.SelectedItem;
-                zone.Text = text.Insert(at, variable);
-                zone.CaretIndex = at + variable.Length;
-                ZoneEdited(zone);
-                variables.SelectedIndex = -1;
-            };
-            bar.Children.Add(variables);
+            // Le miroir (28/12) : un livre porte presque toujours le même décor
+            // des deux côtés, retourné — une zone se recopie au lieu de se retaper.
+            var toVerso = Buttons.Text("Recto → verso", "Recopier l'en-tête et le pied du recto sur le verso, EN MIROIR : ce qui est à droite passe à gauche", Buttons.Compact, Buttons.Look.Outline);
+            toVerso.Tag = "template-mirror-to-verso";
+            toVerso.Margin = new Thickness(12, 0, 0, 0);
+            toVerso.Focusable = false;
+            toVerso.Click += delegate { MirrorSide(true); };
+            bar.Children.Add(toVerso);
+            var toRecto = Buttons.Text("Verso → recto", "Recopier l'en-tête et le pied du verso sur le recto, EN MIROIR : ce qui est à gauche passe à droite", Buttons.Compact, Buttons.Look.Outline);
+            toRecto.Tag = "template-mirror-to-recto";
+            toRecto.Margin = new Thickness(4, 0, 0, 0);
+            toRecto.Focusable = false;
+            toRecto.Click += delegate { MirrorSide(false); };
+            bar.Children.Add(toRecto);
             return bar;
+        }
+
+        private void MirrorSide(bool fromRecto)
+        {
+            if (_item == null) return;
+            CommitZones();
+            if (fromRecto)
+            {
+                _item.HeaderVerso = GabaritFile.Mirror(_item.HeaderRecto);
+                _item.FooterVerso = GabaritFile.Mirror(_item.FooterRecto);
+            }
+            else
+            {
+                _item.HeaderRecto = GabaritFile.Mirror(_item.HeaderVerso);
+                _item.FooterRecto = GabaritFile.Mirror(_item.FooterVerso);
+            }
+            _zones.Clear(); // les zones portent encore le texte d'avant : rien à rapporter
+            Rebuild();
+            RaiseChanged();
+        }
+
+        internal void MirrorForProbe(bool fromRecto) { MirrorSide(fromRecto); }
+
+        /// <summary>Les variables (28/12) : une puce par variable, qui la pose au
+        /// curseur de la zone où l'on écrit — au lieu d'une liste à dérouler
+        /// et d'un dépliant à lire.</summary>
+        private Control BuildVariablesRow()
+        {
+            var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            row.Children.Add(Label("Variables :"));
+            var variables = new[]
+            {
+                new[] { "{page}", "Le numéro de la page dans le livre" },
+                new[] { "{pages}", "Le nombre total de pages" },
+                new[] { "{titre}", "Le titre de l'écrit auquel le gabarit est appliqué" },
+                new[] { "{livre}", "Le titre du livre" }
+            };
+            foreach (var entry in variables)
+            {
+                var variable = entry[0];
+                var chip = new Button
+                {
+                    Content = variable,
+                    FontSize = 12,
+                    Height = 22,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Margin = new Thickness(2, 0, 2, 0),
+                    Focusable = false, // le clavier reste dans la zone
+                    Tag = "template-variable-" + variable.Trim('{', '}'),
+                    [ToolTip.TipProperty] = entry[1] + " — cliquez pour la poser au curseur de la zone"
+                };
+                chip.Click += delegate { InsertVariable(variable); };
+                row.Children.Add(chip);
+            }
+            row.Children.Add(new TextBlock
+            {
+                Text = "   Cliquez une zone en haut ou en bas d'une page pour l'écrire. Le texte du milieu est un faux texte, aux styles du livre.",
+                Foreground = Chrome.SoftText,
+                FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            });
+            return row;
+        }
+
+        private void InsertVariable(string variable)
+        {
+            var zone = _focusedZone;
+            if (zone == null && _zones.Count > 0) { zone = _zones[_zones.Count - 1]; zone.Focus(); } // rien de choisi : le pied du recto, la place du folio
+            if (zone == null) return;
+            var text = zone.Text ?? "";
+            var at = Math.Max(0, Math.Min(text.Length, zone.CaretIndex));
+            zone.Text = text.Insert(at, variable);
+            zone.CaretIndex = at + variable.Length;
+            ScheduleCommit(zone);
         }
 
         private Button FormatButton(string icon, string tooltip, Action action)
@@ -360,6 +666,7 @@ namespace Marabook.App
             hf.Rich = paragraph;
             SetZone(recto, isHeader, hf);
             ApplyZoneLook(zone, paragraph);
+            PlaceZone(zone, recto, isHeader);
             SyncFormatBar();
             RaiseChanged();
         }
@@ -383,93 +690,158 @@ namespace Marabook.App
 
         // ------------------------------------------------------------ pages
 
-        private Control BuildPage(PageSetup setup, bool recto)
+        /// <summary>Une page à sa vraie taille : le faux texte composé, et — hors
+        /// aperçu — ses deux zones par-dessus. index : la page de la
+        /// composition (0 première du chapitre, 1 verso, 2 recto).</summary>
+        private Control BuildPage(PageSetup setup, Composition composition, int index, string caption, double gapAfter)
         {
-            var scale = Math.Min(1.0, 430.0 / (setup.PageWidthMm * PageSetup.PxPerMm));
-            var width = setup.PageWidthMm * PageSetup.PxPerMm * scale;
-            var height = setup.PageHeightMm * PageSetup.PxPerMm * scale;
-            var top = setup.MarginTopMm * PageSetup.PxPerMm * scale;
-            var bottom = setup.MarginBottomMm * PageSetup.PxPerMm * scale;
-            var inner = setup.MarginLeftMm * PageSetup.PxPerMm * scale;
-            var outer = setup.MarginRightMm * PageSetup.PxPerMm * scale;
-            var left = recto ? inner : outer;
-            var right = recto ? outer : inner;
-
+            var recto = index != 1;
+            var width = setup.PageWidthPx;
+            var height = setup.PageHeightMm * PageSetup.PxPerMm;
             var grid = new Grid { Width = width, Height = height };
-            grid.Children.Add(new Border
+            grid.Children.Add(new SamplePage(composition, index));
+            if (!_preview)
             {
-                BorderBrush = ComposedRenderer.MarginPen.Brush,
-                BorderThickness = new Thickness(1),
-                Margin = new Thickness(left, top, right, bottom)
-            });
-            grid.Children.Add(new TextBlock
+                var top = setup.MarginTopMm * PageSetup.PxPerMm;
+                var bottom = setup.MarginBottomMm * PageSetup.PxPerMm;
+                var inner = setup.MarginLeftMm * PageSetup.PxPerMm;
+                var outer = setup.MarginRightMm * PageSetup.PxPerMm;
+                var left = recto ? inner : outer;
+                var right = recto ? outer : inner;
+                grid.Children.Add(BuildZone(recto, true, top, left, right));
+                grid.Children.Add(BuildZone(recto, false, bottom, left, right));
+            }
+            var column = new StackPanel { Margin = new Thickness(0, 0, gapAfter, 0) };
+            var label = new TextBlock
             {
-                Text = recto ? "recto — folio impair" : "verso — folio pair",
-                Foreground = Chrome.PaperSoftInk,
-                FontSize = 11,
+                Text = caption,
+                Foreground = Chrome.SoftText,
+                FontSize = 12,
                 HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            grid.Children.Add(BuildZone(recto, true, top, left, right, scale));
-            grid.Children.Add(BuildZone(recto, false, bottom, left, right, scale));
-
-            return new Border
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            _captions.Add(label);
+            column.Children.Add(label);
+            column.Children.Add(new Border
             {
                 Background = Chrome.PaperBg,
                 BorderBrush = Chrome.Border,
                 BorderThickness = new Thickness(1),
-                Margin = new Thickness(0, 0, recto ? 0 : 1, 0),
-                Child = grid
-            };
+                Child = grid,
+                Tag = "template-page-" + index
+            });
+            return column;
         }
 
-        /// <summary>One editable rich zone, marked with the format bar tools.
-        /// Placée là où le rendu la posera : à l'écart réglé du bloc de texte
-        /// (négatif = dans le bloc), 0 = centrée dans la marge — changer
-        /// l'écart se JUGE sur la maquette.</summary>
-        private Control BuildZone(bool recto, bool isHeader, double marginPx,
-            double left, double right, double scale)
+        /// <summary>Le faux texte d'une page, dessiné comme l'éditeur dessine un écrit.</summary>
+        private sealed class SamplePage : Control
+        {
+            private readonly Composition _composition;
+            private readonly int _index;
+
+            public SamplePage(Composition composition, int index)
+            {
+                _composition = composition;
+                _index = index;
+                IsHitTestVisible = false;
+            }
+
+            public override void Render(DrawingContext context)
+            {
+                base.Render(context);
+                if (_composition == null || _index >= _composition.Pages.Count) return;
+                // Un texte réduit lissé en sous-pixels (ClearType) se borde de couleurs : niveaux de gris ici.
+                using (context.PushRenderOptions(new RenderOptions { TextRenderingMode = TextRenderingMode.Antialias }))
+                using (context.PushClip(new Rect(Bounds.Size)))
+                    ComposedRenderer.DrawPage(context, _composition, _index, true);
+            }
+        }
+
+        private double ZoneHeight(bool recto, bool isHeader)
+        {
+            var paragraph = ZoneParagraph(ZoneOf(recto, isHeader), null);
+            var size = paragraph.Runs[0].FontSize;
+            var px = size.HasValue && size.Value > 0 ? size.Value : 13.3;
+            return Math.Max(24, Math.Ceiling(px * 1.4) + 8);
+        }
+
+        /// <summary>La zone là où le rendu posera son texte : à l'écart réglé du
+        /// bloc de texte (négatif = dans le bloc), 0 = centrée dans la marge
+        /// — la même règle que ComposedRenderer.DrawDecor.</summary>
+        private void PlaceZone(TextBox zone, bool recto, bool isHeader)
+        {
+            var setup = BookSetup();
+            var marginPx = (isHeader ? setup.MarginTopMm : setup.MarginBottomMm) * PageSetup.PxPerMm;
+            var inner = setup.MarginLeftMm * PageSetup.PxPerMm;
+            var outer = setup.MarginRightMm * PageSetup.PxPerMm;
+            var left = recto ? inner : outer;
+            var right = recto ? outer : inner;
+            var zoneH = ZoneHeight(recto, isHeader);
+            var gap = (isHeader ? _item.HeaderGapMm : _item.FooterGapMm) * PageSetup.PxPerMm;
+            var edgeOffset = Math.Max(1, marginPx / 2 - zoneH / 2 - gap);
+            zone.Height = zoneH;
+            zone.MinHeight = zoneH;
+            zone.Margin = isHeader ? new Thickness(left, edgeOffset, right, 0) : new Thickness(left, 0, right, edgeOffset);
+        }
+
+        /// <summary>Une zone à écrire, marquée par les outils de la barre.</summary>
+        private Control BuildZone(bool recto, bool isHeader, double marginPx, double left, double right)
         {
             var hf = ZoneOf(recto, isHeader);
-            var setup = _project == null ? new PageSetup()
-                : (_book != null && _book.Book != null ? _book.Book.Template : _project.Page);
-            const double zoneH = 26;
-            var gap = (isHeader ? _item.HeaderGapMm : _item.FooterGapMm)
-                * PageSetup.PxPerMm * scale;
-            // Décalage CONTINU depuis la position centrée dans la marge — la
-            // même règle que ComposedRenderer.DrawDecor (header et footer
-            // symétriques une fois exprimés depuis leur bord).
-            var edgeOffset = Math.Max(1, marginPx / 2 - zoneH / 2 - gap);
+            var setup = BookSetup();
             var zone = new TextBox
             {
-                Height = zoneH,
-                MinHeight = zoneH,
                 VerticalAlignment = isHeader ? VerticalAlignment.Top : VerticalAlignment.Bottom,
-                Margin = isHeader
-                    ? new Thickness(left, edgeOffset, right, 0)
-                    : new Thickness(left, 0, right, edgeOffset),
-                BorderBrush = Chrome.Border,
+                BorderBrush = Chrome.PaperSoftInk,
                 BorderThickness = new Thickness(0.6),
                 Background = Brushes.Transparent,
                 Foreground = Chrome.PaperInk,
                 CaretBrush = Chrome.PaperInk,
                 Padding = new Thickness(4, 2, 4, 2),
-                FontFamily = new FontFamily(setup.FooterFont ?? "Times New Roman"),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                FontFamily = FontCatalog.FamilyOf(setup.FooterFont ?? "Times New Roman"),
                 FontSize = 13.3, // 10 pt
+                IsUndoEnabled = false, // Ctrl+Z est celui du projet (28/12)
+                Watermark = isHeader ? "En-tête" : "Pied de page",
+                Classes = { "zone" }, // la face du papier au survol comme au clavier (Theme)
                 [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Hidden,
-                [ToolTip.TipProperty] = (isHeader ? "En-tête " : "Pied ") + (recto ? "recto" : "verso")
-                    + " — marquez le texte avec la barre d'outils, variables {page}/{pages}/{titre}",
+                [ToolTip.TipProperty] = (isHeader ? "En-tête du " : "Pied du ") + (recto ? "recto" : "verso")
+                    + " — écrivez ici ; la barre règle son allure, les puces posent les variables",
                 Tag = new[] { recto ? "r" : "v", isHeader ? "h" : "f" }
             };
             var paragraph = ZoneParagraph(hf, null);
             zone.Text = paragraph.ToPlainText();
             ApplyZoneLook(zone, paragraph);
+            PlaceZone(zone, recto, isHeader);
             zone.GotFocus += delegate { _focusedZone = zone; SyncFormatBar(); };
             zone.LostFocus += delegate { CommitZone(zone); };
             zone.TextChanged += delegate { if (!_loading) ScheduleCommit(zone); };
+            zone.AddHandler(KeyDownEvent, delegate(object sender, KeyEventArgs e)
+            {
+                var undo = Ui.IsAction(e, "undo");
+                if (!undo && !Ui.IsAction(e, "redo")) return;
+                e.Handled = true;
+                CommitZones(); // ce qui vient d'être tapé devient une étape
+                var handler = HistoryRequested;
+                if (handler != null) handler(undo);
+            }, RoutingStrategies.Tunnel);
             _zones.Add(zone);
             return zone;
         }
+
+        internal TextBox ZoneForProbe(bool recto, bool isHeader)
+        {
+            foreach (var zone in _zones)
+            {
+                var tag = (string[])zone.Tag;
+                if ((tag[0] == "r") == recto && (tag[1] == "h") == isHeader) return zone;
+            }
+            return null;
+        }
+
+        internal FontPicker FontPickerForProbe { get { return _fontCombo; } }
+        internal int PageCountForProbe { get { return _spread.Children.Count; } }
+        internal void ChooseFontForProbe(string name) { ApplyZone(delegate(TextRun run) { run.FontFamily = name; }); }
 
         private HeaderFooter ZoneOf(bool recto, bool isHeader)
         {
@@ -555,18 +927,12 @@ namespace Marabook.App
             // toujours, et un Changed gratuit reconstruisait la Pile en plein
             // clic (le nœud visé disparaissait sous la souris).
             var before = existing == null ? null
-                : Json.Write(Persistence.GabaritFile.BuildHeaderFooter(existing));
+                : Json.Write(GabaritFile.BuildHeaderFooter(existing));
             var hf = existing ?? new HeaderFooter();
             hf.Rich = paragraph;
             SetZone(recto, isHeader, hf);
-            var after = Json.Write(Persistence.GabaritFile.BuildHeaderFooter(hf));
+            var after = Json.Write(GabaritFile.BuildHeaderFooter(hf));
             if (before != after) RaiseChanged();
-        }
-
-        /// <summary>A format action touched a zone: schedule its commit.</summary>
-        private void ZoneEdited(TextBox zone)
-        {
-            if (zone != null) ScheduleCommit(zone);
         }
 
         /// <summary>La barre reflète la sélection de la zone focalisée —
@@ -589,9 +955,7 @@ namespace Marabook.App
                     _sizeCombo.SelectedIndex = -1;
                     _sizeCombo.Text = pt.ToString();
                 }
-                var setup = _project == null ? new PageSetup()
-                    : (_book != null && _book.Book != null ? _book.Book.Template : _project.Page);
-                _fontCombo.Select(run.FontFamily ?? setup.FooterFont ?? "Times New Roman");
+                _fontCombo.Select(run.FontFamily ?? BookSetup().FooterFont ?? "Times New Roman");
             }
             finally
             {
@@ -612,11 +976,17 @@ namespace Marabook.App
                 _commitTimer.Tick += delegate
                 {
                     _commitTimer.Stop();
-                    if (_pendingZone != null) CommitZone(_pendingZone);
+                    if (_pendingZone != null && _zones.Contains(_pendingZone)) CommitZone(_pendingZone);
                 };
             }
             _commitTimer.Stop();
             _commitTimer.Start();
+        }
+
+        private void StopCommitTimer()
+        {
+            if (_commitTimer != null) _commitTimer.Stop();
+            _pendingZone = null;
         }
 
         private TextBlock Label(string text)
@@ -631,9 +1001,18 @@ namespace Marabook.App
             };
         }
 
+        /// <summary>Le gabarit a changé : l'historique reçoit l'état d'avant et
+        /// celui d'après (un Ctrl+Z le rendra), puis la coquille est prévenue.</summary>
         private void RaiseChanged()
         {
-            if (_loading) return;
+            if (_loading || _item == null) return;
+            var now = GabaritFile.Capture(_item);
+            if (_baseline != null && now != _baseline)
+            {
+                var edited = Edited;
+                if (edited != null) edited(_item, _baseline, now);
+            }
+            _baseline = now;
             var handler = Changed;
             if (handler != null) handler();
         }

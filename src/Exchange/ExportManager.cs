@@ -152,7 +152,14 @@ namespace Marabook.Exchange
         public bool TitlePage;
         public bool ChapterHeadings = true;   // le titre de chaque écrit en tête (dès deux écrits ; toujours dans un EPUB)
         public bool NumberChapters;
-        public bool PageBreakPerText = true;  // sinon le séparateur de scène
+        public bool PageBreakPerText = true;  // sinon les écrits s'enchaînent
+        /// <summary>Le séparateur de scène du livre ENTRE deux écrits qui
+        /// s'enchaînent sans saut de page (2.1.0, 28/12, Rémi). ÉTEINT
+        /// d'office : il AJOUTE des caractères au texte exporté, ce que la
+        /// maquette ne prévoit pas — avant, il venait tout seul dès que
+        /// « nouvelle page » était décoché.</summary>
+        public bool SceneSeparators;
+        public bool SeparatesTexts { get { return SceneSeparators && !PageBreakPerText; } }
         public bool RectoStarts;              // chaque écrit ouvre une belle page
         public bool DropBlankPages;           // retirer les pleines pages blanches (exclut RectoStarts) — 20/11
         // Le rendu par niveau (20/11) : un titre à chaque changement de genre, de livre, de dossier, de sous-dossier.
@@ -205,6 +212,7 @@ namespace Marabook.Exchange
             foreach (var flag in new[] { TitlePage, ChapterHeadings, NumberChapters, PageBreakPerText, RectoStarts, HeadersFooters, PlainMargins, Comments, Links, Outline, BookBleed, CropMarks, BleedGuides, Cmyk, Booklet, Cover, CheckConsistency,
                 DropBlankPages, SplitTypes, SplitBooks, SplitFolders, SplitSubfolders, SplitOwnPage, DropCaps, OpeningSmallCaps, Kindle, PdfX, OneFilePerText, UniformColor })
                 sb.Append(flag ? '1' : '0');
+            if (SeparatesTexts) sb.Append("|sep");
             sb.Append('|').Append(MaxFontPt.ToString("0.##", CultureInfo.InvariantCulture))
               .Append('|').Append(LineSpacing.ToString("0.##", CultureInfo.InvariantCulture))
               .Append('|').Append(BleedMm.ToString("0.##", CultureInfo.InvariantCulture));
@@ -219,6 +227,7 @@ namespace Marabook.Exchange
             o["format"] = ExportFormats.Normalize(Format); o["pages"] = ExportPages.Normalize(Pages);
             o["titlePage"] = TitlePage; o["chapterHeadings"] = ChapterHeadings; o["numberChapters"] = NumberChapters;
             o["pageBreakPerText"] = PageBreakPerText; o["rectoStarts"] = RectoStarts;
+            if (SceneSeparators) o["sceneSeparators"] = true;
             o["headersFooters"] = HeadersFooters; o["plainMargins"] = PlainMargins;
             o["maxFontPt"] = MaxFontPt; o["lineSpacing"] = LineSpacing; o["comments"] = Comments; o["uniformColor"] = UniformColor;
             o["links"] = Links; o["outline"] = Outline;
@@ -248,6 +257,7 @@ namespace Marabook.Exchange
             preset.NumberChapters = Json.AsBool(Json.Field(o, "numberChapters"), false);
             preset.PageBreakPerText = Json.AsBool(Json.Field(o, "pageBreakPerText"), true);
             preset.RectoStarts = Json.AsBool(Json.Field(o, "rectoStarts"), false);
+            preset.SceneSeparators = Json.AsBool(Json.Field(o, "sceneSeparators"), false);
             preset.HeadersFooters = Json.AsBool(Json.Field(o, "headersFooters"), false);
             preset.PlainMargins = Json.AsBool(Json.Field(o, "plainMargins"), false);
             preset.MaxFontPt = Math.Max(0, Math.Min(72, Json.AsDouble(Json.Field(o, "maxFontPt"), 0)));
