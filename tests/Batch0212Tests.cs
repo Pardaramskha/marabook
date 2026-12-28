@@ -58,7 +58,7 @@ namespace Marabook.Tests
                 var untouched = loaded.FindById(two.Id);
                 t.Check(untouched != null && untouched.View == null, "un écrit jamais quitté n'en porte pas");
                 t.Check(!File.ReadAllText(path).Contains("\"view\":[") || File.ReadAllText(path).Split(new[] { "\"view\"" }, StringSplitOptions.None).Length == 2, "…et n'écrit rien dans le fichier");
-                t.Equal(48, loaded.LoadedFormatVersion, "le format du jour (v48, les polices incorporées)");
+                t.Equal(49, loaded.LoadedFormatVersion, "le format du jour (v49, la table des matières réglable)");
             }
             finally { Directory.Delete(dir, true); }
 

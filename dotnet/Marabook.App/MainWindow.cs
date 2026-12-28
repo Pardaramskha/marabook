@@ -1344,6 +1344,7 @@ namespace Marabook.App
             BuildMapPanels(grid);       // les deux onglets d'une carte ouverte (lot 12)
             BuildStyleReportPanel(grid); // le Bilan de style au rail (09/10)
             BuildImagePanelHost(grid);   // l'image sélectionnée dans l'écrit (05/12)
+            BuildTocPanelHost(grid);     // la table des matières ouverte (2.1.0, 28/12)
             _pinTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
             _pinTimer.Tick += delegate { _pinTimer.Stop(); RefreshSidePin(); };
             _binder.IsSidePinned = delegate(BinderItem item) { return item != null && item == _sidePin; };
@@ -3783,7 +3784,10 @@ namespace Marabook.App
                 // (books stamp their gabarit on their documents), and a book
                 // document opens at its REAL folio in the book, with its
                 // header/footer decor (menu Gabarit ou gabarit de pages).
-                if (ExtraPages.IsDynamic(item)) RegenerateDynamic(item); // table des matières, index, notes, glossaire à jour
+                // La table des matières (28/12) : refaite si elle se met à jour seule ; sinon telle qu'on l'a laissée.
+                var opensToc = ExtraPages.IsTocPage(item);
+                if (opensToc) PrepareTocForOpen(item);
+                else if (ExtraPages.IsDynamic(item)) RegenerateDynamic(item); // index, notes, glossaire à jour
                 _editor.FolioOffset = ComputeFolioOffset(item);
                 _editor.FigureOffset = ComputeFigureOffset(item);
                 _editor.Decor = PageDecor.For(item, _project);
@@ -3795,6 +3799,7 @@ namespace Marabook.App
                 _editor.RefreshPlanButton(); // « Plan » si une colonne le raconte (b35)
                 _editor.IsVisible = true;
                 _editor.FocusEditor();
+                if (opensToc) EnterToc(item); // son menu du rail, sa veille
                 return;
             }
             if (IsGraphItem(item)) // le graphe relationnel, une page comme une autre (28/10)
@@ -5539,14 +5544,8 @@ namespace Marabook.App
             {
                 // La table suit « Afficher dans la table des matières » (chapitrage du 02/12) : tout écrit
                 // du livre qui le veut, récit ou non, dans l'ordre des pages ; hors pagination = sans numéro.
-                story.Clear();
-                var flow = new List<BinderItem>();
-                BookFlow.Texts(book, flow);
-                foreach (var text in flow) if (text.InToc) story.Add(text);
-                var entries = new List<ExtraPages.TocEntry>();
-                foreach (var text in story)
-                    entries.Add(new ExtraPages.TocEntry { Title = text.Title, Folio = text.OffPagination ? 0 : ComputeFolioOffset(text) + 1 });
-                ExtraPages.FillToc(page.Document, entries, lines);
+                // Ses réglages et sa fabrication : MainWindow.Toc.cs (2.1.0, 28/12).
+                FillTocPage(page);
             }
             else if (page.ExtraKind == ExtraPages.KindIndex)
             {
@@ -6382,8 +6381,8 @@ namespace Marabook.App
         /// la colonne (il ne déborde pas pendant la course).</summary>
         private void ShowRightHost(RightPanel shown)
         {
-            var hosts = new[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost, _imageHost };
-            var panels = new[] { RightPanel.Inspector, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned, RightPanel.Lexicon, RightPanel.Notebook, RightPanel.Calculator, RightPanel.StyleReport, RightPanel.MapSky, RightPanel.MapShapes, RightPanel.MapNavigation, RightPanel.Image };
+            var hosts = new[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost, _imageHost, _tocHost };
+            var panels = new[] { RightPanel.Inspector, RightPanel.Correction, RightPanel.Search, RightPanel.Versions, RightPanel.Pinned, RightPanel.Lexicon, RightPanel.Notebook, RightPanel.Calculator, RightPanel.StyleReport, RightPanel.MapSky, RightPanel.MapShapes, RightPanel.MapNavigation, RightPanel.Image, RightPanel.Toc };
             for (var i = 0; i < hosts.Length; i++)
             {
                 if (hosts[i] == null) continue;
@@ -6449,7 +6448,7 @@ namespace Marabook.App
         /// de la course) ou libre (NaN).</summary>
         private void FreezeRightHosts(double width)
         {
-            var hosts = new Control[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost, _imageHost };
+            var hosts = new Control[] { _inspector, _correctionHost, _searchHost, _versionsHost, _pinnedHost, _lexiconHost, _notebookHost, _calculatorHost, _styleReportHost, _mapSkyHost, _mapShapesHost, _mapNavigationHost, _imageHost, _tocHost };
             foreach (var host in hosts)
             {
                 if (host == null) continue;
@@ -6464,6 +6463,9 @@ namespace Marabook.App
             // L'onglet « Image » ne survit pas à son image (05/12) : écrit quitté, image effacée — l'onglet d'avant revient.
             if (AppSettings.RightPanel == RightPanel.Image && !HasImagePanel)
                 AppSettings.RightPanel = _panelBeforeImage == RightPanel.Image ? RightPanel.Inspector : _panelBeforeImage;
+            // Le menu « Table des matières » ne survit pas à sa table (28/12) : page quittée — l'onglet d'avant revient.
+            if (AppSettings.RightPanel == RightPanel.Toc && !HasTocPanel)
+                AppSettings.RightPanel = _panelBeforeToc == RightPanel.Toc || _panelBeforeToc == RightPanel.Image ? RightPanel.Inspector : _panelBeforeToc;
             return IsPanelAvailable(AppSettings.RightPanel) ? AppSettings.RightPanel : RightPanel.None;
         }
 
@@ -6477,14 +6479,14 @@ namespace Marabook.App
             var shown = ShownRightPanel();
             if (!AppSettings.RailLocked || shown != RightPanel.None || AppSettings.RightPanel == RightPanel.None
                 || _calmMode || _project == null) return shown;
-            foreach (var candidate in RightPanels.Offered(PanelKind(), PanelHomeRoot(), HasLexiconPanel, HasStyleReport, HasCalculatorPanel))
+            foreach (var candidate in RightPanels.Offered(PanelKind(), PanelHomeRoot(), HasLexiconPanel, HasStyleReport, HasCalculatorPanel, HasTocPanel))
                 if (IsPanelAvailable(candidate)) return candidate;
             return shown;
         }
 
         private bool IsPanelAvailable(RightPanel panel)
         {
-            return RightPanels.Available(panel, _calmMode, _project != null, PanelKind(), PanelHomeRoot(), _sidePin != null, HasLexiconPanel, HasStyleReport, HasCalculatorPanel, HasImagePanel);
+            return RightPanels.Available(panel, _calmMode, _project != null, PanelKind(), PanelHomeRoot(), _sidePin != null, HasLexiconPanel, HasStyleReport, HasCalculatorPanel, HasImagePanel, HasTocPanel);
         }
 
         /// <summary>La nature qui décide du panneau de droite (30/09) : la
@@ -6655,6 +6657,7 @@ namespace Marabook.App
             _railTabs.Clear();
             _railBadge = null;
             _railBadgeText = null;
+            _railTocBadge = null;
             var separated = false;
             var mapSeparated = false;
             foreach (var panel in offered)
@@ -6746,6 +6749,8 @@ namespace Marabook.App
                     icon = "carte-navigation"; name = "Repères de navigation de la carte"; break;
                 case RightPanel.Image: // l'icône d'« Insérer une image » (05/12, Rémi)
                     icon = "image-square-bold"; name = "Image — les réglages de l'image sélectionnée dans l'écrit"; break;
+                case RightPanel.Toc: // l'icône des listes à puces de l'éditeur (28/12, Rémi)
+                    icon = "list-bullets"; name = "Table des matières — format, signe de conduite, contenu et mise à jour"; break;
                 default:
                     icon = "book-open-text-bold"; name = "Publication du livre"; break;
             }
@@ -6776,6 +6781,26 @@ namespace Marabook.App
                     IsVisible = false
                 };
                 content.Children.Add(_railBadge);
+            }
+            if (panel == RightPanel.Toc)
+            {
+                // La pastille « à mettre à jour » (28/12) : un point d'alerte au coin de l'onglet,
+                // tant que les pages du livre ont bougé depuis que la table a été faite.
+                _railTocBadge = new Border
+                {
+                    Width = 9,
+                    Height = 9,
+                    CornerRadius = new CornerRadius(5),
+                    Background = Chrome.Warn,
+                    BorderBrush = Chrome.PaperBg,
+                    BorderThickness = new Thickness(1),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 3, 3, 0),
+                    IsVisible = false,
+                    Tag = "rail-toc-badge"
+                };
+                content.Children.Add(_railTocBadge);
             }
             var tip = new ToolTip
             {
@@ -6822,7 +6847,7 @@ namespace Marabook.App
             var railOn = !_calmMode;
             _rail.IsVisible = railOn ? true : false;
             _railCol.Width = new GridLength(railOn ? RailWidth : 0);
-            var offered = RightPanels.Offered(PanelKind(), PanelHomeRoot(), HasLexiconPanel, HasStyleReport, HasCalculatorPanel);
+            var offered = RightPanels.Offered(PanelKind(), PanelHomeRoot(), HasLexiconPanel, HasStyleReport, HasCalculatorPanel, HasTocPanel);
             if (!ReferenceEquals(offered, _railOffered)) RebuildRailTabs(offered);
             UpdatePinTip();
             UpdateRailLock();
@@ -6838,6 +6863,7 @@ namespace Marabook.App
                 var glyph = ((Grid)tab.Child).Children[0] as Avalonia.Controls.Shapes.Path;
                 if (glyph != null) glyph.Fill = active ? Chrome.PaperBg : Chrome.Ink;
             }
+            UpdateTocBadge();
             if (_railBadge == null) return;
             var count = _editor != null ? _editor.FindingCount : 0;
             _railBadge.IsVisible = count > 0 ? true : false;

@@ -170,6 +170,10 @@ namespace Marabook.Model
         public bool OffStory;      // hors récit : mots non comptés, ignoré du plan, des scènes, des présences
         public bool OffCharts;     // écarté d'office des graphiques de mots
         public bool IsToc; // table des matières, régénérée dynamiquement
+        // Les RÉGLAGES d'une table des matières (2.1.0, 28/12, .plot v49) : titre, polices, tailles,
+        // espacement, signe de conduite, parties, mise à jour — le menu « Table des matières » du rail.
+        // Null = une table d'avant, ou tout au défaut (ExtraPages.SettingsOf les crée).
+        public TocSettings Toc;
 
         /// <summary>Un texte du RÉCIT : ses mots comptent, les outils d'écriture le suivent.</summary>
         public bool IsStory { get { return Kind == ItemKind.Text && !OffStory && !IsToc; } }

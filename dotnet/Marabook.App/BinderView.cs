@@ -332,10 +332,12 @@ namespace Marabook.App
             _dropBox.IsVisible = false;
         }
 
-        /// <summary>Montre où le dépôt agira : filet accent SOUS la ligne visée
-        /// (insertion après elle) ou cadre autour d'un conteneur (imbrication).</summary>
-        private void ShowDropIndicator(TreeViewItem node, bool asChild)
+        /// <summary>Montre où le dépôt agira : filet accent AU-DESSUS ou SOUS la
+        /// ligne visée (insertion avant ou après elle) ou cadre autour d'un
+        /// conteneur (imbrication).</summary>
+        private void ShowDropIndicator(TreeViewItem node, PileDrop.Zone zone)
         {
+            var asChild = zone == PileDrop.Zone.Inside;
             var header = FirstBorderOf(node);
             if (header == null) { ClearDropIndicator(); return; }
             Point origin;
@@ -355,7 +357,8 @@ namespace Marabook.App
                 _dropBox.IsVisible = false;
                 _dropLine.Width = Math.Max(20, header.Bounds.Width - 18);
                 Canvas.SetLeft(_dropLine, origin.X + 18); // aligné sur le libellé
-                Canvas.SetTop(_dropLine, origin.Y + header.Bounds.Height - 1);
+                // Avant la ligne : le filet passe AU-DESSUS d'elle (28/12) ; après : dessous.
+                Canvas.SetTop(_dropLine, zone == PileDrop.Zone.Before ? origin.Y - 1 : origin.Y + header.Bounds.Height - 1);
                 _dropLine.IsVisible = true;
             }
         }
@@ -2716,18 +2719,16 @@ namespace Marabook.App
                 e.Handled = true;
                 return;
             }
-            var target = DropTarget(e);
+            PileDrop.Zone zone;
+            var target = DropTarget(e, out zone);
             e.DragEffects = target == null ? DragDropEffects.None : DragDropEffects.Move;
             e.Handled = true;
             if (target == null) { ClearDropIndicator(); return; }
             var node = NodeFromSource(e.Source);
             if (node == null) { ClearDropIndicator(); return; }
-            // Même règle que le dépôt : conteneur = imbrication, sinon
-            // insertion après la ligne (Ctrl force l'imbrication).
-            var asChild = target.IsContainer
-                || (target.CanHaveChildren
-                    && Ui.HasCommand(e.KeyModifiers));
-            ShowDropIndicator(node, asChild);
+            // Même règle que le dépôt (PileDrop) : le bord haut d'une ligne insère
+            // avant elle, le bord bas après, le milieu d'un conteneur range dedans.
+            ShowDropIndicator(node, zone);
         }
 
         private void OnDrop(object sender, DragEventArgs e)
@@ -2750,35 +2751,22 @@ namespace Marabook.App
                 e.Handled = true;
                 return;
             }
-            var target = DropTarget(e);
+            PileDrop.Zone zone;
+            var target = DropTarget(e, out zone);
             if (target == null) return;
             var items = DraggedItems(e);
             if (items.Count == 0) return;
 
-            // Containers swallow the drop; on a document the default is sibling
-            // reordering (insert right after) and Ctrl makes it a child.
-            var asChild = target.IsContainer
-                || (target.CanHaveChildren
-                    && Ui.HasCommand(e.KeyModifiers));
+            // LA ZONE DU DÉPÔT (28/12, PileDrop) : le milieu d'un conteneur range
+            // dedans ; le bord haut d'une ligne insère avant elle, le bord bas
+            // après — de quoi poser un écrit ENTRE deux dossiers ou deux parties.
+            var asChild = zone == PileDrop.Zone.Inside;
 
             if (items.Count == 1)
             {
                 var dragged = items[0];
-                BinderItem newParent;
-                int newIndex;
-                if (asChild)
-                {
-                    newParent = target;
-                    newIndex = -1;
-                }
-                else
-                {
-                    newParent = target.Parent;
-                    newIndex = newParent.Children.IndexOf(target) + 1;
-                    var oldIndex = dragged.Parent == newParent ? newParent.Children.IndexOf(dragged) : -1;
-                    if (oldIndex >= 0 && oldIndex < newIndex) newIndex--;
-                }
-                RunAndSelect(new MoveItemAction(dragged, newParent, newIndex), dragged.Id, newParent.Id);
+                var newParent = PileDrop.ParentFor(target, zone);
+                RunAndSelect(new MoveItemAction(dragged, newParent, PileDrop.IndexFor(dragged, target, zone)), dragged.Id, newParent.Id);
                 e.Handled = true;
                 return;
             }
@@ -2787,21 +2775,16 @@ namespace Marabook.App
             // poussé en UNE étape d'annulation. Le lot reste choisi.
             var home = asChild ? target : target.Parent;
             var anchor = target;
+            var anchorZone = zone;
             var actions = new List<IUndoableAction>();
             foreach (var dragged in items)
             {
-                MoveItemAction move;
-                if (asChild) move = new MoveItemAction(dragged, home, -1);
-                else
-                {
-                    var index = home.Children.IndexOf(anchor) + 1;
-                    var oldIndex = dragged.Parent == home ? home.Children.IndexOf(dragged) : -1;
-                    if (oldIndex >= 0 && oldIndex < index) index--;
-                    move = new MoveItemAction(dragged, home, index);
-                }
+                // Le premier prend la place visée, les suivants se rangent derrière lui.
+                var move = new MoveItemAction(dragged, home, asChild ? -1 : PileDrop.IndexFor(dragged, anchor, anchorZone));
                 move.Do();
                 actions.Add(move);
                 anchor = dragged;
+                anchorZone = PileDrop.Zone.After;
             }
             _expandedIds.Add(home.Id);
             _selectedId = items[0].Id;
@@ -2813,25 +2796,75 @@ namespace Marabook.App
             e.Handled = true;
         }
 
-        /// <summary>The valid drop target under the cursor, or null.</summary>
-        private BinderItem DropTarget(DragEventArgs e)
+        /// <summary>The valid drop target under the cursor, or null — et la
+        /// ZONE du dépôt (28/12) : avant la ligne, dedans, ou après elle, selon
+        /// la hauteur du pointeur dans la ligne (PileDrop.ZoneOf). Une zone que
+        /// les règles refusent se replie sur l'autre lecture du geste : à côté
+        /// d'un conteneur plutôt que dedans, ou l'inverse.</summary>
+        private BinderItem DropTarget(DragEventArgs e, out PileDrop.Zone zone)
         {
+            zone = PileDrop.Zone.Inside;
             var items = DraggedItems(e);
             var node = NodeFromSource(e.Source);
             var target = node == null ? null : node.Tag as BinderItem;
             if (items.Count == 0 || target == null) return null;
-            // Un lot : la cible doit convenir à chacun (1.0.3).
-            foreach (var item in items)
-                if (!DropAllowed(item, target)) return null;
-            return target;
+            double y = 0, height = 0;
+            var header = FirstBorderOf(node);
+            if (header != null)
+            {
+                try { y = e.GetPosition(header).Y; height = header.Bounds.Height; }
+                catch { height = 0; }
+            }
+            var open = target.Children.Count > 0 && node.IsExpanded;
+            var wanted = PileDrop.ZoneOf(y, height, target.IsContainer, target.IsCategory || target.Parent == null, open,
+                target.CanHaveChildren && Ui.HasCommand(e.KeyModifiers));
+            // Les lectures du geste, de la plus fidèle à la plus lointaine.
+            var tries = wanted == PileDrop.Zone.Inside
+                ? new[] { PileDrop.Zone.Inside, y < height / 2 ? PileDrop.Zone.Before : PileDrop.Zone.After }
+                : target.IsContainer ? new[] { wanted, PileDrop.Zone.Inside } : new[] { wanted };
+            foreach (var candidate in tries)
+            {
+                // Un lot : la cible doit convenir à chacun (1.0.3).
+                var fits = true;
+                foreach (var item in items)
+                    if (!DropAllowed(item, target, candidate)) { fits = false; break; }
+                if (fits) { zone = candidate; return target; }
+            }
+            return null;
         }
 
-        private static bool DropAllowed(BinderItem dragged, BinderItem target)
+        /// <summary>Sonde : la règle de dépôt, sans souris.</summary>
+        internal static bool DropAllowedForProbe(BinderItem dragged, BinderItem target, PileDrop.Zone zone) { return DropAllowed(dragged, target, zone); }
+
+        /// <summary>Sonde : le dépôt lui-même, tel que le lâcher le joue pour un élément.</summary>
+        internal void DropForProbe(BinderItem dragged, BinderItem target, PileDrop.Zone zone)
         {
-            if (dragged == null || target == null || dragged == target) return false;
+            if (!DropAllowed(dragged, target, zone)) return;
+            var parent = PileDrop.ParentFor(target, zone);
+            RunAndSelect(new MoveItemAction(dragged, parent, PileDrop.IndexFor(dragged, target, zone)), dragged.Id, parent.Id);
+        }
+
+        private static bool DropAllowed(BinderItem dragged, BinderItem row, PileDrop.Zone zone)
+        {
+            if (dragged == null || row == null || dragged == row) return false;
+            // À côté d'une ligne (28/12) : c'est son PARENT qui reçoit — les règles
+            // ci-dessous jugent celui qui reçoit, pas la ligne survolée.
+            var sibling = zone != PileDrop.Zone.Inside;
+            var target = sibling ? row.Parent : row;
+            if (target == null || target == dragged) return false;
+            if (sibling && row.IsDescendantOf(dragged)) return false;
+            if (!sibling && !row.CanHaveChildren) return false;
+            if (sibling && row.IsOutOfBook && zone == PileDrop.Zone.After) return false; // rien ne se range derrière le Hors-livre, qui ferme le livre
+            if (sibling)
+            {
+                // Déjà à cette place : rien à faire.
+                var at = target.Children.IndexOf(row);
+                var from = dragged.Parent == target ? target.Children.IndexOf(dragged) : -1;
+                if (from >= 0 && (zone == PileDrop.Zone.Before ? from == at - 1 : from == at + 1)) return false;
+            }
             if (target.IsCategory && MainWindow.IsPageKey(target.CategoryKey)) return false; // la page du graphe, l'Atelier ne sont pas des conteneurs (28/10)
             if (dragged.IsOutOfBook) return false; // le dossier Hors-livre ne bouge pas (29/09)
-            if (target == dragged.Parent && target.CanHaveChildren) return false; // no-op move
+            if (!sibling && target == dragged.Parent && target.CanHaveChildren) return false; // no-op move
             if (target.IsDescendantOf(dragged)) return false;
             if (target.RootCategory().CategoryKey == Project.KeyTrash) return false; // deletion has its own path
             if (target.RootCategory().CategoryKey == Project.KeyDictionary) return false; // pas un conteneur (b33)
