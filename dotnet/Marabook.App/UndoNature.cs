@@ -43,6 +43,7 @@ namespace Marabook
             if (action is TimeSystemEditAction) return "Système de temps";
             if (action is WorldsEditAction) return "Mondes";
             if (action is MapEditAction) return "Carte";
+            if (action is GabaritEditAction) return "Gabarit de pages";
             return "Modification du projet";
         }
     }

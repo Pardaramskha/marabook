@@ -19,7 +19,11 @@ namespace Marabook.Model
             public bool IsFavoriteCopy;
             public bool IsCopy;
             public bool IsSeparator { get { return Name == null; } }
-            public string Badge { get { return IsFavoriteCopy ? "★" : ""; } }
+            /// <summary>Le rappel d'une police employée il y a peu (28/12) : marqué
+            /// lui aussi — sans marque, la police semblait figurer DEUX fois.</summary>
+            public bool IsRecentCopy { get { return IsCopy && !IsFavoriteCopy; } }
+            public const string RecentBadge = "↺";
+            public string Badge { get { return IsFavoriteCopy ? "★" : IsRecentCopy ? RecentBadge : ""; } }
         }
 
         public static List<Slot> Arrange(IList<string> catalog, IList<string> favorites, IList<string> recents,

@@ -120,6 +120,8 @@ namespace Marabook.Persistence
             root["footerGapMm"] = gabarit.FooterGapMm;
             if (gabarit.HeaderHideFirst) root["headerHideFirst"] = true;
             if (gabarit.FooterHideFirst) root["footerHideFirst"] = true;
+            if (gabarit.HeaderHideEmpty) root["headerHideEmpty"] = true;
+            if (gabarit.FooterHideEmpty) root["footerHideEmpty"] = true;
             File.WriteAllText(path, Json.Write(root), new UTF8Encoding(false));
         }
 
@@ -142,8 +144,64 @@ namespace Marabook.Persistence
                 HeaderGapMm = Json.AsDouble(Json.Field(root, "headerGapMm"), 0),
                 FooterGapMm = Json.AsDouble(Json.Field(root, "footerGapMm"), 0),
                 HeaderHideFirst = Json.AsBool(Json.Field(root, "headerHideFirst"), false),
-                FooterHideFirst = Json.AsBool(Json.Field(root, "footerHideFirst"), false)
+                FooterHideFirst = Json.AsBool(Json.Field(root, "footerHideFirst"), false),
+                HeaderHideEmpty = Json.AsBool(Json.Field(root, "headerHideEmpty"), false),
+                FooterHideEmpty = Json.AsBool(Json.Field(root, "footerHideEmpty"), false)
             };
+        }
+
+        /// <summary>L'ÉTAT d'un gabarit (2.1.0, 28/12 : Ctrl+Z dans les gabarits) —
+        /// ses quatre zones, ses écarts, ses masquages, sa pastille, en une
+        /// chaîne comparable ; Restore le rend au gabarit.</summary>
+        public static string Capture(BinderItem gabarit)
+        {
+            var root = new Dictionary<string, object>();
+            if (gabarit.TemplateColor != null) root["color"] = gabarit.TemplateColor;
+            if (gabarit.HeaderRecto != null) root["headerRecto"] = BuildHeaderFooter(gabarit.HeaderRecto);
+            if (gabarit.FooterRecto != null) root["footerRecto"] = BuildHeaderFooter(gabarit.FooterRecto);
+            if (gabarit.HeaderVerso != null) root["headerVerso"] = BuildHeaderFooter(gabarit.HeaderVerso);
+            if (gabarit.FooterVerso != null) root["footerVerso"] = BuildHeaderFooter(gabarit.FooterVerso);
+            root["headerGapMm"] = gabarit.HeaderGapMm;
+            root["footerGapMm"] = gabarit.FooterGapMm;
+            if (gabarit.HeaderHideFirst) root["headerHideFirst"] = true;
+            if (gabarit.FooterHideFirst) root["footerHideFirst"] = true;
+            if (gabarit.HeaderHideEmpty) root["headerHideEmpty"] = true;
+            if (gabarit.FooterHideEmpty) root["footerHideEmpty"] = true;
+            return Json.Write(root);
+        }
+
+        public static void Restore(BinderItem gabarit, string state)
+        {
+            var root = Json.AsObject(Json.Parse(state));
+            if (root == null) return;
+            gabarit.TemplateColor = Json.AsString(Json.Field(root, "color"));
+            gabarit.HeaderRecto = ReadHeaderFooter(Json.Field(root, "headerRecto"));
+            gabarit.FooterRecto = ReadHeaderFooter(Json.Field(root, "footerRecto"));
+            gabarit.HeaderVerso = ReadHeaderFooter(Json.Field(root, "headerVerso"));
+            gabarit.FooterVerso = ReadHeaderFooter(Json.Field(root, "footerVerso"));
+            gabarit.HeaderGapMm = Json.AsDouble(Json.Field(root, "headerGapMm"), 0);
+            gabarit.FooterGapMm = Json.AsDouble(Json.Field(root, "footerGapMm"), 0);
+            gabarit.HeaderHideFirst = Json.AsBool(Json.Field(root, "headerHideFirst"), false);
+            gabarit.FooterHideFirst = Json.AsBool(Json.Field(root, "footerHideFirst"), false);
+            gabarit.HeaderHideEmpty = Json.AsBool(Json.Field(root, "headerHideEmpty"), false);
+            gabarit.FooterHideEmpty = Json.AsBool(Json.Field(root, "footerHideEmpty"), false);
+        }
+
+        /// <summary>LE MIROIR (28/12) : ce qu'une zone devient sur la page d'en
+        /// face — même texte, même allure, l'alignement retourné (le folio à
+        /// droite d'un recto passe à gauche du verso).</summary>
+        public static HeaderFooter Mirror(HeaderFooter zone)
+        {
+            if (zone == null) return null;
+            var copy = zone.Clone();
+            copy.Align = Flip(copy.Align);
+            if (copy.Rich != null) copy.Rich.AlignOverride = Flip(copy.Rich.AlignOverride ?? "left");
+            return copy;
+        }
+
+        private static string Flip(string align)
+        {
+            return align == "left" ? "right" : align == "right" ? "left" : align;
         }
 
         /// <summary>Deep copy for « copier vers un autre livre ».</summary>
@@ -161,7 +219,9 @@ namespace Marabook.Persistence
                 HeaderGapMm = gabarit.HeaderGapMm,
                 FooterGapMm = gabarit.FooterGapMm,
                 HeaderHideFirst = gabarit.HeaderHideFirst,
-                FooterHideFirst = gabarit.FooterHideFirst
+                FooterHideFirst = gabarit.FooterHideFirst,
+                HeaderHideEmpty = gabarit.HeaderHideEmpty,
+                FooterHideEmpty = gabarit.FooterHideEmpty
             };
         }
     }

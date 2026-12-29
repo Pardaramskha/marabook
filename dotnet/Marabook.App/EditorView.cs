@@ -342,6 +342,8 @@ namespace Marabook.App
         /// <summary>True when THIS item is the one on screen — the shell's
         /// re-click guard must never trust visibility alone.</summary>
         public bool ShowsItem(Model.BinderItem item) { return _item == item; }
+        /// <summary>Sonde : la surface ne se tape pas (une table des matières, 28/12).</summary>
+        internal bool ReadOnlyForProbe { get { return _composed != null && _composed.ReadOnly; } }
 
         // ============================================================= Composition mode
 
@@ -2609,6 +2611,9 @@ namespace Marabook.App
             SyncPageTab();
             HideSearch();
             AttachComposed();
+            // Une table des matières se LIT et se copie (28/12) : elle se règle au rail — ce qu'on y
+            // tapait était effacé à la fabrication suivante.
+            if (_composed != null) _composed.ReadOnly = ExtraPages.IsTocPage(item);
             // Les combos du ruban (style, police, taille) reflètent le caret
             // dès l'ouverture.
             SyncToolbarComposed();

@@ -766,6 +766,12 @@ namespace Marabook.Print
                 var footer = decor == null ? null : (recto ? decor.FooterRecto : decor.FooterVerso);
                 if (decor != null && decor.HeaderHideFirst && firstOfDoc) header = null;
                 var footerHidden = decor != null && decor.FooterHideFirst && firstOfDoc;
+                // Les pages VIDES (2.1.0, 29/12) : sans texte, l'en-tête et / ou le pied (folio compris) se taisent, si le gabarit le veut.
+                if (decor != null && (decor.HeaderHideEmpty || decor.FooterHideEmpty) && _composition.IsEmptyPage(index))
+                {
+                    if (decor.HeaderHideEmpty) header = null;
+                    if (decor.FooterHideEmpty) footerHidden = true;
+                }
                 var title = decor == null ? "" : decor.Title;
                 var book = decor == null ? "" : decor.BookTitle;
                 if (header != null && !header.IsEmpty)

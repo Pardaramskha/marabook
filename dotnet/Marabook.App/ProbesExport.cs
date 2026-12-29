@@ -494,11 +494,18 @@ namespace Marabook.App
 
                 // EPUB.
                 path = Path.Combine(folder, "livre.epub");
-                done = shell.ExportForProbe(HousePreset(ExportPresets.EpubPublish), bookScope, path, meta);
+                // La couverture est DÉCOCHÉE d'office (29/12, Rémi) : l'EPUB sort sans elle ; cochée, il l'embarque.
+                var bare = HousePreset(ExportPresets.EpubPublish);
+                shell.ExportForProbe(bare, bookScope, path, meta);
+                using (var zip = ZipFile.OpenRead(path))
+                    Check(!bare.Cover && zip.GetEntry("OEBPS/cover.xhtml") == null && !ZipText(path, "OEBPS/content.opf").Contains("properties=\"cover-image\""), "EPUB Publiable : la couverture est décochée d'office — l'EPUB sort sans elle");
+                var withCover = HousePreset(ExportPresets.EpubPublish);
+                withCover.Cover = true;
+                done = shell.ExportForProbe(withCover, bookScope, path, meta);
                 using (var zip = ZipFile.OpenRead(path))
                 {
                     Check(zip.GetEntry("mimetype") != null && zip.GetEntry("OEBPS/content.opf") != null, "EPUB Publiable : un EPUB écrit (" + done.Texts.Count + " écrits)");
-                    Check((meta.CoverImageId != null) == (zip.GetEntry("OEBPS/cover.xhtml") != null), "…avec la couverture du livre quand il en a une" + CoverNoteForProbe(shell, meta.CoverImageId));
+                    Check((meta.CoverImageId != null) == (zip.GetEntry("OEBPS/cover.xhtml") != null), "…la case cochée : avec la couverture du livre quand il en a une" + CoverNoteForProbe(shell, meta.CoverImageId));
                 }
                 Check(ZipText(path, "OEBPS/content.opf").Contains(Epub.Esc(meta.Title)), "…et le titre du livre dans ses métadonnées");
                 var epubProblems = EpubCheck.Verify(path);
@@ -507,6 +514,7 @@ namespace Marabook.App
                 // EPUB pour Kindle, tout coché : lettrine, petites capitales, page de titre, titres de partie.
                 path = Path.Combine(folder, "livre-kindle.epub");
                 var kindle = HousePreset(ExportPresets.EpubKindle);
+                kindle.Cover = true; // décochée d'office depuis le 29/12 : cochée ici, pour la déclaration du paquet
                 kindle.DropCaps = true; kindle.OpeningSmallCaps = true; kindle.TitlePage = true; kindle.SplitFolders = true; kindle.SplitSubfolders = true;
                 shell.ExportForProbe(kindle, bookScope, path, meta);
                 epubProblems = EpubCheck.Verify(path);

@@ -105,6 +105,15 @@ namespace Marabook.Model
         // compositeur), sans laisser de trou en bas de page.
         public bool KeepLinesTogether = false;
 
+        // --- Tabulation de conduite (2.1.0, 28/12, .plot v49) ---
+        // Null = aucune (une tabulation du texte reste un caractère comme un
+        // autre). Sinon, chaque tabulation d'un paragraphe de ce style POUSSE
+        // ce qui la suit au bord droit de la ligne, et l'écart se remplit du
+        // motif répété (« . », « - »… ; vide = un blanc) — les points de
+        // conduite d'une table des matières. Le compositeur les pose, les
+        // motifs alignés d'une ligne à l'autre.
+        public string TabLeader;
+
         public ParagraphStyle Clone()
         {
             return (ParagraphStyle)MemberwiseClone();

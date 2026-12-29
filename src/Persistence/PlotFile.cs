@@ -271,7 +271,55 @@ namespace Marabook.Persistence
         //      l'ouverture, Marabook compose avec ces fichiers avant toute
         //      police du poste. Un vieux Marabook ouvre en lecture seule
         //      (réécrit, le projet perdrait ses polices).
-        private const int FormatVersion = 48;
+        // v49: 2.1.0 (28/12) — LA TABLE DES MATIÈRES RÉGLABLE : sur l'élément
+        //      d'une table, "tocSettings" = { title, titleCaps, titleFont,
+        //      titleSize, font, size, bold, leading, gap, leader, parts, auto }
+        //      (chaque clé omise à son défaut ; l'objet omis = tout au défaut) ;
+        //      sur un style, "tabLeader" = le motif de la tabulation de
+        //      conduite (omis = aucune). Les styles d'une table portent les
+        //      ids "toc-title-<id>", "toc-entry-<id>", "toc-part-<id>" (portée
+        //      document), réécrits d'après les réglages. Un vieux Marabook
+        //      ouvre en lecture seule (réécrite, la table perdrait ses réglages).
+        private const int FormatVersion = 49;
+
+        private static Dictionary<string, object> BuildTocSettings(TocSettings toc)
+        {
+            var defaults = new TocSettings();
+            var node = new Dictionary<string, object>();
+            if (toc.Title != defaults.Title) node["title"] = toc.Title ?? "";
+            if (toc.TitleCaps != defaults.TitleCaps) node["titleCaps"] = toc.TitleCaps;
+            if (toc.TitleFont != null) node["titleFont"] = toc.TitleFont;
+            if (toc.TitleSize != defaults.TitleSize) node["titleSize"] = toc.TitleSize;
+            if (toc.Font != null) node["font"] = toc.Font;
+            if (toc.Size != defaults.Size) node["size"] = toc.Size;
+            if (toc.Bold != defaults.Bold) node["bold"] = toc.Bold;
+            if (toc.Leading != defaults.Leading) node["leading"] = toc.Leading;
+            if (toc.Gap != defaults.Gap) node["gap"] = toc.Gap;
+            if (toc.Leader != defaults.Leader) node["leader"] = toc.Leader;
+            if (toc.ShowParts != defaults.ShowParts) node["parts"] = toc.ShowParts;
+            if (toc.Auto != defaults.Auto) node["auto"] = toc.Auto;
+            return node;
+        }
+
+        private static TocSettings ReadTocSettings(Dictionary<string, object> node)
+        {
+            if (node == null) return null;
+            var toc = new TocSettings();
+            toc.Title = Json.AsString(Json.Field(node, "title")) ?? toc.Title;
+            toc.TitleCaps = Json.AsBool(Json.Field(node, "titleCaps"), toc.TitleCaps);
+            toc.TitleFont = Json.AsString(Json.Field(node, "titleFont"));
+            toc.TitleSize = Json.AsDouble(Json.Field(node, "titleSize"), toc.TitleSize);
+            toc.Font = Json.AsString(Json.Field(node, "font"));
+            toc.Size = Json.AsDouble(Json.Field(node, "size"), toc.Size);
+            toc.Bold = Json.AsBool(Json.Field(node, "bold"), toc.Bold);
+            toc.Leading = Json.AsDouble(Json.Field(node, "leading"), toc.Leading);
+            toc.Gap = Json.AsDouble(Json.Field(node, "gap"), toc.Gap);
+            toc.Leader = Json.AsString(Json.Field(node, "leader")) ?? toc.Leader;
+            toc.ShowParts = Json.AsBool(Json.Field(node, "parts"), toc.ShowParts);
+            toc.Auto = Json.AsBool(Json.Field(node, "auto"), toc.Auto);
+            toc.Clamp();
+            return toc;
+        }
 
         private static List<object> SceneNodes(List<SceneMeta> scenes)
         {
@@ -1261,6 +1309,7 @@ namespace Marabook.Persistence
             if (item.OffCharts) chaptering["offCharts"] = true;
             if (chaptering.Count > 0 || item.IsToc) node["chaptering"] = chaptering;
             if (item.IsToc) node["toc"] = true;
+            if (item.Toc != null && !item.Toc.IsDefault) node["tocSettings"] = BuildTocSettings(item.Toc); // v49
             if (item.ExtraSection != null) node["extraSection"] = item.ExtraSection; // v26
             if (item.ExtraKind != null) node["extraKind"] = item.ExtraKind;          // v26
             if (item.IsOutOfBook) node["outOfBook"] = true; // v34 (29/09) : le dossier « Hors-livre » d'un livre — omis au défaut
@@ -1275,6 +1324,8 @@ namespace Marabook.Persistence
                 if (item.FooterGapMm != 0) node["footerGapMm"] = item.FooterGapMm;
                 if (item.HeaderHideFirst) node["headerHideFirst"] = true;
                 if (item.FooterHideFirst) node["footerHideFirst"] = true;
+                if (item.HeaderHideEmpty) node["headerHideEmpty"] = true; // 2.1.0 (29/12) : champs facultatifs, pas de saut de version
+                if (item.FooterHideEmpty) node["footerHideEmpty"] = true;
             }
             if (item.Kind == ItemKind.Timeline && item.Timeline != null) node["timeline"] = TimelineJson.BuildTimeline(item.Timeline); // v46
             if (item.Kind == ItemKind.Map && item.Map != null) node["map"] = MapJson.Build(item.Map); // v46 (16/11)
@@ -1519,6 +1570,7 @@ namespace Marabook.Persistence
                 if (!style.KeepWithPrevious) s["keepPrev"] = false;
                 if (style.KeepNextLines != 0) s["keepNext"] = (double)style.KeepNextLines;
                 if (style.KeepLinesTogether) s["keepLines"] = true;
+                if (style.TabLeader != null) s["tabLeader"] = style.TabLeader; // v49 : la tabulation de conduite
                 list.Add(s);
             }
             root["styles"] = list;
@@ -2228,6 +2280,7 @@ namespace Marabook.Persistence
                     style.KeepWithPrevious = Json.AsBool(Json.Field(s, "keepPrev"), true);
                     style.KeepNextLines = (int)Json.AsDouble(Json.Field(s, "keepNext"), 0);
                     style.KeepLinesTogether = Json.AsBool(Json.Field(s, "keepLines"), false);
+                    style.TabLeader = Json.AsString(Json.Field(s, "tabLeader")); // v49 ; omis = aucune
                     sheet.Styles.Add(style);
                 }
             if (sheet.Styles.Count == 0) return StyleSheet.CreateDefault();
@@ -2379,6 +2432,7 @@ namespace Marabook.Persistence
             item.Footer = GabaritFile.ReadHeaderFooter(Json.Field(obj, "footer"));
             item.PageTemplateId = Json.AsString(Json.Field(obj, "pageTemplate"));
             item.IsToc = Json.AsBool(Json.Field(obj, "toc"), false);
+            item.Toc = ReadTocSettings(Json.AsObject(Json.Field(obj, "tocSettings"))); // v49 ; omis = tout au défaut
             item.ExtraSection = Json.AsString(Json.Field(obj, "extraSection")); // v26
             item.ExtraKind = Json.AsString(Json.Field(obj, "extraKind"));       // v26
             // LE CHAPITRAGE (02/12) : l'objet "chaptering", ou — fichier d'avant — le drapeau
@@ -2414,6 +2468,8 @@ namespace Marabook.Persistence
                 item.FooterGapMm = Json.AsDouble(Json.Field(obj, "footerGapMm"), 0);
                 item.HeaderHideFirst = Json.AsBool(Json.Field(obj, "headerHideFirst"), false);
                 item.FooterHideFirst = Json.AsBool(Json.Field(obj, "footerHideFirst"), false);
+                item.HeaderHideEmpty = Json.AsBool(Json.Field(obj, "headerHideEmpty"), false);
+                item.FooterHideEmpty = Json.AsBool(Json.Field(obj, "footerHideEmpty"), false);
             }
 
             if (item.Kind == ItemKind.Timeline) item.Timeline = TimelineJson.ReadTimeline(Json.Field(obj, "timeline")); // v46

@@ -51,6 +51,12 @@ namespace Marabook.Print
         public bool IsAnchor;
         public TextRun AnchorRun;
         public bool IsSpace;         // invisible, occupies width
+        /// <summary>UNE TABULATION DE CONDUITE (2.1.0, 28/12) : cet espace pousse
+        /// la suite de la ligne au bord droit ; Leader est le motif qui remplit
+        /// l'écart (vide = un blanc), LeaderFace la face qui le dessine. Null
+        /// pour un espace ordinaire.</summary>
+        public string Leader;
+        public FaceInfo LeaderFace;
         public double SpaceWidth;    // spaces only (justified width included)
         public double SpaceNatural;  // pre-trim width — the caret advances past
                                      // a trailing space even though alignment
@@ -279,6 +285,28 @@ namespace Marabook.Print
                 noSpaces += layout.NoSpaces;
             }
             return Correction.TextStats.From(words, sec, noSpaces);
+        }
+
+        /// <summary>UNE PAGE VIDE (2.1.0, 29/12, Rémi) : elle ne porte aucun texte — ni
+        /// caractère visible, ni filet, ni image, ni note. Des lignes vides, des
+        /// espaces, un saut de page ne sont pas du texte. Une page sans aucune ligne
+        /// (verso d'imposition) est vide aussi.</summary>
+        public bool IsEmptyPage(int pageIndex)
+        {
+            var page = Pages[pageIndex];
+            if (page.Images.Count > 0 || page.NoteLines.Count > 0) return false;
+            foreach (var placed in page.Lines)
+            {
+                if (placed.Line == null) continue;
+                foreach (var piece in placed.Line.Pieces)
+                {
+                    if (piece.IsSpace || piece.IsAnchor) continue;
+                    if (piece.IsRule) return false;
+                    if (piece.Text != null) { if (piece.Text.Trim().Length > 0) return false; }
+                    else if (piece.IsGlyphs) return false; // des glyphes sans leur texte : dans le doute, la page porte quelque chose
+                }
+            }
+            return true;
         }
 
         /// <summary>The decor governing a page: its first paragraph's chapter
@@ -853,6 +881,9 @@ namespace Marabook.Print
             public string Text;
             public bool IsSpace;
             public bool IsForcedBreak; // Shift+Enter
+            /// <summary>Tabulation de conduite (28/12) : un espace (IsSpace) qui s'étire
+            /// jusqu'à pousser la suite au bord droit, rempli de ce motif.</summary>
+            public string Leader;
             public double Width;
             public double SpaceWidth;
             public FaceInfo Font;
@@ -997,6 +1028,7 @@ namespace Marabook.Print
             if (line.EndsParagraph) line.End = layout.FlatLength;
 
             var lineAvail = avail - (line.EndsParagraph ? style.LastLineIndent : 0);
+            ExpandLeaders(line, lineAvail);
             if (!line.ForcedBreak) JustifyLine(line, lineAvail, align, style);
 
             var x = lineLeft;
@@ -1228,9 +1260,13 @@ namespace Marabook.Print
             // atome, à son corps, ses bas-de-casse remplacés par les glyphes de la police.
             var realSmallCaps = smallCaps && layout != null && layout.HasSmallCaps && HasSmallCapFor(layout, font, 'a');
             var start = 0;
+            // La tabulation de conduite (28/12) : dans un style qui en porte une, une
+            // tabulation du texte sépare les mots comme une espace — et pousse la suite.
+            var leaders = style.TabLeader != null && sourceBase >= 0 && !superscript;
             for (var i = 0; i <= text.Length; i++)
             {
-                var isSpace = i < text.Length && text[i] == ' ';
+                var isTab = leaders && i < text.Length && text[i] == '\t';
+                var isSpace = i < text.Length && (text[i] == ' ' || isTab);
                 if (i == text.Length || isSpace)
                 {
                     if (i > start && realSmallCaps)
@@ -1343,7 +1379,8 @@ namespace Marabook.Print
                         atoms.Add(new Atom
                         {
                             IsSpace = true,
-                            Width = spaceWidth,
+                            Leader = isTab ? style.TabLeader : null,
+                            Width = isTab ? Math.Max(spaceWidth * 2, size * 0.9) : spaceWidth,
                             SpaceWidth = spaceWidth,
                             Font = font,
                             Size = size,
@@ -1442,6 +1479,42 @@ namespace Marabook.Print
                     cursor = Advance(cursor, atom);
                     line.End = cursor;
                     return line;
+                }
+                if (atom.Leader != null)
+                {
+                    // Une tabulation de conduite (28/12) : elle ne quitte jamais ce qui la
+                    // suit (le numéro de page) — si l'ensemble ne tient plus, il passe à la
+                    // ligne d'un bloc, et la conduite y court depuis la marge. Jamais mangée
+                    // en tête de ligne.
+                    var need = atom.Width;
+                    for (var j = index + 1; j < atoms.Count; j++)
+                    {
+                        var next = atoms[j];
+                        if (next.IsHidden || next.IsAnchor) continue;
+                        if (next.IsSpace || next.IsForcedBreak || next.IsRule) break;
+                        need += next.Width;
+                    }
+                    if (contentPlaced && x + need > avail + 0.05) break;
+                    line.Pieces.Add(new ComposedPiece
+                    {
+                        IsSpace = true,
+                        Leader = atom.Leader,
+                        LeaderFace = atom.Font,
+                        Origin = new Pos(x, 0),
+                        SpaceWidth = atom.Width,
+                        SpaceNatural = atom.Width,
+                        SourceStart = atom.SourceStart,
+                        SourceLength = 1,
+                        Ink = atom.Ink,
+                        InkRole = atom.InkRole,
+                        FontSizePx = atom.Size
+                    });
+                    contentPlaced = true;
+                    UpdateMetrics(atom, ref ascent, ref height);
+                    x += atom.Width;
+                    index++;
+                    cursor = Advance(cursor, atom);
+                    continue;
                 }
                 if (atom.IsSpace && !contentPlaced)
                 {
@@ -1634,7 +1707,7 @@ namespace Marabook.Print
             // range) but stop occupying justified width.
             for (var i = line.Pieces.Count - 1; i >= 0; i--)
             {
-                if (!line.Pieces[i].IsSpace) break;
+                if (!line.Pieces[i].IsSpace || line.Pieces[i].Leader != null) break; // une conduite garde sa place
                 line.Pieces[i].SpaceWidth = 0;
             }
         }
@@ -1880,9 +1953,62 @@ namespace Marabook.Print
             return piece.VisualWidth();
         }
 
+        /// <summary>LES TABULATIONS DE CONDUITE D'UNE LIGNE (2.1.0, 28/12) : la
+        /// dernière s'étire de tout le blanc qui reste — ce qui la suit (le
+        /// numéro de page) touche le bord droit — et son écart se remplit du
+        /// motif du style. Les motifs se posent sur une grille comptée DEPUIS
+        /// LE BORD DROIT : d'une ligne à l'autre de la table, les points
+        /// tombent les uns sous les autres, quel que soit le titre.</summary>
+        private void ExpandLeaders(ComposedLine line, double avail)
+        {
+            var at = -1;
+            for (var i = line.Pieces.Count - 1; i >= 0; i--)
+                if (line.Pieces[i].Leader != null && line.Pieces[i].IsSpace) { at = i; break; }
+            if (at < 0) return;
+            var gap = line.Pieces[at];
+            var slack = avail - LineWidth(line);
+            if (slack > 0.01)
+            {
+                gap.SpaceWidth += slack;
+                for (var i = at + 1; i < line.Pieces.Count; i++)
+                {
+                    var piece = line.Pieces[i];
+                    piece.Origin = new Pos(piece.Origin.X + slack, piece.Origin.Y);
+                    if (piece.IsRule) piece.Rect = new Box(piece.Rect.X + slack, piece.Rect.Y, piece.Rect.Width, piece.Rect.Height);
+                }
+            }
+            if (gap.Leader.Length == 0 || gap.LeaderFace == null) return;
+            var unit = MeasureText(gap.Leader, gap.LeaderFace, gap.FontSizePx, 0);
+            if (unit < 0.5) return;
+            // Un souffle de chaque côté : le motif ne colle ni au titre, ni au numéro.
+            var pad = gap.FontSizePx * 0.3;
+            var from = gap.Origin.X + pad;
+            var to = gap.Origin.X + gap.SpaceWidth - pad;
+            var far = (int)Math.Floor((avail - from) / unit + 1e-6);          // la case la plus à gauche qui tient
+            var near = (int)Math.Ceiling((avail - to) / unit - 1e-6) + 1;     // la case la plus à droite qui tient
+            var count = far - near + 1;
+            if (count <= 0) return;
+            var text = new System.Text.StringBuilder(gap.Leader.Length * count);
+            for (var k = 0; k < count; k++) text.Append(gap.Leader);
+            var dots = BuildTextPiece(text.ToString(), gap.LeaderFace, gap.FontSizePx, gap.Ink, new Pos(avail - far * unit, 0));
+            dots.InkRole = gap.InkRole;
+            dots.FontSizePx = gap.FontSizePx;
+            dots.SourceStart = -1; // un décor : le caret ne s'y arrête pas
+            dots.SourceLength = 0;
+            line.Pieces.Insert(at + 1, dots);
+        }
+
+        private static bool HasLeader(ComposedLine line)
+        {
+            foreach (var piece in line.Pieces)
+                if (piece.Leader != null) return true;
+            return false;
+        }
+
         private void JustifyLine(ComposedLine line, double avail, string align, ParagraphStyle style)
         {
             if (align != "justify" || line.EndsParagraph || line.Pieces.Count == 0) return;
+            if (HasLeader(line)) return; // la conduite a déjà rempli la ligne
 
             var spaces = new List<ComposedPiece>();
             double spaceBase = 0;

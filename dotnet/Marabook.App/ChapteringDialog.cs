@@ -41,6 +41,22 @@ namespace Marabook.App
         private readonly StackPanel _summary;
         private readonly ListBox _list;
         private bool _mixedPlace;
+        private bool _choosingPlace; // Load appelé depuis le choix d'une place : la liste ne bouge pas sous le clic
+        private const string MixedPlace = "(inchangé)";
+
+        /// <summary>La ligne « (inchangé) » retirée APRÈS le clic qui a rendu la place commune.</summary>
+        private void DropMixedRow()
+        {
+            if (_mixedPlace || _place.ItemCount <= PlaceTitles.Length) return;
+            _syncing = true;
+            try
+            {
+                var index = _place.SelectedIndex;
+                _place.Items.RemoveAt(0);
+                if (_place.SelectedIndex != index - 1) _place.SelectedIndex = Math.Max(0, index - 1);
+            }
+            finally { _syncing = false; }
+        }
         private bool _accepted, _syncing;
 
         private static readonly string[] Places = { ExtraPages.SectionFront, null, ExtraPages.SectionBack, ExtraPages.SectionAnnex };
@@ -261,10 +277,12 @@ namespace Marabook.App
             _place.SelectionChanged += delegate
             {
                 if (_syncing) return;
-                var index = _place.SelectedIndex - (_mixedPlace ? 1 : 0);
+                var index = _place.SelectedIndex - (_place.ItemCount > PlaceTitles.Length ? 1 : 0);
                 if (index < 0 || index >= Places.Length) return;
                 foreach (var target in _targets) Pending(target).Place = Places[index];
-                Load();
+                _choosingPlace = true;
+                try { Load(); }
+                finally { _choosingPlace = false; }
             };
             _list.SelectionChanged += delegate
             {
@@ -457,10 +475,22 @@ namespace Marabook.App
 
             _mixedPlace = false;
             foreach (var target in _targets) if (Pending(target).Place != Pending(_targets[0]).Place) _mixedPlace = true;
-            _place.Items.Clear();
-            if (_mixedPlace) _place.Items.Add("(inchangé)");
-            foreach (var title in PlaceTitles) _place.Items.Add(title);
-            _place.SelectedIndex = _mixedPlace ? 0 : Array.IndexOf(Places, Pending(_targets[0]).Place);
+            // LA LISTE NE SE VIDE JAMAIS (29/12, plantage du 28/12 chez Rémi) : Load est appelé PENDANT le
+            // choix d'une place — vider la liste alors que la sélection s'y promène levait « Index was out
+            // of range » dans Avalonia. Les quatre places restent ; « (inchangé) » s'ajoute ou s'ôte en tête
+            // seulement quand l'état « mixte » change, ce qu'un choix dans la liste ne fait jamais en cours
+            // de clic (il rend la place commune : la ligne est retirée au tour de boucle suivant).
+            if (_place.ItemCount == 0) foreach (var title in PlaceTitles) _place.Items.Add(title);
+            var hasMixedRow = _place.ItemCount > PlaceTitles.Length;
+            if (_mixedPlace && !hasMixedRow) _place.Items.Insert(0, MixedPlace);
+            else if (!_mixedPlace && hasMixedRow)
+            {
+                if (_choosingPlace) Avalonia.Threading.Dispatcher.UIThread.Post(DropMixedRow);
+                else _place.Items.RemoveAt(0);
+            }
+            var offset = _place.ItemCount > PlaceTitles.Length ? 1 : 0;
+            var wanted = _mixedPlace ? 0 : Array.IndexOf(Places, Pending(_targets[0]).Place) + offset;
+            if (_place.SelectedIndex != wanted) _place.SelectedIndex = wanted;
 
             _summary.Children.Clear();
             if (_targets.Count == 1)

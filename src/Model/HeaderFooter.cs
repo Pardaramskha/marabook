@@ -87,6 +87,10 @@ namespace Marabook.Model
         // la PREMIÈRE page du document (chapitres sans titre rébarbatif).
         public double HeaderGapMm, FooterGapMm;
         public bool HeaderHideFirst, FooterHideFirst;
+        // … et sur les pages VIDES (2.1.0, 29/12, Rémi) : une page sans texte — des lignes
+        // vides, des espaces, un saut de page ne sont pas du texte (Composition.IsEmptyPage).
+        // Le pied masqué emporte le folio par défaut.
+        public bool HeaderHideEmpty, FooterHideEmpty;
 
         // Pages extra : supprime aussi le folio PAR DÉFAUT (le numéro centré
         // que dessine FooterPageNumbers quand aucun pied n'est défini).
@@ -118,6 +122,8 @@ namespace Marabook.Model
                 decor.FooterGapMm = gabarit.FooterGapMm;
                 decor.HeaderHideFirst = gabarit.HeaderHideFirst;
                 decor.FooterHideFirst = gabarit.FooterHideFirst;
+                decor.HeaderHideEmpty = gabarit.HeaderHideEmpty;
+                decor.FooterHideEmpty = gabarit.FooterHideEmpty;
             }
             else
             {
