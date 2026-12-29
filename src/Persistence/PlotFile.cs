@@ -1324,6 +1324,8 @@ namespace Marabook.Persistence
                 if (item.FooterGapMm != 0) node["footerGapMm"] = item.FooterGapMm;
                 if (item.HeaderHideFirst) node["headerHideFirst"] = true;
                 if (item.FooterHideFirst) node["footerHideFirst"] = true;
+                if (item.HeaderHideEmpty) node["headerHideEmpty"] = true; // 2.1.0 (29/12) : champs facultatifs, pas de saut de version
+                if (item.FooterHideEmpty) node["footerHideEmpty"] = true;
             }
             if (item.Kind == ItemKind.Timeline && item.Timeline != null) node["timeline"] = TimelineJson.BuildTimeline(item.Timeline); // v46
             if (item.Kind == ItemKind.Map && item.Map != null) node["map"] = MapJson.Build(item.Map); // v46 (16/11)
@@ -2466,6 +2468,8 @@ namespace Marabook.Persistence
                 item.FooterGapMm = Json.AsDouble(Json.Field(obj, "footerGapMm"), 0);
                 item.HeaderHideFirst = Json.AsBool(Json.Field(obj, "headerHideFirst"), false);
                 item.FooterHideFirst = Json.AsBool(Json.Field(obj, "footerHideFirst"), false);
+                item.HeaderHideEmpty = Json.AsBool(Json.Field(obj, "headerHideEmpty"), false);
+                item.FooterHideEmpty = Json.AsBool(Json.Field(obj, "footerHideEmpty"), false);
             }
 
             if (item.Kind == ItemKind.Timeline) item.Timeline = TimelineJson.ReadTimeline(Json.Field(obj, "timeline")); // v46

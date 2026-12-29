@@ -221,6 +221,7 @@ namespace Marabook.Model
         public HeaderFooter HeaderRecto, FooterRecto, HeaderVerso, FooterVerso;
         public double HeaderGapMm, FooterGapMm;      // écart au bloc de texte (0 = centré marge)
         public bool HeaderHideFirst, FooterHideFirst; // masqués sur la 1re page du document
+        public bool HeaderHideEmpty, FooterHideEmpty; // masqués sur les pages VIDES — sans texte (2.1.0, 29/12)
 
         public List<BinderItem> Children = new List<BinderItem>();
 
@@ -287,7 +288,9 @@ namespace Marabook.Model
                 HeaderGapMm = HeaderGapMm,
                 FooterGapMm = FooterGapMm,
                 HeaderHideFirst = HeaderHideFirst,
-                FooterHideFirst = FooterHideFirst
+                FooterHideFirst = FooterHideFirst,
+                HeaderHideEmpty = HeaderHideEmpty,
+                FooterHideEmpty = FooterHideEmpty
             };
             foreach (var pair in ModuleValues) copy.ModuleValues[pair.Key] = new Dictionary<string, string>(pair.Value);
             foreach (var info in FreeInfo)

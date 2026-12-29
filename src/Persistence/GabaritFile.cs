@@ -120,6 +120,8 @@ namespace Marabook.Persistence
             root["footerGapMm"] = gabarit.FooterGapMm;
             if (gabarit.HeaderHideFirst) root["headerHideFirst"] = true;
             if (gabarit.FooterHideFirst) root["footerHideFirst"] = true;
+            if (gabarit.HeaderHideEmpty) root["headerHideEmpty"] = true;
+            if (gabarit.FooterHideEmpty) root["footerHideEmpty"] = true;
             File.WriteAllText(path, Json.Write(root), new UTF8Encoding(false));
         }
 
@@ -142,7 +144,9 @@ namespace Marabook.Persistence
                 HeaderGapMm = Json.AsDouble(Json.Field(root, "headerGapMm"), 0),
                 FooterGapMm = Json.AsDouble(Json.Field(root, "footerGapMm"), 0),
                 HeaderHideFirst = Json.AsBool(Json.Field(root, "headerHideFirst"), false),
-                FooterHideFirst = Json.AsBool(Json.Field(root, "footerHideFirst"), false)
+                FooterHideFirst = Json.AsBool(Json.Field(root, "footerHideFirst"), false),
+                HeaderHideEmpty = Json.AsBool(Json.Field(root, "headerHideEmpty"), false),
+                FooterHideEmpty = Json.AsBool(Json.Field(root, "footerHideEmpty"), false)
             };
         }
 
@@ -161,6 +165,8 @@ namespace Marabook.Persistence
             root["footerGapMm"] = gabarit.FooterGapMm;
             if (gabarit.HeaderHideFirst) root["headerHideFirst"] = true;
             if (gabarit.FooterHideFirst) root["footerHideFirst"] = true;
+            if (gabarit.HeaderHideEmpty) root["headerHideEmpty"] = true;
+            if (gabarit.FooterHideEmpty) root["footerHideEmpty"] = true;
             return Json.Write(root);
         }
 
@@ -177,6 +183,8 @@ namespace Marabook.Persistence
             gabarit.FooterGapMm = Json.AsDouble(Json.Field(root, "footerGapMm"), 0);
             gabarit.HeaderHideFirst = Json.AsBool(Json.Field(root, "headerHideFirst"), false);
             gabarit.FooterHideFirst = Json.AsBool(Json.Field(root, "footerHideFirst"), false);
+            gabarit.HeaderHideEmpty = Json.AsBool(Json.Field(root, "headerHideEmpty"), false);
+            gabarit.FooterHideEmpty = Json.AsBool(Json.Field(root, "footerHideEmpty"), false);
         }
 
         /// <summary>LE MIROIR (28/12) : ce qu'une zone devient sur la page d'en
@@ -211,7 +219,9 @@ namespace Marabook.Persistence
                 HeaderGapMm = gabarit.HeaderGapMm,
                 FooterGapMm = gabarit.FooterGapMm,
                 HeaderHideFirst = gabarit.HeaderHideFirst,
-                FooterHideFirst = gabarit.FooterHideFirst
+                FooterHideFirst = gabarit.FooterHideFirst,
+                HeaderHideEmpty = gabarit.HeaderHideEmpty,
+                FooterHideEmpty = gabarit.FooterHideEmpty
             };
         }
     }

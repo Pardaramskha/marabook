@@ -287,6 +287,28 @@ namespace Marabook.Print
             return Correction.TextStats.From(words, sec, noSpaces);
         }
 
+        /// <summary>UNE PAGE VIDE (2.1.0, 29/12, Rémi) : elle ne porte aucun texte — ni
+        /// caractère visible, ni filet, ni image, ni note. Des lignes vides, des
+        /// espaces, un saut de page ne sont pas du texte. Une page sans aucune ligne
+        /// (verso d'imposition) est vide aussi.</summary>
+        public bool IsEmptyPage(int pageIndex)
+        {
+            var page = Pages[pageIndex];
+            if (page.Images.Count > 0 || page.NoteLines.Count > 0) return false;
+            foreach (var placed in page.Lines)
+            {
+                if (placed.Line == null) continue;
+                foreach (var piece in placed.Line.Pieces)
+                {
+                    if (piece.IsSpace || piece.IsAnchor) continue;
+                    if (piece.IsRule) return false;
+                    if (piece.Text != null) { if (piece.Text.Trim().Length > 0) return false; }
+                    else if (piece.IsGlyphs) return false; // des glyphes sans leur texte : dans le doute, la page porte quelque chose
+                }
+            }
+            return true;
+        }
+
         /// <summary>The decor governing a page: its first paragraph's chapter
         /// decor (compiled books), else the document's.</summary>
         public PageDecor DecorOf(int pageIndex)

@@ -21,6 +21,9 @@ namespace Marabook.App
     /// recto) aux marges du livre, à leur vraie taille. Les quatre zones
     /// d'en-tête et de pied s'écrivent SUR la page ; la barre règle leur
     /// allure (gras, italique, police, taille, alignement).
+    /// 29/12 : les réglages vivent dans un RUBAN à onglets, comme celui de
+    /// l'éditeur (Texte, Variables, Position, Pages, Gabarit) ; l'en-tête et
+    /// le folio peuvent se taire sur les pages vides.
     /// Refaite pour la 2.1.0 (28/12, Rémi) :
     ///   • le corps de la page porte un FAUX TEXTE composé avec les styles et
     ///     le format du livre — la maquette se juge sur une vraie page ;
@@ -214,13 +217,8 @@ namespace Marabook.App
             try
             {
                 _head.Children.Add(BuildTitleRow());
-                _head.Children.Add(BuildOptionsRow());
-                if (!_preview)
-                {
-                    _head.Children.Add(BuildFormatBar());
-                    _head.Children.Add(BuildVariablesRow());
-                }
-                else
+                _head.Children.Add(BuildRibbon());
+                if (_preview)
                     _head.Children.Add(new TextBlock
                     {
                         Text = "Le rendu final : la première page d'un chapitre, puis une double page. Les variables sont remplies par un exemple ; « Modifier » rend les zones.",
@@ -284,6 +282,8 @@ namespace Marabook.App
                 pageDecor.FooterGapMm = _item.FooterGapMm;
                 pageDecor.HeaderHideFirst = _item.HeaderHideFirst;
                 pageDecor.FooterHideFirst = _item.FooterHideFirst;
+                pageDecor.HeaderHideEmpty = _item.HeaderHideEmpty;
+                pageDecor.FooterHideEmpty = _item.FooterHideEmpty;
             }
             Composition composition = null;
             for (var rounds = 3; rounds <= 48; rounds *= 2)
@@ -321,20 +321,6 @@ namespace Marabook.App
         private Control BuildTitleRow()
         {
             var row = new DockPanel();
-            var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-            var edit = Buttons.TextToggle("Modifier", "Écrire les en-têtes et les pieds de page sur la maquette", Buttons.Compact);
-            edit.Tag = "template-mode-edit";
-            edit.IsChecked = !_preview;
-            var preview = Buttons.TextToggle("Aperçu", "Le rendu final, variables remplies : la première page d'un chapitre, puis une double page", Buttons.Compact);
-            preview.Tag = "template-mode-preview";
-            preview.IsChecked = _preview;
-            edit.Click += delegate { SetPreview(false); };
-            preview.Click += delegate { SetPreview(true); };
-            modes.Children.Add(edit);
-            modes.Children.Add(preview);
-            DockPanel.SetDock(modes, Dock.Right);
-            row.Children.Add(modes);
-
             var titles = new StackPanel();
             titles.Children.Add(new TextBlock
             {
@@ -354,6 +340,24 @@ namespace Marabook.App
             });
             row.Children.Add(titles);
             return row;
+        }
+
+        /// <summary>« Modifier » / « Aperçu » : à droite des onglets du ruban, là où
+        /// l'éditeur porte Pages / Brouillon / Calme.</summary>
+        private Control BuildModes()
+        {
+            var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 6, 0) };
+            var edit = Buttons.TextToggle("Modifier", "Écrire les en-têtes et les pieds de page sur la maquette", Buttons.Compact);
+            edit.Tag = "template-mode-edit";
+            edit.IsChecked = !_preview;
+            var preview = Buttons.TextToggle("Aperçu", "Le rendu final, variables remplies : la première page d'un chapitre, puis une double page", Buttons.Compact);
+            preview.Tag = "template-mode-preview";
+            preview.IsChecked = _preview;
+            edit.Click += delegate { SetPreview(false); };
+            preview.Click += delegate { SetPreview(true); };
+            modes.Children.Add(edit);
+            modes.Children.Add(preview);
+            return modes;
         }
 
         /// <summary>« A5 · appliqué à 12 écrits » : le format du livre, et qui porte ce gabarit.</summary>
@@ -378,11 +382,76 @@ namespace Marabook.App
         internal bool PreviewForProbe { get { return _preview; } }
         internal void SetPreviewForProbe(bool preview) { SetPreview(preview); }
 
-        private Control BuildOptionsRow()
-        {
-            var row = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+        // ------------------------------------------------------------ le ruban (29/12)
 
-            // Pastille de couleur.
+        private static int _ribbonTab; // l'onglet où l'on était : la vue se refait à chaque réglage
+        private TabControl _ribbon;
+        internal TabControl RibbonForProbe { get { return _ribbon; } }
+
+        /// <summary>LE RUBAN DU GABARIT (2.1.0, 29/12, Rémi : « sépare les options de
+        /// formatage dans plusieurs onglets à la manière du ruban de l'éditeur ») —
+        /// le même gabarit d'onglets que l'éditeur de texte, « Modifier » / « Aperçu »
+        /// à droite de la rangée :
+        ///   • « Texte » : gras, italique, souligné, taille, police, alignement ;
+        ///   • « Variables » : les puces à poser au curseur ;
+        ///   • « Position » : l'écart de l'en-tête et du pied au corps, le miroir ;
+        ///   • « Pages » : où l'en-tête et le pied se taisent — première page, pages vides ;
+        ///   • « Gabarit » : la pastille de couleur.</summary>
+        private Control BuildRibbon()
+        {
+            var tabs = new TabControl
+            {
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(0)
+            };
+            tabs.Classes.Add("ribbon");
+            tabs.ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel>(delegate { return new RibbonTabRow(); });
+            tabs.Items.Add(new TabItem { Header = "Texte", Content = BuildTextTab() });
+            tabs.Items.Add(new TabItem { Header = "Variables", Content = BuildVariablesTab() });
+            tabs.Items.Add(new TabItem { Header = "Position", Content = BuildPositionTab() });
+            tabs.Items.Add(new TabItem { Header = "Pages", Content = BuildPagesTab() });
+            tabs.Items.Add(new TabItem { Header = "Gabarit", Content = BuildGabaritTab() });
+            tabs.Tag = BuildModes(); // rendu par le gabarit du ruban, à droite des onglets
+            tabs.SelectedIndex = Math.Max(0, Math.Min(tabs.Items.Count - 1, _ribbonTab));
+            tabs.SelectionChanged += delegate(object sender, SelectionChangedEventArgs e)
+            {
+                if (ReferenceEquals(e.Source, tabs)) _ribbonTab = tabs.SelectedIndex; // pas la liste des tailles, qui remonte jusqu'ici
+            };
+            _ribbon = tabs;
+            var bar = new Border
+            {
+                Child = tabs,
+                BorderBrush = Chrome.Border,
+                BorderThickness = new Thickness(1),
+                CornerRadius = Skin.Corner(8),
+                Margin = new Thickness(0, 10, 0, 0),
+                Tag = "template-ribbon"
+            };
+            Skin.Bar(bar); // le fond des barres : opaque sous « modern », le verre ou le métal d'un skin
+            return bar;
+        }
+
+        /// <summary>Le contenu d'un onglet du ruban : une rangée, qui passe à la ligne si la vue est étroite.</summary>
+        private static WrapPanel RibbonRow()
+        {
+            return new WrapPanel { Margin = new Thickness(10, 4, 10, 8), MinHeight = 30 };
+        }
+
+        private static Border RibbonRule()
+        {
+            return new Border { Width = 1, Height = 22, Background = Chrome.Border, Margin = new Thickness(9, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center };
+        }
+
+        private static TextBlock RibbonHint(string text)
+        {
+            return new TextBlock { Text = text, Foreground = Chrome.SoftText, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 0, 0, 0) };
+        }
+
+        /// <summary>« Gabarit » : la pastille de couleur, qui le repère dans la Pile et sur les tuiles.</summary>
+        private Control BuildGabaritTab()
+        {
+            var row = RibbonRow();
             row.Children.Add(Label("Pastille :"));
             foreach (var swatch in ItemIcons.TintSwatches)
             {
@@ -409,14 +478,22 @@ namespace Marabook.App
                 };
                 row.Children.Add(chip);
             }
+            row.Children.Add(RibbonHint("La pastille repère le gabarit dans la Pile et sur les tuiles des écrits qui le portent."));
+            return row;
+        }
 
-            // Écarts (mm), champs à la Adobe (▲▼ + valeur). CONTINUS : un
-            // décalage depuis la position centrée dans la marge — 0 = centré,
-            // positif = vers le bord de page, négatif = vers le corps.
-            row.Children.Add(Label("   En-tête ↔ corps (mm) :"));
+        /// <summary>« Position » : les écarts (mm), champs à la Adobe (▲▼ + valeur).
+        /// CONTINUS : un décalage depuis la position centrée dans la marge — 0 =
+        /// centré, positif = vers le bord de page, négatif = vers le corps. Puis
+        /// le miroir recto ↔ verso.</summary>
+        private Control BuildPositionTab()
+        {
+            var row = RibbonRow();
+            row.Children.Add(Label("En-tête ↔ corps (mm) :"));
             var headerGap = new SpinnerField(_item.HeaderGapMm, -30, 30, 1,
                 "Décalage de l'en-tête depuis le centre de la marge\n"
                 + "(positif = vers le bord de page, négatif = vers le corps)");
+            headerGap.VerticalAlignment = VerticalAlignment.Center;
             headerGap.ValueChanged += delegate(double value)
             {
                 _item.HeaderGapMm = value;
@@ -428,6 +505,7 @@ namespace Marabook.App
             var footerGap = new SpinnerField(_item.FooterGapMm, -30, 30, 1,
                 "Décalage du pied de page depuis le centre de la marge\n"
                 + "(positif = vers le bord de page, négatif = vers le corps)");
+            footerGap.VerticalAlignment = VerticalAlignment.Center;
             footerGap.ValueChanged += delegate(double value)
             {
                 _item.FooterGapMm = value;
@@ -435,67 +513,98 @@ namespace Marabook.App
                 RaiseChanged();
             };
             row.Children.Add(footerGap);
+            row.Children.Add(RibbonRule());
 
-            // Masquage sur la première page.
-            var hideHeader = new CheckBox
-            {
-                Content = "Sans en-tête page 1",
-                Foreground = Chrome.Ink,
-                Margin = new Thickness(14, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                IsChecked = _item.HeaderHideFirst,
-                Tag = "template-hide-header",
-                [ToolTip.TipProperty] = "Ne pas afficher l'en-tête sur la première page du document "
-                    + "(évite le titre de chapitre en corps ET en haut de page) — « Aperçu » le montre"
-            };
-            hideHeader.Click += delegate
-            {
-                _item.HeaderHideFirst = hideHeader.IsChecked == true;
-                if (_preview) Rebuild();
-                RaiseChanged();
-            };
-            row.Children.Add(hideHeader);
-            var hideFooter = new CheckBox
-            {
-                Content = "Sans pied page 1",
-                Foreground = Chrome.Ink,
-                Margin = new Thickness(10, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                IsChecked = _item.FooterHideFirst,
-                Tag = "template-hide-footer",
-                [ToolTip.TipProperty] = "Ne pas afficher le pied de page sur la première page du document — « Aperçu » le montre"
-            };
-            hideFooter.Click += delegate
-            {
-                _item.FooterHideFirst = hideFooter.IsChecked == true;
-                if (_preview) Rebuild();
-                RaiseChanged();
-            };
-            row.Children.Add(hideFooter);
+            // Le miroir (28/12) : un livre porte presque toujours le même décor
+            // des deux côtés, retourné — une zone se recopie au lieu de se retaper.
+            var toVerso = Buttons.Text("Recto → verso", "Recopier l'en-tête et le pied du recto sur le verso, EN MIROIR : ce qui est à droite passe à gauche", Buttons.Compact, Buttons.Look.Outline);
+            toVerso.Tag = "template-mirror-to-verso";
+            toVerso.VerticalAlignment = VerticalAlignment.Center;
+            toVerso.Focusable = false;
+            toVerso.IsEnabled = !_preview;
+            toVerso.Click += delegate { MirrorSide(true); };
+            row.Children.Add(toVerso);
+            var toRecto = Buttons.Text("Verso → recto", "Recopier l'en-tête et le pied du verso sur le recto, EN MIROIR : ce qui est à gauche passe à droite", Buttons.Compact, Buttons.Look.Outline);
+            toRecto.Tag = "template-mirror-to-recto";
+            toRecto.Margin = new Thickness(4, 0, 0, 0);
+            toRecto.VerticalAlignment = VerticalAlignment.Center;
+            toRecto.Focusable = false;
+            toRecto.IsEnabled = !_preview;
+            toRecto.Click += delegate { MirrorSide(false); };
+            row.Children.Add(toRecto);
             return row;
+        }
+
+        /// <summary>« Pages » : où l'en-tête et le pied se taisent — sur la première
+        /// page de l'écrit, et sur ses pages VIDES (29/12, Rémi).</summary>
+        private Control BuildPagesTab()
+        {
+            var row = RibbonRow();
+            row.Children.Add(Label("Première page :"));
+            row.Children.Add(HideBox("Sans en-tête", "template-hide-header", _item.HeaderHideFirst,
+                "Ne pas afficher l'en-tête sur la première page du document "
+                + "(évite le titre de chapitre en corps ET en haut de page) — « Aperçu » le montre",
+                delegate(bool on) { _item.HeaderHideFirst = on; }));
+            row.Children.Add(HideBox("Sans pied", "template-hide-footer", _item.FooterHideFirst,
+                "Ne pas afficher le pied de page sur la première page du document — « Aperçu » le montre",
+                delegate(bool on) { _item.FooterHideFirst = on; }));
+            row.Children.Add(RibbonRule());
+            row.Children.Add(Label("Pages vides :"));
+            row.Children.Add(HideBox("Sans en-tête", "template-empty-header", _item.HeaderHideEmpty,
+                "Ne pas afficher l'en-tête sur une page vide : une page sans texte. "
+                + "Des lignes vides, des espaces ou un saut de page ne comptent pas pour du texte ; une image ou une note, si.",
+                delegate(bool on) { _item.HeaderHideEmpty = on; }));
+            row.Children.Add(HideBox("Sans folio", "template-empty-footer", _item.FooterHideEmpty,
+                "Ne pas afficher le pied de page — le folio — sur une page vide : une page sans texte. "
+                + "Des lignes vides, des espaces ou un saut de page ne comptent pas pour du texte ; une image ou une note, si. "
+                + "La page compte toujours dans la numérotation.",
+                delegate(bool on) { _item.FooterHideEmpty = on; }));
+            return row;
+        }
+
+        private CheckBox HideBox(string label, string tag, bool value, string tip, Action<bool> write)
+        {
+            var box = new CheckBox
+            {
+                Content = label,
+                Foreground = Chrome.Ink,
+                Margin = new Thickness(6, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsChecked = value,
+                Tag = tag,
+                [ToolTip.TipProperty] = tip
+            };
+            box.Click += delegate
+            {
+                write(box.IsChecked == true);
+                if (_preview) Rebuild();
+                RaiseChanged();
+            };
+            return box;
         }
 
         // ------------------------------------------------------------ format bar
 
-        /// <summary>Mini barre d'outils texte, agissant sur la zone focalisée.
+        /// <summary>« Texte » : la mise en forme de la zone focalisée.
         /// Sur Avalonia la zone est un TextBox (pas de texte riche) : les
         /// attributs valent pour toute la zone — gras, italique, souligné,
         /// taille, police, alignement vivent dans le run unique du
         /// HeaderFooter, comme le rendu les lit.</summary>
-        private Control BuildFormatBar()
+        private Control BuildTextTab()
         {
-            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
+            var bar = RibbonRow();
             bar.Children.Add(FormatButton("text-b-bold", "Gras",
                 delegate { ApplyZone(delegate(TextRun run) { run.Bold = run.Bold == true ? (bool?)null : true; }); }));
             bar.Children.Add(FormatButton("text-italic-bold", "Italique",
                 delegate { ApplyZone(delegate(TextRun run) { run.Italic = run.Italic == true ? (bool?)null : true; }); }));
             bar.Children.Add(FormatButton("text-underline-bold", "Souligné",
                 delegate { ApplyZone(delegate(TextRun run) { run.Underline = run.Underline == true ? (bool?)null : true; }); }));
+            bar.Children.Add(RibbonRule());
 
             _sizeCombo = new ComboBox
             {
                 Width = 52,
-                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
                 IsEditable = true,
                 Classes = { "wide-list" }, // la liste déborde du champ étroit (31/10)
                 [ToolTip.TipProperty] = "Taille (pt) — tapez une valeur libre puis Entrée"
@@ -526,6 +635,7 @@ namespace Marabook.App
             {
                 Width = 150,
                 Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
                 [ToolTip.TipProperty] = "Police de la zone — tapez un nom puis Entrée, ou parcourez aux flèches"
             };
             _fontCombo.FontChosen += delegate(string name, bool preview)
@@ -535,6 +645,7 @@ namespace Marabook.App
                 if (!preview && _focusedZone != null) _focusedZone.Focus();
             };
             bar.Children.Add(_fontCombo);
+            bar.Children.Add(RibbonRule());
 
             bar.Children.Add(FormatButton("text-align-left-bold", "Aligné à gauche",
                 delegate { ApplyAlign("left"); }));
@@ -542,21 +653,7 @@ namespace Marabook.App
                 delegate { ApplyAlign("center"); }));
             bar.Children.Add(FormatButton("text-align-right-bold", "Aligné à droite",
                 delegate { ApplyAlign("right"); }));
-
-            // Le miroir (28/12) : un livre porte presque toujours le même décor
-            // des deux côtés, retourné — une zone se recopie au lieu de se retaper.
-            var toVerso = Buttons.Text("Recto → verso", "Recopier l'en-tête et le pied du recto sur le verso, EN MIROIR : ce qui est à droite passe à gauche", Buttons.Compact, Buttons.Look.Outline);
-            toVerso.Tag = "template-mirror-to-verso";
-            toVerso.Margin = new Thickness(12, 0, 0, 0);
-            toVerso.Focusable = false;
-            toVerso.Click += delegate { MirrorSide(true); };
-            bar.Children.Add(toVerso);
-            var toRecto = Buttons.Text("Verso → recto", "Recopier l'en-tête et le pied du verso sur le recto, EN MIROIR : ce qui est à gauche passe à droite", Buttons.Compact, Buttons.Look.Outline);
-            toRecto.Tag = "template-mirror-to-recto";
-            toRecto.Margin = new Thickness(4, 0, 0, 0);
-            toRecto.Focusable = false;
-            toRecto.Click += delegate { MirrorSide(false); };
-            bar.Children.Add(toRecto);
+            if (!_preview) bar.Children.Add(RibbonHint("Cliquez une zone en haut ou en bas d'une page, puis réglez son allure ici."));
             return bar;
         }
 
@@ -584,10 +681,10 @@ namespace Marabook.App
         /// <summary>Les variables (28/12) : une puce par variable, qui la pose au
         /// curseur de la zone où l'on écrit — au lieu d'une liste à dérouler
         /// et d'un dépliant à lire.</summary>
-        private Control BuildVariablesRow()
+        private Control BuildVariablesTab()
         {
-            var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-            row.Children.Add(Label("Variables :"));
+            var row = RibbonRow();
+            row.Children.Add(Label("Poser au curseur :"));
             var variables = new[]
             {
                 new[] { "{page}", "Le numéro de la page dans le livre" },
@@ -605,6 +702,8 @@ namespace Marabook.App
                     Height = 22,
                     Padding = new Thickness(8, 0, 8, 0),
                     Margin = new Thickness(2, 0, 2, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    IsEnabled = !_preview,
                     Focusable = false, // le clavier reste dans la zone
                     Tag = "template-variable-" + variable.Trim('{', '}'),
                     [ToolTip.TipProperty] = entry[1] + " — cliquez pour la poser au curseur de la zone"
@@ -612,14 +711,7 @@ namespace Marabook.App
                 chip.Click += delegate { InsertVariable(variable); };
                 row.Children.Add(chip);
             }
-            row.Children.Add(new TextBlock
-            {
-                Text = "   Cliquez une zone en haut ou en bas d'une page pour l'écrire. Le texte du milieu est un faux texte, aux styles du livre.",
-                Foreground = Chrome.SoftText,
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap
-            });
+            row.Children.Add(RibbonHint("Cliquez une zone en haut ou en bas d'une page pour l'écrire. Le texte du milieu est un faux texte, aux styles du livre."));
             return row;
         }
 
@@ -644,6 +736,7 @@ namespace Marabook.App
                 Width = 30,
                 Padding = new Thickness(2),
                 Margin = new Thickness(0, 0, 2, 0),
+                VerticalAlignment = VerticalAlignment.Center,
                 Focusable = false // le focus reste dans la zone
             };
             button.Click += delegate { action(); };

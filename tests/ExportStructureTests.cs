@@ -147,7 +147,7 @@ namespace Marabook.Tests
             t.Equal(1, blank, "« Retirer les pleines pages blanches » : cochée dans un seul préréglage de la maison");
             t.Check(BuiltIn(ExportPresets.Manuscript).DropBlankPages && BuiltIn(ExportPresets.Manuscript).DropBlanks, "…le Manuscrit papier");
             var kindle = BuiltIn(ExportPresets.EpubKindle);
-            t.Check(kindle.Kindle && kindle.Format == ExportFormats.Epub && kindle.Cover && kindle.Category == ExportPresets.CategoryBooks, "« EPUB pour Kindle » : un EPUB de la catégorie Livres, profil Kindle, couverture");
+            t.Check(kindle.Kindle && kindle.Format == ExportFormats.Epub && !kindle.Cover && kindle.Category == ExportPresets.CategoryBooks, "« EPUB pour Kindle » : un EPUB de la catégorie Livres, profil Kindle, couverture décochée d'office (29/12)");
             t.Check(!BuiltIn(ExportPresets.EpubPublish).Kindle, "l'EPUB Publiable n'a pas le profil Kindle");
 
             var custom = new ExportPreset { DropBlankPages = true, SplitTypes = true, SplitBooks = true, SplitFolders = true, SplitSubfolders = true, SplitOwnPage = false, DropCaps = true, OpeningSmallCaps = true, Kindle = true };
@@ -476,11 +476,12 @@ namespace Marabook.Tests
             t.Check(heading.Contains("em;") && !heading.Contains("pt; font-weight"), "Kindle : les titres se disent en proportion du corps");
             var regular = Entry(plain, "OEBPS/style.css");
             t.Check(regular.Contains(".s-body { font-family:") && regular.Contains("pt; "), "sans le profil : la feuille garde polices et tailles");
+            kindle.Cover = true;
             var warn = ExportPlan.Build(w.Project, Ids(w.A, w.B, w.C), kindle, meta);
-            t.Check(warn.Warnings.Exists(delegate(ExportWarning x) { return x.Text == "Pas de couverture."; }), "Kindle : sans couverture, un avertissement");
+            t.Check(warn.Warnings.Exists(delegate(ExportWarning x) { return x.Text == "Pas de couverture."; }), "Kindle : la couverture cochée sans image, un avertissement");
             kindle.Cover = false;
             warn = ExportPlan.Build(w.Project, Ids(w.A, w.B, w.C), kindle, meta);
-            t.Check(warn.Warnings.Exists(delegate(ExportWarning x) { return x.Text == "Le profil Kindle veut une couverture."; }), "Kindle : la couverture décochée se signale");
+            t.Check(warn.Warnings.Exists(delegate(ExportWarning x) { return x.Level == ExportWarning.Info && x.Text.StartsWith("L'EPUB part sans couverture"); }), "Kindle : la couverture décochée se dit, sans alarmer (Amazon la demande à part)");
 
             // Le contrôle attrape un EPUB mal fait.
             var broken = Path.Combine(dir, "broken.epub");

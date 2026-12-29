@@ -23,12 +23,13 @@ namespace Marabook.App
     /// l'ancien panneau Métadonnées et l'ancien panneau Édition du rail
     /// fondus, sans accordéon ; « Gabarits &amp; Format » (icône gabarit) :
     /// le format d'impression (format des pages, marges, fond perdu) et les
-    /// gabarits de pages, « Nouveau gabarit » en bouton principal ;
+    /// gabarits de pages, « Nouveau gabarit » en bouton principal, et le
+    /// calculateur d'impression (29/12 : tranche, couverture à plat, poids) ;
     /// « Styles » (icône style de caractère) : l'outil de gestion des styles
     /// à la portée du livre et le séparateur de texte du livre ;
     /// « Statistiques » (27/11) : mots, signes et pages de chaque texte, en
-    /// liste ou en graphique ; « Publication » : Publier, la check-list et
-    /// les tailles.</summary>
+    /// liste ou en graphique ; « Publication » : Publier et la check-list
+    /// (les tailles sont en tête de « Statistiques » depuis le 29/12).</summary>
     public class BookView : Grid
     {
         private readonly TabControl _tabs;
@@ -37,6 +38,8 @@ namespace Marabook.App
         private readonly BookFormatPanel _format;
         private readonly BookPublicationTab _publication;
         private readonly BookStatsTab _stats;
+        private PrintCalculatorPanel _calculator; // le calculateur d'impression de « Gabarits & Format » (29/12)
+        internal PrintCalculatorPanel CalculatorForProbe { get { return _calculator; } }
         private readonly StackPanel _stylesHost;
         private readonly TabItem _stylesTab, _statsTab, _publicationTab, _formatTab;
         private StylesPanel _stylesPanel; // le panneau de l'onglet Styles (sonde du profil)
@@ -93,6 +96,7 @@ namespace Marabook.App
             _format = new BookFormatPanel { Margin = new Thickness(24, SheetLibraryView.TopGap, 24, 0) };
             _format.Changed += delegate
             {
+                if (_calculator != null && _item != null) _calculator.Load(_item, PageCounter); // le format ou le fond perdu : la couverture à plat suit
                 _texts.Refresh(); // les icônes d'alerte des tuiles
                 RaiseChanged();
             };
@@ -129,13 +133,20 @@ namespace Marabook.App
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 4, 0, 0)
             });
+            // LE CALCULATEUR D'IMPRESSION (29/12, Rémi), cerclé du bleu des outils : la tranche, la
+            // couverture à plat, le poids — d'après le papier et la reliure.
+            _calculator = new PrintCalculatorPanel { Margin = new Thickness(0, 16, 0, 0), MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Left };
+            formatSection.Children.Add(_calculator);
             formatSection.Margin = new Thickness(24, SheetLibraryView.TopGap, 24, 0);
             _format.Margin = new Thickness(0);
-            DockPanel.SetDock(formatSection, Dock.Top);
-            formatTab.Children.Add(formatSection);
-            _templates = new CorkboardView { BookTexts = false, TemplateActionsElsewhere = true };
+            // Le format, le calculateur puis les gabarits défilent ENSEMBLE (29/12) : l'onglet a grandi,
+            // le tableau des gabarits garde au moins de quoi montrer ses tuiles.
+            _templates = new CorkboardView { BookTexts = false, TemplateActionsElsewhere = true, MinHeight = 320 };
             Wire(_templates);
-            formatTab.Children.Add(_templates);
+            var formatColumn = new StackPanel();
+            formatColumn.Children.Add(formatSection);
+            formatColumn.Children.Add(_templates);
+            formatTab.Children.Add(Scrolled(formatColumn));
             _formatTab = Tab("blueprint-bold", "Gabarits & Format", formatTab);
             _tabs.Items.Add(_formatTab);
 
@@ -244,6 +255,7 @@ namespace Marabook.App
         {
             if (_tabs.SelectedItem == _publicationTab) _publication.Refresh();
             else if (_tabs.SelectedItem == _statsTab) _stats.Refresh();
+            else if (_tabs.SelectedItem == _formatTab) _calculator.RefreshPages(); // le nombre de pages du livre, pour le calculateur
         }
 
         /// <summary>Un onglet du livre : l'en-tête (icône + libellé) suit la
@@ -359,6 +371,7 @@ namespace Marabook.App
             else _format.Sync();
             _publication.Load(book, project, PageCounter);
             _stats.Load(book, project, PageCounter);
+            _calculator.Load(book, PageCounter);
             _syncingFlow = true;
             _flowWarnings.IsChecked = book.Book.FlowWarnings;
             _syncingFlow = false;
@@ -403,6 +416,7 @@ namespace Marabook.App
             _format.Clear();
             _publication.Clear();
             _stats.Clear();
+            _calculator.Clear();
         }
 
         public bool ShowsItem(BinderItem item) { return _item == item; }

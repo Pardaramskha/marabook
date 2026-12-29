@@ -34,6 +34,8 @@ namespace Marabook.App
         private readonly BookStatsChart _chart;
         private readonly WrapPanel _excluded;     // les textes écartés du graphique, à remettre d'un clic
         private readonly StackPanel _tools;
+        private readonly Grid _sizes;             // les Tailles du livre, en tête (29/12 : venues de Publication)
+        private readonly TextBlock _sizesCaption, _detailCaption;
         private readonly TextBlock _empty;
         private readonly List<StatsEntry> _rows = new List<StatsEntry>(); // dans l'ordre des pages
         private static bool _chartMode;           // liste ou graphique : d'un livre à l'autre
@@ -54,6 +56,19 @@ namespace Marabook.App
             // L'ordre des lignes (29/10, Rémi) : ordre d'apparition (défaut),
             // ou mots / signes / pages croissants ou décroissants — et la
             // bascule « Graphique » à sa droite (27/11).
+            // LES TAILLES, EN TÊTE (29/12, Rémi : sorties de Publication) : mots, signes et pages
+            // du récit seul, du hors-récit, puis du livre entier.
+            _sizesCaption = BookPanelParts.Caption("Tailles", 0);
+            _sizesCaption.Margin = new Thickness(6, 0, 0, 4);
+            Children.Add(_sizesCaption);
+            _sizes = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(6, 0, 0, 0), Tag = "stats-sizes" };
+            for (var c = 0; c < 4; c++)
+                _sizes.ColumnDefinitions.Add(c == 0 ? new ColumnDefinition { Width = GridLength.Auto, MinWidth = 260 } : new ColumnDefinition { Width = new GridLength(110) }); // la première à la largeur de son plus long libellé (04/12 : « Hors récit… » était coupé)
+            Children.Add(_sizes);
+            _detailCaption = BookPanelParts.Caption("Texte par texte", 18);
+            _detailCaption.Margin = new Thickness(6, 18, 0, 6);
+            Children.Add(_detailCaption);
+
             _tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 8) };
             _tools.Children.Add(new TextBlock { Text = "Ordre", Foreground = Chrome.SoftText, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
             _statsOrder = new ComboBox { Width = 190, Tag = "stats-order", VerticalAlignment = VerticalAlignment.Center };
@@ -110,7 +125,10 @@ namespace Marabook.App
         public void Refresh()
         {
             _rows.Clear();
+            _sizes.Children.Clear();
+            _sizes.RowDefinitions.Clear();
             if (_item == null || _item.Book == null) { Render(); return; }
+            RefreshSizes();
             var ordered = new List<BinderItem>();
             BookFlow.Texts(_item, ordered);
             for (var i = 0; i < ordered.Count; i++)
@@ -140,6 +158,9 @@ namespace Marabook.App
             _excluded.Children.Clear();
             var any = _item != null && _rows.Count > 0;
             _tools.IsVisible = any;
+            _sizes.IsVisible = any;
+            _sizesCaption.IsVisible = any;
+            _detailCaption.IsVisible = any;
             _empty.IsVisible = !any;
             _syncing = true;
             _chartToggle.IsChecked = _chartMode;
@@ -212,6 +233,68 @@ namespace Marabook.App
         }
 
         private sealed class StatsEntry { public BinderItem Text; public int Order; public TextStats Stats; public int Pages; }
+
+        // ------------------------------------------------------------ les Tailles (29/12)
+
+        /// <summary>Le récit seul, le hors-récit, puis tout ce qui s'imprime.</summary>
+        private void RefreshSizes()
+        {
+            var story = new List<BinderItem>();
+            BookProgress.StoryTexts(_item, story);
+            var chapters = new List<BinderItem>();
+            BookProgress.Chapters(_item, chapters);
+            var all = new List<BinderItem>();
+            AllTexts(_item, all);
+            var extras = new List<BinderItem>();
+            foreach (var item in all) if (!item.IsStory) extras.Add(item);
+
+            _sizes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            string[] heads = { "", "Mots", "Signes", "Pages" };
+            for (var c = 0; c < 4; c++)
+                SizeCell(0, c, new TextBlock { Text = heads[c], Foreground = Chrome.FaintText, FontSize = 11, Margin = new Thickness(0, 0, 0, 2), HorizontalAlignment = c == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right });
+            SizeRow(story.Count == chapters.Count ? "Récit (chapitres)" : "Récit (chapitres et intertextes)", story);
+            SizeRow("Hors récit (liminaires, pages de fin, annexes…)", extras);
+            SizeRow("Livre entier", all);
+        }
+
+        private static void AllTexts(BinderItem item, List<BinderItem> texts)
+        {
+            foreach (var child in item.Children)
+            {
+                if (child.Kind == ItemKind.Text) texts.Add(child);
+                AllTexts(child, texts);
+            }
+        }
+
+        private void SizeRow(string label, List<BinderItem> texts)
+        {
+            var words = 0; var signs = 0; var pages = 0;
+            foreach (var text in texts)
+            {
+                var stats = TextStats.Compute(text.Document.ToPlainText());
+                words += stats.Words;
+                signs += stats.Sec;
+                if (_pageCounter != null)
+                {
+                    if (pages % 2 == 1) pages++; // chaque document ouvre un recto
+                    pages += _pageCounter(text);
+                }
+            }
+            var culture = CultureInfo.CurrentCulture;
+            _sizes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var row = _sizes.RowDefinitions.Count - 1;
+            SizeCell(row, 0, new TextBlock { Text = label, Foreground = Chrome.Ink, Margin = new Thickness(0, 2, 18, 2), Tag = "size-label" });
+            SizeCell(row, 1, Number(words.ToString("N0", culture)));
+            SizeCell(row, 2, Number(signs.ToString("N0", culture)));
+            SizeCell(row, 3, Number(_pageCounter == null ? "—" : pages.ToString("N0", culture)));
+        }
+
+        private void SizeCell(int row, int column, Control element)
+        {
+            Grid.SetRow(element, row);
+            Grid.SetColumn(element, column);
+            _sizes.Children.Add(element);
+        }
 
         private static long StatsKey(StatsEntry entry, int mode)
         {

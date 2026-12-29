@@ -74,6 +74,8 @@ namespace Marabook.Tests
             "BinderItem.FooterGapMm",       // gabarit de pages
             "BinderItem.HeaderHideFirst",   // gabarit de pages
             "BinderItem.FooterHideFirst",   // gabarit de pages
+            "BinderItem.HeaderHideEmpty",   // gabarit de pages (29/12)
+            "BinderItem.FooterHideEmpty",   // gabarit de pages (29/12)
             // --- types non scalaires exercés à la main (règle 2 du 0.5).
             "BinderItem.Kind",              // enum : détermine le jeu de clés
             "BinderItem.FieldValues",       // Dictionary<string,string> — la

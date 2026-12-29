@@ -124,7 +124,7 @@ namespace Marabook.App
                 // — Les variables d'un clic, le miroir.
                 header = view.ZoneForProbe(true, true);
                 header.Focus();
-                var chip = view.GetVisualDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "template-variable-titre".Equals(b.Tag); });
+                var chip = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(view.RibbonForProbe).OfType<Button>().FirstOrDefault(delegate(Button b) { return "template-variable-titre".Equals(b.Tag); }); // l'onglet « Variables » du ruban (29/12)
                 Check(chip != null && !chip.Focusable, "les variables sont des puces, qui laissent le clavier dans la zone");
                 if (chip != null) chip.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 view.CommitZones();
@@ -132,7 +132,7 @@ namespace Marabook.App
                 Check(gabarit.HeaderRecto != null && gabarit.HeaderRecto.Rich.ToPlainText() == "{titre}", "un clic pose {titre} dans la zone où l'on écrit");
                 footer = view.ZoneForProbe(true, false);
                 footer.Focus();
-                var right = view.GetVisualDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "Aligné à droite".Equals(ToolTip.GetTip(b)); });
+                var right = Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(view.RibbonForProbe).OfType<Button>().FirstOrDefault(delegate(Button b) { return "Aligné à droite".Equals(ToolTip.GetTip(b)); });
                 if (right != null) right.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 await Settle();
                 view.MirrorForProbe(true);

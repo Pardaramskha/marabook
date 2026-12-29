@@ -153,7 +153,8 @@ namespace Marabook.Tests
             t.Check(manuscript.Pages == ExportPages.A4 && manuscript.PlainMargins && Math.Abs(manuscript.LineSpacing - 1.25) < 0.001 && Math.Abs(manuscript.MaxFontPt - 12) < 0.001 && !manuscript.HeadersFooters, "Manuscrit papier : A4, marges sans miroir, interligne 1,25, 12 points au plus, un seul folio");
             var encyclopedia = ExportPresets.Find(builtIn, ExportPresets.EncyclopediaPdf);
             t.Check(encyclopedia.Links && encyclopedia.Outline && encyclopedia.Format == ExportFormats.Pdf, "PDF Encyclopédique : liens et signets");
-            t.Check(ExportPresets.Find(builtIn, ExportPresets.EpubPublish).Cover && !ExportPresets.Find(builtIn, ExportPresets.Epub).Cover, "EPUB Publiable : la couverture ; EPUB simple : sans");
+            t.Check(!ExportPresets.Find(builtIn, ExportPresets.EpubPublish).Cover && !ExportPresets.Find(builtIn, ExportPresets.Epub).Cover, "EPUB Publiable comme EPUB simple : la couverture décochée d'office (29/12)");
+            foreach (var each in builtIn) t.Check(!each.Cover, "préréglage de la maison « " + each.Name + " » : la couverture n'est jamais cochée d'office");
 
             // Ce que porte chaque format.
             t.Check(ExportFormats.Carries(ExportFormats.Pdf, ItemKind.Plan) && !ExportFormats.Carries(ExportFormats.Docx, ItemKind.Plan), "un plan : dans un PDF seulement");
@@ -233,8 +234,12 @@ namespace Marabook.Tests
             var overflow = ExportPlan.Build(w.Project, Ids(w.Chapter1, w.Single), BuiltIn(ExportPresets.Bat), null);
             t.Check(overflow.Book == null && HasWarning(overflow, "déborde d'un seul livre"), "BAT : une ampleur qui déborde du livre est signalée");
 
-            var publish = ExportPlan.Build(w.Project, Ids(w.Chapter1, w.Chapter2, w.Chapter3), BuiltIn(ExportPresets.EpubPublish), ExportMeta.For(w.Project, w.Book, null));
-            t.Check(HasWarning(publish, "Pas de couverture"), "EPUB Publiable : la couverture manquante est signalée");
+            var publishPreset = BuiltIn(ExportPresets.EpubPublish);
+            var publish = ExportPlan.Build(w.Project, Ids(w.Chapter1, w.Chapter2, w.Chapter3), publishPreset, ExportMeta.For(w.Project, w.Book, null));
+            t.Check(!HasWarning(publish, "Pas de couverture"), "EPUB Publiable : couverture décochée d'office, rien n'est réclamé (29/12)");
+            publishPreset.Cover = true;
+            publish = ExportPlan.Build(w.Project, Ids(w.Chapter1, w.Chapter2, w.Chapter3), publishPreset, ExportMeta.For(w.Project, w.Book, null));
+            t.Check(HasWarning(publish, "Pas de couverture"), "EPUB Publiable : la couverture cochée et manquante est signalée");
             t.Check(!HasWarning(publish, "Il manque"), "…le titre et l'auteur·ice viennent du livre");
             var bare = ExportPlan.Build(w.Project, Ids(w.Chapter1, w.Chapter2, w.Chapter3), BuiltIn(ExportPresets.EpubPublish), new ExportMeta());
             t.Check(HasWarning(bare, "Il manque le titre et l'auteur·ice"), "EPUB Publiable sans informations : titre et auteur·ice réclamés");

@@ -21,9 +21,9 @@ namespace Marabook.App
     /// <summary>L'onglet « Publication » de la page livre (22/09) : le bouton
     /// principal « Publier », puis la CHECK-LIST du livre — chapitres
     /// terminés, liminaires obligatoires, gabarit et mise en page, métadonnées
-    /// d'édition — et les tailles : mots, signes et pages du récit seul, puis
-    /// du livre entier (liminaires, pages de fin et annexes comprises). Le
-    /// détail texte par texte a son onglet, « Statistiques » (27/11). C'est
+    /// d'édition. Les tailles (mots, signes et pages du récit, du hors-récit
+    /// et du livre entier) et le détail texte par texte ont leur onglet,
+    /// « Statistiques » (27/11 ; les Tailles y sont montées le 29/12). C'est
     /// ici que vivra le bouton de création d'EPUB. Les pages sont comptées à
     /// l'affichage de l'onglet (Refresh), jamais à la sélection du livre.</summary>
     public class BookPublicationTab : StackPanel
@@ -32,7 +32,6 @@ namespace Marabook.App
         private Project _project;
         private Func<BinderItem, int> _pageCounter;
         private readonly StackPanel _checklist;
-        private readonly Grid _sizes;
 
         public event Action<BinderItem> PublishRequested;
         public event Action<BinderItem> EpubRequested; // « Créer un EPUB » (22/09)
@@ -72,12 +71,6 @@ namespace Marabook.App
             Children.Add(BookPanelParts.Caption("Check-list", 0));
             _checklist = new StackPanel();
             Children.Add(_checklist);
-
-            Children.Add(BookPanelParts.Caption("Tailles", 18));
-            _sizes = new Grid();
-            for (var c = 0; c < 4; c++)
-                _sizes.ColumnDefinitions.Add(c == 0 ? new ColumnDefinition { Width = GridLength.Auto, MinWidth = 260 } : new ColumnDefinition { Width = new GridLength(110) }); // la première à la largeur de son plus long libellé (04/12 : « Hors récit… » était coupé)
-            Children.Add(_sizes);
         }
 
         public void Load(BinderItem book, Project project, Func<BinderItem, int> pageCounter)
@@ -90,13 +83,12 @@ namespace Marabook.App
 
         public void Clear() { _item = null; }
 
-        /// <summary>Recalcule la check-list et les tailles (à l'affichage de l'onglet).</summary>
+        /// <summary>Recalcule la check-list (à l'affichage de l'onglet). Les Tailles
+        /// sont parties en tête de l'onglet Statistiques (29/12, Rémi).</summary>
         public void Refresh()
         {
             Problems = 0;
             _checklist.Children.Clear();
-            _sizes.Children.Clear();
-            _sizes.RowDefinitions.Clear();
             if (_item == null || _item.Book == null) return;
             var book = _item.Book;
             var culture = CultureInfo.CurrentCulture;
@@ -147,15 +139,6 @@ namespace Marabook.App
             // — Gabarit et mise en page.
             if (edition) ChecklistEdition(book);
 
-            // — Tailles : le récit seul, puis tout ce qui s'imprime.
-            var all = new List<BinderItem>();
-            foreach (var item in Descendants(_item)) if (item.Kind == ItemKind.Text) all.Add(item);
-            SizeHeader();
-            SizeRow(story.Count == chapters.Count ? "Récit (chapitres)" : "Récit (chapitres et intertextes)", story);
-            var extras = new List<BinderItem>();
-            foreach (var item in all) if (!item.IsStory) extras.Add(item);
-            SizeRow("Hors récit (liminaires, pages de fin, annexes…)", extras);
-            SizeRow("Livre entier", all);
         }
 
         /// <summary>Les lignes d'édition de la check-list : gabarits, format,
@@ -234,50 +217,6 @@ namespace Marabook.App
                 return false;
             }
             return null;
-        }
-
-        private void SizeHeader()
-        {
-            _sizes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var row = _sizes.RowDefinitions.Count - 1;
-            string[] heads = { "", "Mots", "Signes", "Pages" };
-            for (var c = 0; c < 4; c++)
-                Cell(row, c, new TextBlock { Text = heads[c], Foreground = Chrome.FaintText, FontSize = 11, Margin = new Thickness(0, 0, 0, 2), HorizontalAlignment = c == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right });
-        }
-
-        private void SizeRow(string label, List<BinderItem> texts)
-        {
-            var words = 0; var signs = 0; var pages = 0;
-            foreach (var text in texts)
-            {
-                var stats = TextStats.Compute(text.Document.ToPlainText());
-                words += stats.Words;
-                signs += stats.Sec;
-                if (_pageCounter != null)
-                {
-                    if (pages % 2 == 1) pages++; // chaque document ouvre un recto
-                    pages += _pageCounter(text);
-                }
-            }
-            var culture = CultureInfo.CurrentCulture;
-            _sizes.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var row = _sizes.RowDefinitions.Count - 1;
-            Cell(row, 0, new TextBlock { Text = label, Foreground = Chrome.Ink, Margin = new Thickness(0, 2, 18, 2), Tag = "size-label" });
-            Cell(row, 1, Number(words.ToString("N0", culture)));
-            Cell(row, 2, Number(signs.ToString("N0", culture)));
-            Cell(row, 3, Number(_pageCounter == null ? "—" : pages.ToString("N0", culture)));
-        }
-
-        private static TextBlock Number(string text)
-        {
-            return new TextBlock { Text = text, Foreground = Chrome.Ink, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 2, 0, 2) };
-        }
-
-        private void Cell(int row, int column, Control element)
-        {
-            Grid.SetRow(element, row);
-            Grid.SetColumn(element, column);
-            _sizes.Children.Add(element);
         }
 
         /// <summary>Une ligne de la check-list : coche verte ou alerte orange,

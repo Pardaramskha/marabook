@@ -351,14 +351,16 @@ namespace Marabook.Exchange
             list.Add(new ExportPreset
             {
                 Id = EpubPublish, Name = "EPUB Publiable", Category = CategoryBooks, BuiltIn = true,
-                Note = "L'EPUB du livre prêt pour les librairies en ligne : couverture, titre, auteur·ice, éditeur, ISBN. Avertit s'il manque une information ou si l'ampleur déborde du livre.",
-                Format = ExportFormats.Epub, Cover = true, CheckConsistency = true
+                Note = "L'EPUB du livre prêt pour les librairies en ligne : titre, auteur·ice, éditeur, ISBN. Avertit s'il manque une information ou si l'ampleur déborde du livre. La couverture n'y est mise que si vous la cochez (onglet « Livre »).",
+                // LA COUVERTURE EST DÉCOCHÉE D'OFFICE (29/12, Rémi) : celle de Marabook est un ajout cosmétique —
+                // la couverture finale (BAT, fonds perdus) ne vit pas dans le logiciel. Elle se coche à la demande.
+                Format = ExportFormats.Epub, Cover = false, CheckConsistency = true
             });
             list.Add(new ExportPreset
             {
                 Id = EpubKindle, Name = "EPUB pour Kindle", Category = CategoryBooks, BuiltIn = true,
-                Note = "L'EPUB du livre tel qu'Amazon le demande : la couverture déclarée sans page de couverture en double, le corps du texte qui laisse au lecteur sa police, sa taille et son interligne. Avertit si la couverture est trop petite ou s'il manque une information.",
-                Format = ExportFormats.Epub, Cover = true, CheckConsistency = true, Kindle = true
+                Note = "L'EPUB du livre tel qu'Amazon le demande : la couverture déclarée sans page de couverture en double, le corps du texte qui laisse au lecteur sa police, sa taille et son interligne. Avertit s'il manque une information ; si vous y mettez la couverture (onglet « Livre »), avertit quand elle est trop petite.",
+                Format = ExportFormats.Epub, Cover = false, CheckConsistency = true, Kindle = true
             });
             list.Add(new ExportPreset
             {
@@ -920,7 +922,7 @@ namespace Marabook.Exchange
                             Add(ExportWarning.Info, "La couverture est en paysage : Kindle l'attend en portrait.");
                     }
                     if (!preset.Cover)
-                        Add(ExportWarning.Warn, "Le profil Kindle veut une couverture.", "Onglet « Livre » : cochez « Mettre la couverture dans l'EPUB ».");
+                        Add(ExportWarning.Info, "L'EPUB part sans couverture : Amazon la demande à part, au dépôt du livre.", "Pour l'y mettre quand même : onglet « Livre », « Mettre la couverture dans l'EPUB ».");
                 }
             }
             else if (preset.TitlePage && string.IsNullOrEmpty((meta.Title ?? "").Trim()))

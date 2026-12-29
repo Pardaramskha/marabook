@@ -122,10 +122,10 @@ namespace Marabook.App
                     Check(heights.Count >= 4 && heights.Distinct().Count() == 1 && heights[0] > 40, "Livre : le bandeau du titre garde la même hauteur d'un onglet à l'autre, boutons ou non (" + string.Join(" | ", heights.Select(delegate(double h) { return h.ToString("0.#"); }).ToArray()) + ")");
                 }
 
-                // ================================================== Publication › Tailles
+                // ================================================== Statistiques › Tailles (venues de Publication le 29/12)
                 var book = project.AllItems().FirstOrDefault(delegate(BinderItem item) { return item.Kind == ItemKind.Book; });
-                var tab = shell.GetLogicalDescendants().OfType<BookPublicationTab>().FirstOrDefault();
-                if (book == null || tab == null) Console.WriteLine("  (pas de livre ou d'onglet Publication à portée : les Tailles ne sont pas jouées)");
+                var tab = shell.GetLogicalDescendants().OfType<BookStatsTab>().FirstOrDefault();
+                if (book == null || tab == null) Console.WriteLine("  (pas de livre ou d'onglet Statistiques à portée : les Tailles ne sont pas jouées)");
                 else
                 {
                     tab.Load(book, project, null);
@@ -134,7 +134,7 @@ namespace Marabook.App
                     var label = tab.GetLogicalDescendants().OfType<TextBlock>().FirstOrDefault(delegate(TextBlock block) { return "size-label".Equals(block.Tag) && (block.Text ?? "").StartsWith("Hors récit"); });
                     var grid = label == null ? null : label.Parent as Grid;
                     Check(label != null && grid != null && grid.ColumnDefinitions[0].Width.IsAuto && grid.ColumnDefinitions[0].MinWidth >= 260 && label.TextTrimming == Avalonia.Media.TextTrimming.None,
-                        "Publication › Tailles : la colonne des libellés prend la largeur du plus long — « Hors récit (liminaires, pages de fin, annexes…) » n'est plus coupé");
+                        "Statistiques › Tailles : la colonne des libellés prend la largeur du plus long — « Hors récit (liminaires, pages de fin, annexes…) » n'est plus coupé");
                 }
             }
             catch (Exception error)
