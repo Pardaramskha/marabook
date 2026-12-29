@@ -155,13 +155,17 @@ namespace Marabook.App
                 Check(view.ZoneForProbe(true, false) != null && view.ZoneForProbe(true, false).Text == "{page}", "« Modifier » rend les zones, telles quelles");
 
                 // — Les polices : proposées une fois, le rappel d'une récente marqué.
-                AppSettings.NoteRecentFont("Georgia");
+                // Une police QUE LA MACHINE A (29/12) : « Georgia » n'existe pas sous Linux, la sonde de GitHub y tombait.
                 var picker = view.FontPickerForProbe;
+                var fontName = picker.Items.OfType<FontCatalog.Entry>().Where(delegate(FontCatalog.Entry e) { return !e.IsRecentCopy && !string.IsNullOrEmpty(e.Name); }).Select(delegate(FontCatalog.Entry e) { return e.Name; }).Contains("Georgia")
+                    ? "Georgia"
+                    : picker.Items.OfType<FontCatalog.Entry>().Where(delegate(FontCatalog.Entry e) { return !e.IsRecentCopy && !string.IsNullOrEmpty(e.Name); }).Select(delegate(FontCatalog.Entry e) { return e.Name; }).Last();
+                AppSettings.NoteRecentFont(fontName);
                 picker.IsDropDownOpen = true;
                 await Settle();
                 var names = picker.SuggestedNamesForProbe;
-                Check(names.Count(delegate(string n) { return n == "Georgia"; }) == 1, "une police employée n'est proposée qu'UNE fois à la frappe (elle l'était deux)");
-                var rows = picker.Items.OfType<FontCatalog.Entry>().Where(delegate(FontCatalog.Entry e) { return e.Name == "Georgia"; }).ToList();
+                Check(names.Count(delegate(string n) { return n == fontName; }) == 1, "une police employée n'est proposée qu'UNE fois à la frappe (elle l'était deux)");
+                var rows = picker.Items.OfType<FontCatalog.Entry>().Where(delegate(FontCatalog.Entry e) { return e.Name == fontName; }).ToList();
                 Check(rows.Count == 2 && rows[0].IsRecentCopy && rows[0].Badge == FontOrder.Slot.RecentBadge && rows[1].Badge == "", "dans la liste : son rappel en tête est marqué « récente », sa ligne alphabétique non");
                 Shot(shell, "gabarit-polices-modern.png");
                 picker.IsDropDownOpen = false;
