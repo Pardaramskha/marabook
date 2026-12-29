@@ -479,7 +479,15 @@ namespace Marabook.Exchange
             var sb = new StringBuilder("<w:r>");
             var props = RunProps(run);
             if (props.Length > 0) sb.Append("<w:rPr>").Append(props).Append("</w:rPr>");
-            sb.Append("<w:t xml:space=\"preserve\">").Append(Esc(run.Text)).Append("</w:t></w:r>");
+            // Une tabulation est un élément à part (28/12) : la table des matières en porte une par ligne.
+            var cells = (run.Text ?? "").Split('\t');
+            for (var cell = 0; cell < cells.Length; cell++)
+            {
+                if (cell > 0) sb.Append("<w:tab/>");
+                if (cells[cell].Length > 0 || cells.Length == 1)
+                    sb.Append("<w:t xml:space=\"preserve\">").Append(Esc(cells[cell])).Append("</w:t>");
+            }
+            sb.Append("</w:r>");
             return sb.ToString();
         }
 
@@ -855,6 +863,14 @@ namespace Marabook.Exchange
                 if (isRule)
                     sb.Append("<w:pBdr><w:bottom w:val=\"single\" w:sz=\"6\" w:space=\"1\" w:color=\"auto\"/></w:pBdr>");
                 if (paragraph.PageBreakBefore) sb.Append("<w:pageBreakBefore/>");
+                if (style.TabLeader != null && setup != null)
+                {
+                    // La tabulation de conduite (28/12) : un taquet droit au bord de la colonne, avec le signe de Word le plus proche.
+                    var edge = (setup.PageWidthMm - setup.MarginLeftMm - setup.MarginRightMm) * PageSetup.PxPerMm - style.RightIndent;
+                    var sign = style.TabLeader.StartsWith(".") ? "dot" : style.TabLeader.StartsWith("-") ? "hyphen"
+                        : style.TabLeader.StartsWith("_") ? "underscore" : style.TabLeader.StartsWith("·") ? "middleDot" : "none";
+                    sb.Append("<w:tabs><w:tab w:val=\"right\" w:leader=\"").Append(sign).Append("\" w:pos=\"").Append(Twips(Math.Max(40, edge))).Append("\"/></w:tabs>");
+                }
                 if (Math.Abs(document.LineSpacing - 1) > 0.001) // interligne du document (22/09)
                 {
                     var leading = style.LineHeight > 1 ? style.LineHeight : style.FontSize * Math.Max(100, style.AutoLeadingPercent) / 100.0;

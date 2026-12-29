@@ -701,7 +701,7 @@ namespace Marabook.App
                     if (frame > 1) slowest = Math.Max(slowest, canvas.LastPaintMsForProbe);
                 }
                 Console.WriteLine("  mesure : une image du globe animé (" + canvas.GlobeBitmapPixelsForProbe + " px de côté) peinte en " + slowest.ToString("0.0") + " ms au pire");
-                Check(canvas.GeometryBuildsForProbe == builds && slowest < 20, "pendant l'animation, la sphère n'est pas recalculée : une image se peint en " + slowest.ToString("0.0") + " ms au pire (33 ms disponibles à 30 images par seconde)");
+                Check(canvas.GeometryBuildsForProbe == builds && slowest < 33 /* le budget annoncé : 20 ms tombait sur les machines lentes de GitHub (24,6 ms le 29/12) */, "pendant l'animation, la sphère n'est pas recalculée : une image se peint en " + slowest.ToString("0.0") + " ms au pire (33 ms disponibles à 30 images par seconde)");
                 mapView.AdvanceAnimation(3 - 12.0 / 30 - 3);
                 mapView.AdvanceAnimation(MapView.AnimationYearSeconds);
                 Check(mapView.DayOfYear > 108 && mapView.DayOfYear < 111, "une année plus tard, on est revenu au même jour : les ans s'enchaînent sans à-coup");

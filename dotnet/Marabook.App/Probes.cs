@@ -2900,6 +2900,9 @@ namespace Marabook.App
                 await ProbeDebt(shell);      // la dette : très gros paragraphes, annulation par différence, miroir, annotations, idéogrammes (2.0.0, 21/11)
                 await ProbeRetouches(shell);  // retouches du 01/12 : endroit du clic droit, suggestions, natures, insécables, ignorés, bandeau du livre (2.0.0)
                 await ProbeChaptering(shell); // chapitrage du 02/12 : « Chapitrage & Pagination… » remplace la page extra (2.0.0)
+                await ProbePatch2812(shell); // 2.1.0 (28/12) : Édition sans ralentissement, gabarits refaits, séparateur de scène à l'export
+                await ProbePatch2912(shell); // 2.1.0 (29/12) : place d'un écrit, ruban des gabarits, pages vides, Tailles, calculateur d'impression
+                await ProbeToc(shell); // 2.1.0 (28/12) : la table des matières réglable, le dépôt entre deux dossiers de la Pile
                 await ProbeReviews(shell); // relectures du 02/12 : envoyer, relire, rapatrier, reporter (2.0.0)
                 await ProbeLauncher(shell); // fenêtre de lancement du 04/12 : l'image, l'anneau, « dev-launcher » (2.0.0)
                 await ProbeFonts(shell); // polices incorporées du 04/12 : la police du projet avant celle du poste (2.0.0)

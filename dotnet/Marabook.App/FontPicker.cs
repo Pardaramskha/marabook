@@ -271,12 +271,17 @@ namespace Marabook.App
         /// <summary>Les noms du catalogue tel qu'affiché (sans le trait).</summary>
         private IEnumerable<string> FontNames()
         {
+            // UNE fois chacune (28/12, Rémi : « j'ai eu deux Maragsa ») : une
+            // police favorite ou récente figure aussi dans la partie
+            // alphabétique — le menu de la frappe la proposait deux fois.
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in Items)
             {
                 var entry = item as FontCatalog.Entry;
-                if (entry != null && !entry.IsSeparator && !string.IsNullOrEmpty(entry.Name)) yield return entry.Name;
+                if (entry != null && !entry.IsSeparator && !string.IsNullOrEmpty(entry.Name) && seen.Add(entry.Name)) yield return entry.Name;
             }
         }
+        internal List<string> SuggestedNamesForProbe { get { return new List<string>(FontNames()); } }
 
         private void OnPreviewKeyDownInternal(object sender, KeyEventArgs e)
         {
@@ -356,8 +361,10 @@ namespace Marabook.App
             var badge = new TextBlock
             {
                 Text = entry.Badge,
-                Foreground = Chrome.Accent,
+                Foreground = entry.IsRecentCopy ? (IBrush)Chrome.SoftText : Chrome.Accent,
                 FontSize = 11,
+                Width = entry.Badge.Length > 0 ? 13 : 0,
+                [ToolTip.TipProperty] = entry.IsFavoriteCopy ? "Police favorite" : entry.IsRecentCopy ? "Employée récemment — elle figure aussi à sa place dans la liste" : null,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 3, 0)
             };

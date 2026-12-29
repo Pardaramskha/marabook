@@ -1153,6 +1153,7 @@ namespace Marabook.Print
                     line.EndsParagraph = index >= atoms.Count;
                     if (line.EndsParagraph) line.End = layout.FlatLength;
                     var lineAvail = avail - (line.EndsParagraph ? style.LastLineIndent : 0);
+                    ExpandLeaders(line, lineAvail);
                     if (!line.ForcedBreak) JustifyLine(line, lineAvail, align, style);
                     var x = s0;
                     if (align == "center") x += Math.Max(0, (lineAvail - LineWidth(line)) / 2);

@@ -270,6 +270,21 @@ namespace Marabook.App
             styles.Add(Style(x => x.OfType<TextBox>().Class("paper").Class(":focus").Template().OfType<Border>().Name("border"),
                 new Setter(Border.BorderBrushProperty, Brushes.Transparent),
                 new Setter(Border.BackgroundProperty, Chrome.PaperBg)));
+            // Une ZONE de gabarit (classe « zone », 2.1.0, 28/12, Rémi : « le
+            // hover des zones les fonce, rendant un texte noir illisible ») :
+            // un champ posé SUR la page — sa face reste le papier au survol
+            // comme au clavier, seul son liseré change.
+            styles.Add(Style(x => x.OfType<TextBox>().Class("zone"),
+                new Setter(TextBox.CaretBrushProperty, Chrome.PaperInk),
+                new Setter(TemplatedControl.ForegroundProperty, Chrome.PaperInk)));
+            styles.Add(Style(x => x.OfType<TextBox>().Class("zone").Template().OfType<Border>().Name("border"),
+                new Setter(Border.BackgroundProperty, Brushes.Transparent)));
+            styles.Add(Style(x => x.OfType<TextBox>().Class("zone").Class(":pointerover").Template().OfType<Border>().Name("border"),
+                new Setter(Border.BorderBrushProperty, Chrome.PaperSoftInk),
+                new Setter(Border.BackgroundProperty, Chrome.PaperBg)));
+            styles.Add(Style(x => x.OfType<TextBox>().Class("zone").Class(":focus").Template().OfType<Border>().Name("border"),
+                new Setter(Border.BorderBrushProperty, Chrome.Accent),
+                new Setter(Border.BackgroundProperty, Chrome.PaperBg)));
             styles.Add(Style(x => x.OfType<TextBox>().Class(":disabled"),
                 new Setter(Visual.OpacityProperty, 0.45)));
 

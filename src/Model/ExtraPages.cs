@@ -174,8 +174,9 @@ namespace Marabook.Model
                     item.Title = "Table des matières";
                     item.IsToc = true;
                     item.ExtraKind = KindToc;
+                    item.Toc = new TocSettings();
                     item.Document = new TextDocument();
-                    FillToc(item.Document, new List<TocEntry>(), lines);
+                    FillToc(item.Document, item, project, new List<TocLine>(), lines);
                     break;
                 case KindPublisher:
                     item.Title = "L'éditeur";
@@ -270,41 +271,260 @@ namespace Marabook.Model
         }
 
         // ---- Table des matières ------------------------------------------
+        //
+        // REFAITE LE 28/12/2026 (2.1.0, Rémi : « pas paramétrables, visuellement
+        // pas folles, pas sélectionnables ou éditables proprement »). La page
+        // ne compte plus ses points à la main : chaque ligne est UN paragraphe
+        // « titre → tabulation → page », et c'est le compositeur qui remplit
+        // l'écart avec le signe choisi et cale le numéro au bord droit
+        // (ParagraphStyle.TabLeader). Police, tailles, interligne et espace
+        // entre les lignes vivent dans trois styles propres à la page (portée
+        // « document »), réécrits d'après ses réglages (TocSettings) à chaque
+        // fabrication : la page se règle au rail, pas dans le ruban.
 
-        public class TocEntry
+        public const string TocTitleRole = "title";
+        public const string TocEntryRole = "entry";
+        public const string TocPartRole = "part";
+        /// <summary>Le blanc entre un titre et sa page quand le numéro suit le titre (un cadratin).</summary>
+        public const string TocInlineGap = "\u2003";
+        /// <summary>Le retrait des écrits rangés sous une partie affichée : 5 mm.</summary>
+        public const double TocPartIndent = 18.9;
+
+        public static string TocStyleId(BinderItem toc, string role)
         {
-            public string Title;
-            public int Folio;
+            return "toc-" + role + "-" + toc.Id;
         }
 
-        /// <summary>Rebuilds the dynamic table of contents in place: caps
-        /// title, then one bold entry per (non-extra) document of the book
-        /// with a dotted leader and its folio.</summary>
-        public static void FillToc(TextDocument document, List<TocEntry> entries, int linesPerPage)
+        private static bool IsTocStyle(string styleId, string role)
         {
+            return styleId != null && styleId.StartsWith("toc-" + role + "-", StringComparison.Ordinal);
+        }
+
+        /// <summary>Les réglages de la table, créés au besoin (une table d'avant la 2.1.0 n'en a pas).</summary>
+        public static TocSettings SettingsOf(BinderItem toc)
+        {
+            if (toc.Toc == null) toc.Toc = new TocSettings();
+            return toc.Toc;
+        }
+
+        /// <summary>La table (une page « Table des matières ») — pas les autres pages dynamiques.</summary>
+        public static bool IsTocPage(BinderItem item)
+        {
+            return item != null && item.Kind == ItemKind.Text && (item.IsToc || item.ExtraKind == KindToc);
+        }
+
+        private static ParagraphStyle TocStyle(Project project, BinderItem toc, string role, string name)
+        {
+            var id = TocStyleId(toc, role);
+            foreach (var style in project.Styles.Styles)
+                if (style.Id == id) return style;
+            var created = new ParagraphStyle { Id = id };
+            project.Styles.Styles.Add(created);
+            created.Name = name;
+            return created;
+        }
+
+        /// <summary>Les trois styles de la table, mis d'accord avec ses réglages.</summary>
+        public static void EnsureTocStyles(Project project, BinderItem toc)
+        {
+            var settings = SettingsOf(toc);
+            settings.Clamp();
+            var basis = EnsureStyle(project);
+            var font = settings.Font ?? basis.FontFamily;
+            var leading = Math.Round(settings.Size * settings.Leading / 100.0 * 100) / 100;
+
+            var entry = TocStyle(project, toc, TocEntryRole, "Table des matières — lignes");
+            var part = TocStyle(project, toc, TocPartRole, "Table des matières — parties");
+            var title = TocStyle(project, toc, TocTitleRole, "Table des matières — titre");
+            foreach (var style in new[] { entry, part, title })
+            {
+                style.Scope = ParagraphStyle.ScopeDocument;
+                style.OwnerId = toc.Id;
+                style.Content = null;
+                style.Shortcut = null;
+                style.FontFamily = font;
+                style.FontSize = settings.Size;
+                style.Italic = false;
+                style.Weight = null;
+                style.Color = basis.Color;
+                style.Ligatures = basis.Ligatures;
+                style.Kerning = basis.Kerning;
+                style.LineHeight = leading;
+                style.Align = "left";
+                style.FirstLineIndent = 0;
+                style.LeftIndent = 0;
+                style.RightIndent = 0;
+                style.LastLineIndent = 0;
+                style.SpaceBefore = 0;
+                style.SpaceAfter = settings.Gap;
+                style.HyphenationEnabled = false;
+                style.KeepWithPrevious = false;
+                style.KeepNextLines = 0;
+                style.KeepLinesTogether = true; // une ligne de la table ne se coupe pas entre deux pages
+                style.TabLeader = null;
+            }
+            entry.Bold = settings.Bold;
+            entry.TabLeader = TocSettings.LeaderPattern(settings.Leader);
+            part.Bold = true;
+            part.SpaceBefore = Math.Round(settings.Gap * 0.5 * 100) / 100;
+            part.KeepNextLines = 1; // une partie ne reste pas seule en bas de page
+            title.FontFamily = settings.TitleFont ?? font;
+            title.FontSize = settings.TitleSize;
+            title.Bold = true;
+            title.Align = "center";
+            title.LineHeight = Math.Round(settings.TitleSize * 1.2 * 100) / 100;
+            title.SpaceAfter = Math.Round(3 * (basis.LineHeight > 1 ? basis.LineHeight : 19.2) * 100) / 100;
+        }
+
+        /// <summary>La partie d'un écrit : le dossier du livre qui le range, au premier niveau — null s'il est posé à même le livre.</summary>
+        private static BinderItem PartOf(BinderItem book, BinderItem text)
+        {
+            var top = text;
+            while (top != null && top.Parent != null && top.Parent != book) top = top.Parent;
+            return top != null && top != text && top.Parent == book && top.Kind == ItemKind.Folder ? top : null;
+        }
+
+        /// <summary>LES LIGNES QUE LA TABLE DEVRAIT PORTER : chaque écrit du
+        /// livre qui veut y figurer (« Afficher dans la table des matières »
+        /// du chapitrage), dans l'ordre des pages, avec son folio — 0 pour un
+        /// écrit hors pagination. Les parties (dossiers du livre) s'intercalent
+        /// en intertitres si la table les montre.</summary>
+        public static List<TocLine> TocLines(BinderItem book, TocSettings settings, Func<BinderItem, int> folioOf)
+        {
+            var lines = new List<TocLine>();
+            if (book == null) return lines;
+            settings = settings ?? new TocSettings();
+            var flow = new List<BinderItem>();
+            BookFlow.Texts(book, flow);
+            BinderItem part = null;
+            foreach (var text in flow)
+            {
+                if (!text.InToc) continue;
+                var top = settings.ShowParts ? PartOf(book, text) : null;
+                if (settings.ShowParts && top != part)
+                {
+                    part = top;
+                    if (top != null) lines.Add(new TocLine { Id = top.Id, Title = top.Title ?? "", IsPart = true });
+                }
+                lines.Add(new TocLine
+                {
+                    Id = text.Id,
+                    Title = text.Title ?? "",
+                    Folio = settings.ShowsFolios && !text.OffPagination && folioOf != null ? Math.Max(0, folioOf(text)) : 0,
+                    InPart = top != null
+                });
+            }
+            return lines;
+        }
+
+        /// <summary>Rebâtit la page en place d'après ses réglages : le titre,
+        /// puis une ligne par écrit — son titre, le signe de conduite, sa page.</summary>
+        public static void FillToc(TextDocument document, BinderItem toc, Project project, List<TocLine> lines, int linesPerPage)
+        {
+            var settings = SettingsOf(toc);
+            EnsureTocStyles(project, toc);
+            var inline = TocSettings.LeaderPattern(settings.Leader) == null;
             document.Paragraphs.Clear();
             Fill(document, (int)Math.Round(linesPerPage * 0.20));
-            document.Paragraphs.Add(Caps("Table des matières", 26, true));
-            Fill(document, 3);
-            foreach (var entry in entries)
+            if (settings.Title.Trim().Length > 0)
             {
-                var paragraph = new TextParagraph { StyleId = StyleId, AlignOverride = "left" };
-                paragraph.Runs.Add(new TextRun { Text = entry.Title, Bold = true });
-                var width = entry.Title.Length + entry.Folio.ToString().Length;
-                // Folio 0 : un écrit hors pagination (02/12) — sa ligne, sans points de conduite ni numéro.
-                if (entry.Folio > 0)
-                    paragraph.Runs.Add(new TextRun
-                    {
-                        Text = new string('.', Math.Max(3, 64 - width)) + " " + entry.Folio
-                    });
-                document.Paragraphs.Add(paragraph);
-                document.Paragraphs.Add(P());
+                var heading = new TextParagraph { StyleId = TocStyleId(toc, TocTitleRole) };
+                heading.Runs.Add(new TextRun { Text = settings.TitleCaps ? settings.Title.Trim().ToUpperInvariant() : settings.Title.Trim() });
+                document.Paragraphs.Add(heading);
             }
-            if (entries.Count == 0)
+            foreach (var line in lines)
+            {
+                if (line.IsPart)
+                {
+                    var part = new TextParagraph { StyleId = TocStyleId(toc, TocPartRole) };
+                    part.Runs.Add(new TextRun { Text = line.Title });
+                    document.Paragraphs.Add(part);
+                    continue;
+                }
+                var paragraph = new TextParagraph { StyleId = TocStyleId(toc, TocEntryRole) };
+                if (line.InPart) paragraph.Indent = TocPartIndent;
+                paragraph.Runs.Add(new TextRun { Text = line.Title });
+                // Folio 0 : un écrit hors pagination (02/12), ou une table sans numéros — son titre seul.
+                if (line.Folio > 0)
+                {
+                    // La tabulation et le numéro ne suivent jamais le gras des titres.
+                    paragraph.Runs.Add(new TextRun { Text = inline ? TocInlineGap : "\t", Bold = false });
+                    paragraph.Runs.Add(new TextRun { Text = line.Folio.ToString(), Bold = false });
+                }
+                document.Paragraphs.Add(paragraph);
+            }
+            if (lines.Count == 0)
             {
                 document.Paragraphs.Add(Center("(La table se remplit d'après les documents du livre.)",
                     null, false, true));
             }
+        }
+
+        /// <summary>Les lignes que la page MONTRE aujourd'hui, relues dans ses paragraphes.</summary>
+        public static List<TocLine> TocShown(TextDocument document)
+        {
+            var shown = new List<TocLine>();
+            if (document == null) return shown;
+            foreach (var paragraph in document.Paragraphs)
+            {
+                if (IsTocStyle(paragraph.StyleId, TocPartRole))
+                {
+                    shown.Add(new TocLine { Title = paragraph.ToPlainText(), IsPart = true });
+                    continue;
+                }
+                if (!IsTocStyle(paragraph.StyleId, TocEntryRole)) continue;
+                var text = paragraph.ToPlainText();
+                var line = new TocLine { Title = text };
+                var cut = text.LastIndexOf('\t');
+                var width = 1;
+                if (cut < 0) { cut = text.LastIndexOf(TocInlineGap, StringComparison.Ordinal); width = TocInlineGap.Length; }
+                int folio;
+                if (cut >= 0 && int.TryParse(text.Substring(cut + width), out folio))
+                {
+                    line.Title = text.Substring(0, cut);
+                    line.Folio = folio;
+                }
+                shown.Add(line);
+            }
+            return shown;
+        }
+
+        /// <summary>CE QUI A BOUGÉ DEPUIS QUE LA TABLE A ÉTÉ FAITE : la page
+        /// affichée comparée aux lignes qu'elle devrait porter — pages
+        /// décalées, écrits arrivés, partis ou renommés, ordre changé.</summary>
+        public static TocDrift TocDriftOf(TextDocument document, List<TocLine> wanted)
+        {
+            var drift = new TocDrift();
+            var shown = TocShown(document);
+            var used = new bool[shown.Count];
+            var moved = false;
+            var last = -1;
+            foreach (var line in wanted)
+            {
+                var found = -1;
+                for (var i = 0; i < shown.Count; i++)
+                    if (!used[i] && shown[i].IsPart == line.IsPart && shown[i].Title == line.Title) { found = i; break; }
+                if (found < 0)
+                {
+                    drift.Changes.Add((line.IsPart ? "Nouvelle partie : « " : "Nouvelle ligne : « ") + line.Title + " »"
+                        + (line.Folio > 0 ? ", p. " + line.Folio : ""));
+                    continue;
+                }
+                used[found] = true;
+                if (found < last) moved = true;
+                last = Math.Max(last, found);
+                if (shown[found].Folio != line.Folio)
+                    drift.Changes.Add("« " + line.Title + " » : " + FolioLabel(shown[found].Folio) + " → " + FolioLabel(line.Folio));
+            }
+            for (var i = 0; i < shown.Count; i++)
+                if (!used[i]) drift.Changes.Add((shown[i].IsPart ? "Partie retirée : « " : "Ligne retirée : « ") + shown[i].Title + " »");
+            if (moved) drift.Changes.Add("L'ordre des lignes a changé");
+            return drift;
+        }
+
+        private static string FolioLabel(int folio)
+        {
+            return folio > 0 ? "p. " + folio : "sans numéro";
         }
 
         // ---- Layouts -----------------------------------------------------

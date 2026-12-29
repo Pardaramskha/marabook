@@ -93,7 +93,7 @@ namespace Marabook.Exchange
                     ChapterHeadings = false, // posés ici : la numérotation court d'un segment à l'autre
                     PageBreakPerText = preset.PageBreakPerText,
                     RectoChapterStarts = preset.RectoStarts,
-                    Separator = project.Styles.SeparatorFor(scope).Content ?? "***",
+                    Separator = preset.SeparatesTexts ? (project.Styles.SeparatorFor(scope).Content ?? "***") : "", // demandé seulement (28/12) : il ajoute des caractères à l'export
                     Decor = preset.HeadersFooters
                 };
                 var starts = new List<int>();

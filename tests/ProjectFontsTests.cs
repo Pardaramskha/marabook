@@ -119,7 +119,7 @@ namespace Marabook.Tests
                 t.Equal(2, entries.FindAll(delegate(string name) { return name.StartsWith("fonts/", StringComparison.Ordinal); }).Count, "le .plot emporte les deux fichiers de police (entrées « fonts/ »)");
                 var warnings = new List<string>();
                 var loaded = PlotFile.Load(path, warnings);
-                t.Equal(48, loaded.LoadedFormatVersion, "le format du jour (v48, les polices incorporées)");
+                t.Equal(49, loaded.LoadedFormatVersion, "le format du jour (v49, la table des matières réglable)");
                 t.Check(loaded.EmbedFonts && loaded.FontFaces.Count == 2 && loaded.FontFiles.Count == 2 && warnings.Count == 0, "relu : la bascule, deux faces, deux fichiers, sans réserve");
                 var back = ProjectFonts.Best(loaded.FontFaces, "EB Garamond", 700, false);
                 t.Check(back != null && back.Weight == 700 && back.Variable && !back.Italic && Same(loaded.FontFiles[back.File], bold), "…le gras, sa marque « variable », son fichier au bit près");

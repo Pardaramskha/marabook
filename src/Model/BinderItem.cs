@@ -170,6 +170,10 @@ namespace Marabook.Model
         public bool OffStory;      // hors récit : mots non comptés, ignoré du plan, des scènes, des présences
         public bool OffCharts;     // écarté d'office des graphiques de mots
         public bool IsToc; // table des matières, régénérée dynamiquement
+        // Les RÉGLAGES d'une table des matières (2.1.0, 28/12, .plot v49) : titre, polices, tailles,
+        // espacement, signe de conduite, parties, mise à jour — le menu « Table des matières » du rail.
+        // Null = une table d'avant, ou tout au défaut (ExtraPages.SettingsOf les crée).
+        public TocSettings Toc;
 
         /// <summary>Un texte du RÉCIT : ses mots comptent, les outils d'écriture le suivent.</summary>
         public bool IsStory { get { return Kind == ItemKind.Text && !OffStory && !IsToc; } }
@@ -217,6 +221,7 @@ namespace Marabook.Model
         public HeaderFooter HeaderRecto, FooterRecto, HeaderVerso, FooterVerso;
         public double HeaderGapMm, FooterGapMm;      // écart au bloc de texte (0 = centré marge)
         public bool HeaderHideFirst, FooterHideFirst; // masqués sur la 1re page du document
+        public bool HeaderHideEmpty, FooterHideEmpty; // masqués sur les pages VIDES — sans texte (2.1.0, 29/12)
 
         public List<BinderItem> Children = new List<BinderItem>();
 
@@ -283,7 +288,9 @@ namespace Marabook.Model
                 HeaderGapMm = HeaderGapMm,
                 FooterGapMm = FooterGapMm,
                 HeaderHideFirst = HeaderHideFirst,
-                FooterHideFirst = FooterHideFirst
+                FooterHideFirst = FooterHideFirst,
+                HeaderHideEmpty = HeaderHideEmpty,
+                FooterHideEmpty = FooterHideEmpty
             };
             foreach (var pair in ModuleValues) copy.ModuleValues[pair.Key] = new Dictionary<string, string>(pair.Value);
             foreach (var info in FreeInfo)

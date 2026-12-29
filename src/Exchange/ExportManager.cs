@@ -152,7 +152,14 @@ namespace Marabook.Exchange
         public bool TitlePage;
         public bool ChapterHeadings = true;   // le titre de chaque écrit en tête (dès deux écrits ; toujours dans un EPUB)
         public bool NumberChapters;
-        public bool PageBreakPerText = true;  // sinon le séparateur de scène
+        public bool PageBreakPerText = true;  // sinon les écrits s'enchaînent
+        /// <summary>Le séparateur de scène du livre ENTRE deux écrits qui
+        /// s'enchaînent sans saut de page (2.1.0, 28/12, Rémi). ÉTEINT
+        /// d'office : il AJOUTE des caractères au texte exporté, ce que la
+        /// maquette ne prévoit pas — avant, il venait tout seul dès que
+        /// « nouvelle page » était décoché.</summary>
+        public bool SceneSeparators;
+        public bool SeparatesTexts { get { return SceneSeparators && !PageBreakPerText; } }
         public bool RectoStarts;              // chaque écrit ouvre une belle page
         public bool DropBlankPages;           // retirer les pleines pages blanches (exclut RectoStarts) — 20/11
         // Le rendu par niveau (20/11) : un titre à chaque changement de genre, de livre, de dossier, de sous-dossier.
@@ -205,6 +212,7 @@ namespace Marabook.Exchange
             foreach (var flag in new[] { TitlePage, ChapterHeadings, NumberChapters, PageBreakPerText, RectoStarts, HeadersFooters, PlainMargins, Comments, Links, Outline, BookBleed, CropMarks, BleedGuides, Cmyk, Booklet, Cover, CheckConsistency,
                 DropBlankPages, SplitTypes, SplitBooks, SplitFolders, SplitSubfolders, SplitOwnPage, DropCaps, OpeningSmallCaps, Kindle, PdfX, OneFilePerText, UniformColor })
                 sb.Append(flag ? '1' : '0');
+            if (SeparatesTexts) sb.Append("|sep");
             sb.Append('|').Append(MaxFontPt.ToString("0.##", CultureInfo.InvariantCulture))
               .Append('|').Append(LineSpacing.ToString("0.##", CultureInfo.InvariantCulture))
               .Append('|').Append(BleedMm.ToString("0.##", CultureInfo.InvariantCulture));
@@ -219,6 +227,7 @@ namespace Marabook.Exchange
             o["format"] = ExportFormats.Normalize(Format); o["pages"] = ExportPages.Normalize(Pages);
             o["titlePage"] = TitlePage; o["chapterHeadings"] = ChapterHeadings; o["numberChapters"] = NumberChapters;
             o["pageBreakPerText"] = PageBreakPerText; o["rectoStarts"] = RectoStarts;
+            if (SceneSeparators) o["sceneSeparators"] = true;
             o["headersFooters"] = HeadersFooters; o["plainMargins"] = PlainMargins;
             o["maxFontPt"] = MaxFontPt; o["lineSpacing"] = LineSpacing; o["comments"] = Comments; o["uniformColor"] = UniformColor;
             o["links"] = Links; o["outline"] = Outline;
@@ -248,6 +257,7 @@ namespace Marabook.Exchange
             preset.NumberChapters = Json.AsBool(Json.Field(o, "numberChapters"), false);
             preset.PageBreakPerText = Json.AsBool(Json.Field(o, "pageBreakPerText"), true);
             preset.RectoStarts = Json.AsBool(Json.Field(o, "rectoStarts"), false);
+            preset.SceneSeparators = Json.AsBool(Json.Field(o, "sceneSeparators"), false);
             preset.HeadersFooters = Json.AsBool(Json.Field(o, "headersFooters"), false);
             preset.PlainMargins = Json.AsBool(Json.Field(o, "plainMargins"), false);
             preset.MaxFontPt = Math.Max(0, Math.Min(72, Json.AsDouble(Json.Field(o, "maxFontPt"), 0)));
@@ -341,14 +351,16 @@ namespace Marabook.Exchange
             list.Add(new ExportPreset
             {
                 Id = EpubPublish, Name = "EPUB Publiable", Category = CategoryBooks, BuiltIn = true,
-                Note = "L'EPUB du livre prêt pour les librairies en ligne : couverture, titre, auteur·ice, éditeur, ISBN. Avertit s'il manque une information ou si l'ampleur déborde du livre.",
-                Format = ExportFormats.Epub, Cover = true, CheckConsistency = true
+                Note = "L'EPUB du livre prêt pour les librairies en ligne : titre, auteur·ice, éditeur, ISBN. Avertit s'il manque une information ou si l'ampleur déborde du livre. La couverture n'y est mise que si vous la cochez (onglet « Livre »).",
+                // LA COUVERTURE EST DÉCOCHÉE D'OFFICE (29/12, Rémi) : celle de Marabook est un ajout cosmétique —
+                // la couverture finale (BAT, fonds perdus) ne vit pas dans le logiciel. Elle se coche à la demande.
+                Format = ExportFormats.Epub, Cover = false, CheckConsistency = true
             });
             list.Add(new ExportPreset
             {
                 Id = EpubKindle, Name = "EPUB pour Kindle", Category = CategoryBooks, BuiltIn = true,
-                Note = "L'EPUB du livre tel qu'Amazon le demande : la couverture déclarée sans page de couverture en double, le corps du texte qui laisse au lecteur sa police, sa taille et son interligne. Avertit si la couverture est trop petite ou s'il manque une information.",
-                Format = ExportFormats.Epub, Cover = true, CheckConsistency = true, Kindle = true
+                Note = "L'EPUB du livre tel qu'Amazon le demande : la couverture déclarée sans page de couverture en double, le corps du texte qui laisse au lecteur sa police, sa taille et son interligne. Avertit s'il manque une information ; si vous y mettez la couverture (onglet « Livre »), avertit quand elle est trop petite.",
+                Format = ExportFormats.Epub, Cover = false, CheckConsistency = true, Kindle = true
             });
             list.Add(new ExportPreset
             {
@@ -910,7 +922,7 @@ namespace Marabook.Exchange
                             Add(ExportWarning.Info, "La couverture est en paysage : Kindle l'attend en portrait.");
                     }
                     if (!preset.Cover)
-                        Add(ExportWarning.Warn, "Le profil Kindle veut une couverture.", "Onglet « Livre » : cochez « Mettre la couverture dans l'EPUB ».");
+                        Add(ExportWarning.Info, "L'EPUB part sans couverture : Amazon la demande à part, au dépôt du livre.", "Pour l'y mettre quand même : onglet « Livre », « Mettre la couverture dans l'EPUB ».");
                 }
             }
             else if (preset.TitlePage && string.IsNullOrEmpty((meta.Title ?? "").Trim()))

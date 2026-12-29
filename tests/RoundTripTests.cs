@@ -453,7 +453,8 @@ namespace Marabook.Tests
                 HeaderGapMm = -4, FooterGapMm = 6,
                 // true tous les deux : ces champs sont exclus du filler
                 // (spécifiques au Kind), la fixture DOIT les exercer ici.
-                HeaderHideFirst = true, FooterHideFirst = true
+                HeaderHideFirst = true, FooterHideFirst = true,
+                HeaderHideEmpty = true, FooterHideEmpty = true // pages vides (29/12) : exclus du filler aussi
             };
             book.Children.Add(pageTemplate);
 

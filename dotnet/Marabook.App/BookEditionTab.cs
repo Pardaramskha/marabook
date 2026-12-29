@@ -38,6 +38,11 @@ namespace Marabook.App
         private TextBlock _coverHint;
 
         public event Action Changed;
+        /// <summary>Une FRAPPE dans un champ (2.1.0, 28/12) : le modèle est déjà
+        /// à jour ; la coquille marque le projet modifié tout de suite et ne
+        /// refait la Pile et le rail qu'à la pause — les refaire à chaque
+        /// lettre figeait toute l'application.</summary>
+        public event Action Typed;
         /// <summary>La couverture : choisir une image (false) ou la retirer (true).</summary>
         public event Action<BinderItem, bool> CoverRequested;
 
@@ -148,6 +153,8 @@ namespace Marabook.App
 
         private StackPanel _publicationLeft, _publicationRight, _audienceGroup, _commercialGroup;
 
+        internal TextBox TitleForProbe { get { return _title; } }
+        internal TextBox SynopsisForProbe { get { return _synopsis; } }
         internal bool DetailsShownForProbe { get { return _publicationLeft.IsVisible || _audienceGroup.IsVisible || _commercialGroup.IsVisible; } }
 
         /// <summary>Le profil (1.1.0) : les détails de publication, de destination
@@ -282,7 +289,8 @@ namespace Marabook.App
             _item.Synopsis = _synopsis.Text;
             book.Pitch = _pitch.Text;
             book.BackCover = _backCover.Text;
-            RaiseChanged();
+            var handler = Typed;
+            if (handler != null) handler();
         }
 
         // ----------------------------------------------------- thématiques
