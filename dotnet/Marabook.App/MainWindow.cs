@@ -3042,7 +3042,7 @@ namespace Marabook.App
             if (_welcome != null) return; // le toast viendra quand l'accueil se retirera (ShowWelcome)
             _updateToastShown = true;
             ShowNotice(NoticeToast.Build("file-arrow-down-bold", "Marabook " + prepared.Info.Version + " est prête",
-                "La mise à jour est téléchargée. L'installer ferme Marabook, remplace les fichiers (vos projets et réglages restent) et le relance.",
+                "La mise à jour est téléchargée. L'installer ferme Marabook et remplace les fichiers (vos projets et réglages restent) ; une fenêtre suit l'installation, puis propose de le relancer.",
                 "Installer et redémarrer", delegate { var _ = InstallPreparedUpdate(); }, "Nouveautés…", delegate { ShowUpdateNotes(this); }));
         }
 
@@ -3107,7 +3107,7 @@ namespace Marabook.App
         }
 
         /// <summary>Pose la mise à jour préparée : enregistrement proposé,
-        /// script lancé, application fermée. Faux si l'utilisateur renonce.</summary>
+        /// fenêtre d'installation lancée, application fermée. Faux si l'utilisateur renonce.</summary>
         private async System.Threading.Tasks.Task<bool> InstallPreparedUpdate()
         {
             var prepared = _preparedUpdate;
@@ -3116,7 +3116,11 @@ namespace Marabook.App
             await SaveCompletion();
             try
             {
-                Updater.Install(prepared, AppDomain.CurrentDomain.BaseDirectory);
+                // La nouvelle version démarre sa fenêtre d'installation ; on ne quitte qu'après son signal
+                // (2.1.1) — quelques secondes, sous l'anneau.
+                _busy.Begin();
+                try { await System.Threading.Tasks.Task.Run(delegate { Updater.Install(prepared, AppDomain.CurrentDomain.BaseDirectory); }); }
+                finally { _busy.End(); }
                 _preparedUpdate = null;
                 App.Exit();
                 return true;

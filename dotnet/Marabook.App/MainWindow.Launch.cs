@@ -150,6 +150,18 @@ namespace Marabook.App
                     return;
                 }
                 if (_launch.UpdateProbe) { UpdateProbe(); QuitNow(); return; }
+                if (_launch.LocalUpdate != null)
+                {
+                    // Le banc d'essai de l'installation (29/12) : le dossier donné tient lieu de mise à jour déballée.
+                    try
+                    {
+                        Updater.Install(new Updater.Prepared { Info = new Updater.Info { Version = "locale" }, Temp = System.IO.Path.GetDirectoryName(_launch.LocalUpdate.TrimEnd('\\', '/')), Content = _launch.LocalUpdate }, AppDomain.CurrentDomain.BaseDirectory);
+                        Console.WriteLine("MAJ LOCALE lancée");
+                    }
+                    catch (Exception error) { Console.WriteLine("MAJ LOCALE ÉCHEC : " + error.Message); Environment.ExitCode = 1; }
+                    QuitNow();
+                    return;
+                }
                 if (_launch.UpdateRolledBack)
                     await MessageDialog.Show(this, "La mise à jour n'a pas pu démarrer : la version précédente a été remise en place.\n\nRéessayez plus tard depuis Aide › Vérifier les mises à jour, ou téléchargez la release depuis GitHub.",
                         "Mise à jour annulée", MessageButtons.OK, MessageIcon.Warning);

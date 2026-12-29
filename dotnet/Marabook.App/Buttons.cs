@@ -357,7 +357,7 @@ namespace Marabook.App
             return glyph;
         }
 
-        private static Control TextContent(string label)
+        internal static Control TextContent(string label)
         {
             return new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center };
         }
