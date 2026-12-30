@@ -125,8 +125,9 @@ namespace Marabook.App
             if (only.Length > 0 && (unknown.Count > 0 || chosen.Count == 0))
             {
                 Console.WriteLine("Sondes ciblées (MARABOOK_PROBE_ONLY=clé[,clé…]) :");
-                foreach (var target in Targets) Console.WriteLine("  " + target.Key.PadRight(15) + target.Covers);
-                Console.WriteLine("  module:<id>    l'essai qu'apporte un DLC installé");
+                // Deux espaces au moins entre la clé et ce qu'elle couvre : tools/sonde.ps1 lit cette liste.
+                foreach (var target in Targets) Console.WriteLine("  " + target.Key.PadRight(16) + "  " + target.Covers);
+                Console.WriteLine("  module:<id>       l'essai qu'apporte un DLC installé");
                 foreach (var key in unknown) Check(false, "sonde ciblée inconnue : « " + key + " »");
                 return;
             }
