@@ -212,6 +212,7 @@ namespace Marabook.App
                 _checkHost.Add(_dialogueChecker);
             _dialogueProof.Norm = Settings.AppSettings.EffectiveCorrection.Quote;
             if (Settings.AppSettings.EffectiveCorrection.DialogueOn) _checkHost.Add(_dialogueProof);
+            _locutionChecker.Names = delegate { return ProjectNames(); }; // la virgule d'apostrophe (30/12)
             if (Settings.AppSettings.EffectiveCorrection.LocutionsOn) _checkHost.Add(_locutionChecker);
             // L'orthographe (batch 27) : moteur Hunspell maison sur le
             // dictionnaire embarqué — absent du disque, le vérificateur se

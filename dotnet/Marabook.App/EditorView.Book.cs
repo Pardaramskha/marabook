@@ -35,7 +35,11 @@ namespace Marabook.App
                 var typography = Settings.AppSettings.Typography;
                 host.Add(new DialogueProofChecker { Norm = profile.Quote, Typography = delegate { return typography; } });
             }
-            if (profile.LocutionsOn) host.Add(new LocutionChecker());
+            if (profile.LocutionsOn)
+            {
+                var bookNames = ProjectNames();
+                host.Add(new LocutionChecker { Names = delegate { return bookNames; } });
+            }
             var projectWords = _project != null ? new List<LexiconEntry>(_project.Lexicon) : new List<LexiconEntry>();
             var globalWords = new List<LexiconEntry>(Settings.AppSettings.Lexicon);
             if (_spellEngine != null)

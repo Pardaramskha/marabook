@@ -14,7 +14,9 @@
 #   - un bout de phrase : s'il se trouve près de la locution (trente signes), rien n'est relevé ;
 #   - « si-avant: mont*|descend* » : la locution n'est relevée que si l'un de ces mots la précède, dans la
 #     phrase, à six mots au plus.
-# Le niveau : « faute », ou « à vérifier » pour une forme discutée par les dictionnaires ou affaire de sens.
+#   - « hors-dialogue » : rien n'est relevé dans une réplique au tiret ni entre guillemets.
+# Le niveau : « faute », ou « à vérifier » pour une forme discutée par les dictionnaires ou affaire de sens,
+# ou « style » pour un calque ou un pléonasme : jamais une faute, la règle s'appelle alors « tour-… ».
 # Une ligne illisible est ignorée et signalée ; les autres servent. L'identifiant de la règle se tire de la
 # forme juste : « locution-nez-a-nez » ; si elle n'a aucun mot à elle, de la forme fautive.
 nez-à-nez	nez à nez	« Nez à nez » s'écrit sans traits d'union.		faute
@@ -172,3 +174,98 @@ sous les hospices	sous les auspices	On écrit « sous les auspices de ».		faute
 à dessin	à dessein	« À dessein » (exprès) s'écrit avec « ein ».	papier à dessin; planche à dessin; table à dessin; carton à dessin; crayon à dessin; feuille à dessin	à vérifier
 tâche d'huile|d'encre|d'eau	tache {2}	Une salissure est une « tache », sans accent ; une tâche est un travail.		faute
 tâches d'huile|d'encre|d'eau	taches {2}	Une salissure est une « tache », sans accent ; une tâche est un travail.		faute
+# --- 30/12/2026 : relevées à la relecture complète d'un roman
+en tous cas	en tout cas	On écrit le plus souvent « en tout cas », au singulier.		à vérifier
+de toutes façons	de toute façon	On écrit le plus souvent « de toute façon », au singulier.		à vérifier
+aux moyens de|d'un|d'une|du|des	au moyen {3}	La locution « au moyen de » (à l'aide de) s'écrit au singulier ; « penser aux moyens de fuir » garde son pluriel.		à vérifier
+en trombes	en trombe	« En trombe » s'écrit au singulier.		faute
+par endroit	par endroits	« Par endroits » s'écrit au pluriel.		faute
+à grand peine	à grand-peine	« À grand-peine » prend un trait d'union.		faute
+sur pieds	sur pied	On met, on remet « sur pied », au singulier.	pieds nus; si-avant: mett*|mis|mise|mit|mirent|remett*|remis|remise|remit|remirent	faute
+en sueurs	en sueur	« En sueur » s'écrit au singulier.		faute
+toute entière	tout entière	Devant un adjectif qui commence par une voyelle, « tout » reste invariable : « tout entière ».		faute
+toutes entières	tout entières	Devant un adjectif qui commence par une voyelle, « tout » reste invariable : « tout entières ».		faute
+de quoi il en retourne	de quoi il retourne	On dit « de quoi il retourne », sans « en ».		faute
+par la même, / par la même. / par la même ;	par là {3}	L'adverbe s'écrit « par là même » ; « par la même porte » garde son article.		à vérifier
+à l'opposée de|du|des|d'un|d'une	à l'opposé {3}	« À l'opposé de » : le nom « opposé » est masculin.		faute
+il ne vaut mieux pas	il vaut mieux ne pas	On dit « il vaut mieux ne pas ».		faute
+sans surprises	sans surprise	« Sans surprise » s'écrit le plus souvent au singulier.		à vérifier
+sans soucis	sans souci	« Sans souci » s'écrit le plus souvent au singulier.		à vérifier
+sans difficultés	sans difficulté	« Sans difficulté » s'écrit le plus souvent au singulier.	sans difficultés majeures; sans difficultés particulières; sans difficultés notables	à vérifier
+prise|prises à parti	{1} à partie	On prend quelqu'un « à partie ».		faute
+en joug	en joue	On met, on tient quelqu'un « en joue » ; le joug est la pièce de bois de l'attelage.		faute
+fai*|fera*|fit|firent|fass* de son|mon|ton|leur|notre|votre possible	{1} {3} possible	On dit « faire son possible », sans « de ».		faute
+à flots	à flot	On met, on remet « à flot », au singulier ; le vin, lui, coule « à flots ».	si-avant: mett*|mis|mise|mit|mirent|remett*|remis|remise|remit|remirent	faute
+à-même	à même	« À même » s'écrit sans trait d'union.		faute
+au-travers	au travers	« Au travers » s'écrit sans trait d'union.		faute
+rentrer en contact	entrer en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentre en contact	entre en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrent en contact	entrent en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentra en contact	entra en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrèrent en contact	entrèrent en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrait en contact	entrait en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentraient en contact	entraient en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentré en contact	entré en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrée en contact	entrée en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrés en contact	entrés en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrées en contact	entrées en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrera en contact	entrera en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrant en contact	entrant en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+# --- homophones
+seine et sauve	saine et sauve	« Saine et sauve » : en bonne santé, de « sain ».		faute
+seines et sauves	saines et sauves	« Saines et sauves » : en bonne santé, de « sain ».		faute
+sein et sauf	sain et sauf	« Sain et sauf » : en bonne santé.		faute
+les|des|ses|leurs|mes|tes|nos|vos|aux rennes	{1} rênes	On prend, on tient, on lâche les « rênes » (les courroies du cheval) ; le renne est l'animal.	traîneau; troupeau; si-avant: pren*|pris|prise|prit|prirent|repren*|repris|reprit|ten*|tin*|tien*|lâch*|confi*|laiss*|rend*|saisi*	faute
+tâché de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre	taché de {3}	« Taché » (sali) s'écrit sans accent ; « tâcher de », c'est essayer.		faute
+tâchée de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre	tachée de {3}	« Tachée » (salie) s'écrit sans accent.		faute
+tâchés de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre	tachés de {3}	« Tachés » (salis) s'écrit sans accent.		faute
+tâchées de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre	tachées de {3}	« Tachées » (salies) s'écrit sans accent.		faute
+tâché d'encre|d'huile|d'eau|d'herbe	taché {2}	« Taché » (sali) s'écrit sans accent.		faute
+tâchée d'encre|d'huile|d'eau|d'herbe	tachée {2}	« Tachée » (salie) s'écrit sans accent.		faute
+tâchés d'encre|d'huile|d'eau|d'herbe	tachés {2}	« Tachés » (salis) s'écrit sans accent.		faute
+tâchées d'encre|d'huile|d'eau|d'herbe	tachées {2}	« Tachées » (salies) s'écrit sans accent.		faute
+tâche de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre|naissance|rousseur|vieillesse	tache de {3}	La « tache » (la salissure, la marque) s'écrit sans accent ; la « tâche » est le travail.		faute
+tâches de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre|naissance|rousseur|vieillesse	taches de {3}	Les « taches » (les marques) s'écrivent sans accent.		faute
+en flagrant délis / en flagrants délits / en flagrant délie	en flagrant délit	On écrit « en flagrant délit ».		faute
+^ peut être	peut-être	En tête de phrase, l'adverbe « peut-être » prend un trait d'union.		à vérifier
+le|son|mon|ton|leur|notre|votre|du|au|un|ce bien être	{1} bien-être	Le nom « bien-être » prend un trait d'union.		faute
+le|son|mon|ton|leur|notre|votre|du|au|un|ce mal être	{1} mal-être	Le nom « mal-être » prend un trait d'union.		faute
+pour|de ça part	{1} sa part	« Pour sa part », « de sa part » : le possessif.		faute
+# --- style : calques de l'anglais, pléonasmes, tours
+regard|air|visage|ton|œil concerné	{1} inquiet	« Concerné » au sens d'inquiet est un calque de l'anglais « concerned ».		style
+mine|voix|expression concernée	{1} inquiète	« Concernée » au sens d'inquiète est un calque de l'anglais « concerned ».		style
+support moral|indéfectible|inconditionnel|sans	soutien {2}	« Support » pour « soutien » est un calque de l'anglais ; le support est ce qui porte un objet.		style
+son|ton|mon|leur|notre|votre support moral|indéfectible|inconditionnel|et	{1} soutien {3}	« Support » pour « soutien » est un calque de l'anglais.		style
+^ définitivement,	assurément,	En tête de phrase, « définitivement » pour « assurément » est un calque de l'anglais « definitely ».		style
+capable de pouvoir	capable de	Pléonasme : être capable, c'est déjà pouvoir.		style
+capables de pouvoir	capables de	Pléonasme : être capable, c'est déjà pouvoir.		style
+mélange mixte	mélange	Pléonasme : un mélange est mixte par nature.		style
+mélanges mixtes	mélanges	Pléonasme : un mélange est mixte par nature.		style
+il y a deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|quarante|cinquante|cent|mille|quelques|plusieurs ans|années|mois|jours|semaines|siècles|heures|minutes|nuits|saisons|hivers|étés de cela	{4} {5} plus tôt	Dans un récit au passé, « il y a… de cela » se compte depuis aujourd'hui ; « plus tôt », « auparavant » se comptent depuis le moment du récit.	hors-dialogue	style
+il y a un an|mois|siècle|jour de cela	un {5} plus tôt	Dans un récit au passé, « il y a… de cela » se compte depuis aujourd'hui ; « plus tôt » se compte depuis le moment du récit.	hors-dialogue	style
+il y a une semaine|heure|année|minute de cela	une {5} plus tôt	Dans un récit au passé, « il y a… de cela » se compte depuis aujourd'hui ; « plus tôt » se compte depuis le moment du récit.	hors-dialogue	style
+ferma l'écart	combla l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermait l'écart	comblait l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermer l'écart	combler l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermé l'écart	comblé l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+ferme l'écart	comble l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermèrent l'écart	comblèrent l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermaient l'écart	comblaient l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+prit place lors|durant|pendant|demain|hier|aujourd'hui	eut lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prenait place lors|durant|pendant|demain|hier|aujourd'hui	avait lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prendra place lors|durant|pendant|demain|hier|aujourd'hui	aura lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prendrait place lors|durant|pendant|demain|hier|aujourd'hui	aurait lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prirent place lors|durant|pendant|demain|hier|aujourd'hui	eurent lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prenaient place lors|durant|pendant|demain|hier|aujourd'hui	avaient lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prend place lors|durant|pendant|demain|hier|aujourd'hui	a lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prennent place lors|durant|pendant|demain|hier|aujourd'hui	ont lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+remmener	ramener	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmena	ramena	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenait	ramenait	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmené	ramené	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenée	ramenée	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenés	ramenés	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmène	ramène	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmènera	ramènera	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenèrent	ramenèrent	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenant	ramenant	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
