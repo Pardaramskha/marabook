@@ -127,7 +127,7 @@ namespace Marabook.App
             if (IsHelpItem(item)) return "centre-aide";
             if (IsAtelierItem(item)) return AtelierHelpPage();
             if (IsReviewsItem(item)) return "relectures";
-            if (IsCorrectionItem(item)) return "fenetre-correcteur";
+            if (IsCorrectionItem(item)) return "correction"; // la page a son chapitre d'aide (2.2.0, lot F)
             if (IsProfilerItem(item)) return "profiler";
             if (IsGraphItem(item)) return "graphe";
             if (item.IsCategory) return HelpPageOfRoot(item.CategoryKey);

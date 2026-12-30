@@ -282,11 +282,11 @@ namespace Marabook.App
                 composed.Undo();
                 await Settle();
                 Check(!project.IgnoredRules.Contains("sonde_accord"), "Ctrl+Z la retire : la règle est de nouveau signalée");
-                Check(composed.LastHistoryLabelForProbe == "Annulé : Règle ignorée" && shell.LastHistoryNoticeForProbe == "Annulé : Règle ignorée" && shell.HistoryToastsForProbe == 1,
+                Check(composed.LastHistoryLabelForProbe == "Annulé : Règle écartée" && shell.LastHistoryNoticeForProbe == "Annulé : Règle écartée" && shell.HistoryToastsForProbe == 1,
                     "…et une notification le dit (« " + shell.LastHistoryNoticeForProbe + " »)");
                 composed.Redo();
                 await Settle();
-                Check(project.IgnoredRules.Contains("sonde_accord") && shell.LastHistoryNoticeForProbe == "Rétabli : Règle ignorée" && shell.HistoryToastsForProbe == 1,
+                Check(project.IgnoredRules.Contains("sonde_accord") && shell.LastHistoryNoticeForProbe == "Rétabli : Règle écartée" && shell.HistoryToastsForProbe == 1,
                     "Ctrl+Y l'ignore de nouveau ; une seule notification à la fois (" + shell.HistoryToastsForProbe + ")");
                 composed.Undo();
                 await Settle();
@@ -297,7 +297,7 @@ namespace Marabook.App
                 Check(everywhere != null && text.ProofIgnored.Contains("marabout"), "« Écarter ▾ › Dans cet écrit » inscrit le mot dans la liste de l'écrit");
                 composed.Undo();
                 await Settle();
-                Check(!text.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot ignoré dans cet écrit", "Ctrl+Z l'en retire (« " + shell.LastHistoryNoticeForProbe + " »)");
+                Check(!text.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot écarté dans cet écrit", "Ctrl+Z l'en retire (« " + shell.LastHistoryNoticeForProbe + " »)");
 
                 composed.SetFindings(new List<Correction.Finding> { grammar, spelling });
                 await Settle();
@@ -311,7 +311,7 @@ namespace Marabook.App
                 var wasIgnored = project.ProofIgnored.Contains("marabout");
                 composed.Undo();
                 await Settle();
-                Check(inProject != null && wasIgnored && !project.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot ignoré dans le projet",
+                Check(inProject != null && wasIgnored && !project.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot écarté dans le projet",
                     "« Ignorer … dans ce projet » se défait de même");
 
                 var here = shell.Editor.DismissChoicesForProbe(spelling).FirstOrDefault(delegate(DismissChoice c) { return c.Label == "Ici seulement"; });
@@ -321,7 +321,7 @@ namespace Marabook.App
                 var pushed = composed.UndoDepthForProbe == depth + 1;
                 composed.Undo();
                 await Settle();
-                Check(here != null && pushed && shell.LastHistoryNoticeForProbe == "Annulé : Signalement ignoré", "« Ignorer » (ici seulement) aussi (« " + shell.LastHistoryNoticeForProbe + " »)");
+                Check(here != null && pushed && shell.LastHistoryNoticeForProbe == "Annulé : Signalement écarté", "« Ignorer » (ici seulement) aussi (« " + shell.LastHistoryNoticeForProbe + " »)");
                 composed.SetFindings(null);
                 composed.SuggestionProvider = providerBefore;
 

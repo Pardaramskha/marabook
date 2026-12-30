@@ -2320,7 +2320,7 @@ namespace Marabook.App
             var what = Quoted(finding, excerpt);
             var project = _project;
             NotebookEntry noted = null;
-            IgnoreUndoable("Signalement ignoré", what + " est de nouveau signalé.", what + " n'est plus signalé ici.", true,
+            IgnoreUndoable("Signalement écarté", what + " est de nouveau signalé.", what + " n'est plus signalé ici.", true,
                 delegate
                 {
                     _checkHost.IgnoreHere(finding, owner, excerpt, ParagraphTextOf(finding));
@@ -2349,7 +2349,7 @@ namespace Marabook.App
         private void IgnoreInProject(Correction.Finding finding)
         {
             var word = finding.Word;
-            IgnoreUndoable("Mot ignoré dans le projet", "« " + word + " » est de nouveau signalé dans le projet.", "« " + word + " » n'est plus signalé dans le projet.", true,
+            IgnoreUndoable("Mot écarté dans le projet", "« " + word + " » est de nouveau signalé dans le projet.", "« " + word + " » n'est plus signalé dans le projet.", true,
                 delegate { _checkHost.IgnoreInProject(word); },
                 delegate { _checkHost.UnignoreInProject(word); });
         }
@@ -2359,7 +2359,7 @@ namespace Marabook.App
         {
             var rule = finding.RuleId;
             var message = finding.Message.Length > 90 ? finding.Message.Substring(0, 90) + "…" : finding.Message;
-            IgnoreUndoable("Règle ignorée", "La règle est de nouveau signalée : " + message, "La règle n'est plus signalée : " + message, true,
+            IgnoreUndoable("Règle écartée", "La règle est de nouveau signalée : " + message, "La règle n'est plus signalée : " + message, true,
                 delegate { _checkHost.IgnoreRule(rule); },
                 delegate { _checkHost.UnignoreRule(rule); });
         }
@@ -2371,7 +2371,7 @@ namespace Marabook.App
             if (key == null) return;
             var isRule = key.StartsWith(Correction.CheckerHost.RulePrefix, StringComparison.Ordinal);
             var what = isRule ? "La règle" : "« " + key + " »";
-            IgnoreUndoable(isRule ? "Règle ignorée dans cet écrit" : "Mot ignoré dans cet écrit",
+            IgnoreUndoable(isRule ? "Règle écartée dans cet écrit" : "Mot écarté dans cet écrit",
                 what + (isRule ? " est de nouveau signalée dans cet écrit." : " est de nouveau signalé dans cet écrit."),
                 what + (isRule ? " n'est plus signalée dans cet écrit." : " n'est plus signalé dans cet écrit."), true,
                 delegate { _checkHost.IgnoreInItem(finding); },

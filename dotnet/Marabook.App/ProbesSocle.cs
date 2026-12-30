@@ -1497,12 +1497,12 @@ namespace Marabook.App
                         foreach (var entry in menu.Items) { var item = entry as MenuItem; if (item != null) headers.Add(item.Header as string ?? ""); }
                         Check(headers.Contains("Couper") && headers.Contains("Coller") && headers.Contains("Tout sélectionner"),
                             "clic droit dans le corps Markdown : Couper / Copier / Coller / Tout sélectionner (" + string.Join(" · ", headers.ToArray()) + ")");
-                        Check(headers.Contains("texte") && headers.Contains("Ignorer ici") && headers.Exists(delegate(string h) { return h.StartsWith("Ajouter « tezte »"); }),
-                            "…puis la suggestion « texte », Ignorer ici, Ajouter au dictionnaire");
+                        Check(headers.Contains("texte") && headers.Contains("Écarter ici") && headers.Exists(delegate(string h) { return h.StartsWith("Ajouter « tezte »"); }),
+                            "…puis la suggestion « texte », Écarter ici, Ajouter au dictionnaire");
                         var plain = sheetView.BuildBodyMenuForProbe("Un tezte avec une fôte et [[Kaladinn]] dedans.".Length - 2);
                         var plainHeaders = new List<string>();
                         foreach (var entry in plain.Items) { var item = entry as MenuItem; if (item != null) plainHeaders.Add(item.Header as string ?? ""); }
-                        Check(plainHeaders.Count == 4 && !plainHeaders.Contains("Ignorer ici"), "…et rien de plus sur un mot sain");
+                        Check(plainHeaders.Count == 4 && !plainHeaders.Contains("Écarter ici"), "…et rien de plus sur un mot sain");
                     }
                     // 1.0.5-b : le clic droit au-delà de la première ligne —
                     // l'index sous le point d'un [[lien]] de la seconde ligne

@@ -198,6 +198,7 @@ namespace Marabook.Tests
                 UniverseLockTests.Run,    // C112 — 2.0.0 : l'Univers se déverrouille à cinq personnages (26/12)
                 ProofProfileTests.Run,    // C115 — 2.2.0 : le profil de correction — niveaux, familles, conflits, reprise des options, .plot (30/12)
                 ProofGroupsTests.Run,     // C116 — 2.2.0 : le regroupement du panneau — par mot, par règle, noms inconnus, corriger les N (30/12)
+                Compat22Tests.Run,        // C124 — 2.2.0 : un .plot d'avant s'ouvre, se réenregistre, sans clé nouvelle (30/12)
                 PrintCheckTests.Run,      // C123 — 2.2.0 : le contrôle avant impression (30/12)
                 GrammarContextTests.Run,  // C122 — 2.2.0 : la grammaire en contexte, par le vrai pont (30/12)
                 NotebookTests.Run,        // C121 — 2.2.0 : le carnet de corrections — ancrage, états, import et export (30/12)
