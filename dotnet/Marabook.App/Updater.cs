@@ -26,8 +26,8 @@ namespace Marabook.App
     /// famille Stargazer, porté de Typonanny (13/09/2026) : on interroge la
     /// dernière release GitHub du dépôt, on compare avec AppVersion, et on
     /// installe sur place — l'archive portable est déballée dans un dossier
-    /// temporaire, puis un petit script cmd attend la fermeture de l'app,
-    /// recopie les fichiers par-dessus et relance l'exe. Sans WPF : la
+    /// temporaire, puis la nouvelle version s'y lance pour se poser elle-même
+    /// (UpdateInstaller, 2.1.1 : fenêtre de progression, puis « Redémarrer »). Sans WPF : la
     /// vérification tourne sur un thread de fond, l'appelant marshale.
     ///
     /// L'écran d'accueil montre le verdict — « Vous êtes à jour » ou « Nouvelle
@@ -377,8 +377,8 @@ namespace Marabook.App
             return result;
         }
 
-        /// <summary>Télécharge l'archive, la déballe à côté, puis laisse un
-        /// script cmd finir le travail une fois l'app fermée (l'exe est
+        /// <summary>Télécharge l'archive, la déballe à côté, puis laisse la
+        /// nouvelle version finir le travail une fois l'app fermée (l'exe est
         /// verrouillé tant qu'elle tourne). L'appelant ferme l'application
         /// juste après. Lève une exception parlante en cas d'échec.</summary>
         public static void Install(Info info, string appDir)
@@ -457,126 +457,63 @@ namespace Marabook.App
             }
         }
 
-        /// <summary>Pose une mise à jour préparée : écrit le script qui finit
-        /// le travail une fois l'app fermée et le lance. L'appelant ferme
-        /// l'application juste après.</summary>
+        /// <summary>Pose une mise à jour préparée (2.1.1) : la NOUVELLE version, lancée depuis son dossier
+        /// déballé, ouvre sa fenêtre d'installation (UpdateInstaller) — elle attend notre fermeture, copie,
+        /// puis propose de redémarrer. On attend son signal avant de rendre la main : si elle ne démarre
+        /// pas (archive incomplète, runtime qui manque), l'exception le dit et RIEN n'a été touché.
+        /// L'appelant ferme l'application juste après. Avant la 2.1.1, un script relançait l'application
+        /// et la jugeait plantée si elle ne tournait plus dix secondes plus tard — la fermer dans la
+        /// foulée ramenait l'ancienne version avec un message d'échec.</summary>
         public static void Install(Prepared prepared, string appDir)
         {
-            var info = prepared.Info;
             var temp = prepared.Temp;
             var content = prepared.Content;
-            if (!File.Exists(System.IO.Path.Combine(content, Exe)))
+            var exe = System.IO.Path.Combine(content, Exe);
+            if (!File.Exists(exe))
                 throw new Exception("La mise à jour préparée a disparu (" + content + ")");
-
-            // Le script qui finit le travail une fois l'app fermée (P4, trois
-            // OS) : SAUVEGARDE de l'ancien dossier, copie par-dessus, relance
-            // — et RETOUR ARRIÈRE si le nouvel exécutable s'arrête dans les
-            // dix secondes (une archive incomplète, un runtime qui manque).
-            var pid = Process.GetCurrentProcess().Id;
-            var backup = appDir.TrimEnd('\\', '/') + ".avant-maj";
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            if (IsTranslocated(appDir))
+                throw new Exception("macOS exécute Marabook depuis une copie temporaire en lecture seule, parce que l'application n'a pas été déplacée après son téléchargement. Glissez Marabook.app dans Applications, relancez-le, puis réessayez.");
+            var mark = System.IO.Path.Combine(temp, UpdateInstaller.ReadyMark);
+            try { File.Delete(mark); } catch { }
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+                try { File.SetUnixFileMode(exe, File.GetUnixFileMode(exe) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute); } catch { }
+            var start = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = content };
+            start.ArgumentList.Add("--maj-poser");
+            start.ArgumentList.Add(appDir.TrimEnd('\\', '/'));
+            start.ArgumentList.Add("--maj-pid");
+            start.ArgumentList.Add(Process.GetCurrentProcess().Id.ToString(CultureInfo.InvariantCulture));
+            start.ArgumentList.Add("--maj-temp");
+            start.ArgumentList.Add(temp);
+            // Des réglages à part (sonde, banc d'essai) suivent : la fenêtre ne lit jamais ceux de l'utilisateur à leur place.
+            if (!string.IsNullOrEmpty(Marabook.Settings.AppSettings.PathOverride))
             {
-                var script = System.IO.Path.Combine(temp, "maj.cmd");
-                var app = appDir.TrimEnd('\\');
-                var exe = System.IO.Path.Combine(app, Exe);
-                var lines = new StringBuilder();
-                lines.Append("@echo off\r\n");
-                lines.Append(":attend\r\n");
-                lines.Append("tasklist /FI \"PID eq " + pid + "\" 2>nul | find \"" + pid + "\" >nul\r\n");
-                lines.Append("if not errorlevel 1 (ping 127.0.0.1 -n 2 >nul & goto attend)\r\n");
-                lines.Append("if exist \"" + backup + "\" rmdir /s /q \"" + backup + "\"\r\n");
-                lines.Append("xcopy \"" + app + "\\*\" \"" + backup + "\\\" /E /Y /I /Q >nul\r\n");
-                lines.Append("xcopy \"" + content + "\\*\" \"" + app + "\\\" /E /Y /I /Q >nul\r\n");
-                lines.Append("start \"\" \"" + exe + "\"\r\n");
-                lines.Append("ping 127.0.0.1 -n 11 >nul\r\n");
-                lines.Append("tasklist /FI \"IMAGENAME eq " + Exe + "\" 2>nul | find /I \"" + Exe + "\" >nul\r\n");
-                lines.Append("if errorlevel 1 (\r\n");
-                lines.Append("  xcopy \"" + backup + "\\*\" \"" + app + "\\\" /E /Y /I /Q >nul\r\n");
-                lines.Append("  start \"\" \"" + exe + "\" --maj-annulee\r\n");
-                lines.Append(") else (\r\n");
-                lines.Append("  rmdir /s /q \"" + backup + "\"\r\n");
-                lines.Append(")\r\n");
-                lines.Append("cd /d \"%TEMP%\"\r\n");
-                lines.Append("rmdir /s /q \"" + temp + "\"\r\n");
-                File.WriteAllText(script, lines.ToString(), Encoding.Default);
-
-                UpdateRegistry(appDir, info.Version);
-
-                var start = new ProcessStartInfo("cmd.exe", "/c \"" + script + "\"")
-                {
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    WorkingDirectory = System.IO.Path.GetTempPath()
-                };
-                Process.Start(start);
+                start.ArgumentList.Add("--settings");
+                start.ArgumentList.Add(Marabook.Settings.AppSettings.PathOverride);
             }
-            else
+            const string refused = "La nouvelle version n'a pas pu démarrer : rien n'a été modifié. Réessayez plus tard, ou téléchargez la release depuis GitHub.";
+            Process installer;
+            try { installer = Process.Start(start); }
+            catch (Exception) { throw new Exception(refused); }
+            if (installer == null) throw new Exception(refused);
+            using (installer)
             {
-                if (IsTranslocated(appDir))
-                    throw new Exception("macOS exécute Marabook depuis une copie temporaire en lecture seule, parce que l'application n'a pas été déplacée après son téléchargement. Glissez Marabook.app dans Applications, relancez-le, puis réessayez.");
-                var script = System.IO.Path.Combine(temp, "maj.sh");
-                var app = appDir.TrimEnd('/');
-                var exe = System.IO.Path.Combine(app, Exe);
-                var bundle = BundleOf(app);
-                var swapBundle = bundle != null && prepared.Bundle != null; // macOS, bundle contre bundle (1.0.3-patch-b)
-                if (swapBundle) backup = bundle + ".avant-maj";
-                var lines = new StringBuilder();
-                lines.Append("#!/bin/sh\n");
-                lines.Append("while kill -0 " + pid + " 2>/dev/null; do sleep 1; done\n");
-                lines.Append("rm -rf '" + backup + "'\n");
-                if (swapBundle)
+                var watch = Stopwatch.StartNew();
+                while (!File.Exists(mark))
                 {
-                    // Le Marabook.app entier est remplacé : l'ancien mis de côté
-                    // (mv, atomique), le nouveau copié à sa place ; si la copie
-                    // rate, l'ancien revient. La quarantaine est levée par
-                    // précaution — le téléchargement par l'application n'en
-                    // pose pas, mais un bundle sans attribut ne sera jamais
-                    // bloqué par Gatekeeper au relancement.
-                    lines.Append("mv '" + bundle + "' '" + backup + "' || exit 1\n");
-                    lines.Append("if cp -a '" + prepared.Bundle + "' '" + bundle + "'; then\n");
-                    lines.Append("  xattr -dr com.apple.quarantine '" + bundle + "' 2>/dev/null\n");
-                    lines.Append("else\n");
-                    lines.Append("  rm -rf '" + bundle + "'\n");
-                    lines.Append("  mv '" + backup + "' '" + bundle + "'\n");
-                    lines.Append("  '" + exe + "' --maj-annulee &\n");
-                    lines.Append("  rm -rf '" + temp + "'\n");
-                    lines.Append("  exit 1\n");
-                    lines.Append("fi\n");
+                    if (installer.HasExited) throw new Exception(refused);
+                    if (watch.Elapsed.TotalSeconds > StartTimeoutSeconds)
+                    {
+                        try { installer.Kill(); } catch { }
+                        throw new Exception(refused);
+                    }
+                    System.Threading.Thread.Sleep(100);
                 }
-                else
-                {
-                    // À plat (Linux, ou macOS sans bundle) : le dossier de
-                    // l'exécutable est recopié par-dessus — un bundle déballé
-                    // donne alors son Contents/MacOS, qui contient tout.
-                    lines.Append("cp -a '" + app + "' '" + backup + "'\n");
-                    lines.Append("cp -a '" + content + "/.' '" + app + "/'\n");
-                }
-                lines.Append("chmod +x '" + exe + "'\n");
-                lines.Append("'" + exe + "' &\n");
-                lines.Append("nouveau=$!\n");
-                lines.Append("sleep 10\n");
-                lines.Append("if kill -0 $nouveau 2>/dev/null; then rm -rf '" + backup + "'; else\n");
-                if (swapBundle)
-                {
-                    lines.Append("  rm -rf '" + bundle + "'\n");
-                    lines.Append("  mv '" + backup + "' '" + bundle + "'\n");
-                }
-                else lines.Append("  cp -a '" + backup + "/.' '" + app + "/'\n");
-                lines.Append("  '" + exe + "' --maj-annulee &\n");
-                lines.Append("fi\n");
-                lines.Append("rm -rf '" + temp + "'\n");
-                File.WriteAllText(script, lines.ToString(), new UTF8Encoding(false));
-                var start = new ProcessStartInfo("/bin/sh")
-                {
-                    CreateNoWindow = true,
-                    UseShellExecute = false,
-                    WorkingDirectory = System.IO.Path.GetTempPath()
-                };
-                start.ArgumentList.Add(script);
-                Process.Start(start);
             }
         }
+
+        /// <summary>Le temps laissé à la nouvelle version pour ouvrir sa fenêtre (un premier lancement
+        /// depuis un dossier temporaire, antivirus compris).</summary>
+        public static double StartTimeoutSeconds = 45;
 
         /// <summary>Déballe en refusant les chemins qui sortent du dossier ;
         /// une archive .tar.gz (Linux) passe par tar, qui garde le bit
@@ -632,6 +569,11 @@ namespace Marabook.App
 
         /// <summary>Si l'app a été posée par un Setup, Paramètres → Applications
         /// installées doit afficher la nouvelle version.</summary>
+        public static void NoteInstalledVersion(string appDir, string version)
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) UpdateRegistry(appDir, version);
+        }
+
         [System.Runtime.Versioning.SupportedOSPlatform("windows")]
         private static void UpdateRegistry(string appDir, string version)
         {
