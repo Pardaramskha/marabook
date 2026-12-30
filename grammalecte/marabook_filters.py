@@ -55,6 +55,10 @@ def keep(spell, tokenizer, text, errors):
     "les erreurs de Grammalecte moins les faux positifs connus"
     if not errors:
         return errors
+    if not text.strip():
+        # Un paragraphe qui ne contient qu'une espace (30/12) : rien à y lire, donc rien à en dire — ni
+        # « espace en fin de ligne », ni « espace en début de ligne ».
+        return [e for e in errors if not (e.get("sRuleId") or "").startswith("tab_")]
     tokens = [t for t in tokenizer.genTokens(text) if t["sType"] in ("WORD", "WORDELD", "PUNC")]
     kept = []
     for error in errors:
