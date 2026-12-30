@@ -110,6 +110,94 @@ Le chien dormait toujours sous la table.	rien
 @norme	aucune
 #
 # ---- Les locutions (2.2.0, lot 4) : pour chaque ligne de dict/locutions-fr.tsv, la phrase fautive puis la phrase juste.
+En tous cas, la barque était prête.	locution-en-tout-cas
+En tout cas, la barque était prête.	rien
+Dans tous les cas, il viendrait.	rien
+Il examina tous ces cas un à un.	rien
+De toutes façons, il était trop tard.	locution-de-toute-facon
+De toute façon, il était trop tard.	rien
+Il avait essayé de toutes les façons.	rien
+Il ouvrit la caisse aux moyens d'un levier.	locution-au-moyen
+Il ouvrit la caisse au moyen d'un levier.	rien
+Elle songeait aux moyens qu'il lui restait.	rien
+Il vivait selon ses moyens.	rien
+La voiture partit en trombes.	locution-en-trombe
+La voiture partit en trombe.	rien
+Des trombes d'eau tombaient sur le port.	rien
+La peinture s'écaillait par endroit.	locution-par-endroits
+La peinture s'écaillait par endroits.	rien
+Il passa par un endroit désert.	rien
+Il connaissait cet endroit par cœur.	rien
+Il se leva à grand peine.	locution-a-grand-peine
+Il se leva à grand-peine.	rien
+Cela lui fit grand peine de partir.	rien
+Il eut grand-peine à se lever.	rien
+Le repas le remit sur pieds.	locution-sur-pied
+Le repas le remit sur pied.	rien
+Il retomba sur ses pieds.	rien
+Elle marchait sur la pointe des pieds.	rien
+Il sauta sur ses pieds.	rien
+Il se réveilla en sueurs.	locution-en-sueur
+Il se réveilla en sueur.	rien
+Il avait des sueurs froides.	rien
+La ville toute entière dormait.	locution-tout-entiere
+La ville tout entière dormait.	rien
+Toute la ville dormait.	rien
+Elle était toute contente.	rien
+Les rues toutes entières se vidaient.	locution-tout-entieres
+Les rues tout entières se vidaient.	rien
+Toutes les rues entières furent pavées.	rien
+Il ignorait de quoi il en retourne.	locution-de-quoi-il-retourne
+Il ignorait de quoi il retourne.	rien
+Il en retourne une, puis deux.	rien
+Il avouait, par la même, sa faute.	locution-par-la
+Il avouait, par là même, sa faute.	rien
+Ils sortirent par la même porte.	rien
+Il sortit par la même occasion.	rien
+Il vivait à l'opposée de la ville.	locution-a-l-oppose
+Il vivait à l'opposé de la ville.	rien
+Il gagna la rive opposée du fleuve.	rien
+Elle s'était opposée de toutes ses forces.	rien
+Il ne vaut mieux pas y penser.	locution-il-vaut-mieux-ne-pas
+Il vaut mieux ne pas y penser.	rien
+Il ne vaut pas mieux que son frère.	rien
+Il gagna sans surprises.	locution-sans-surprise
+Il gagna sans surprise.	rien
+Il aimait les surprises.	rien
+Le voyage se passa sans soucis.	locution-sans-souci
+Le voyage se passa sans souci.	rien
+Il avait des soucis d'argent.	rien
+Il trouva la maison sans difficultés.	locution-sans-difficulte
+Il trouva la maison sans difficulté.	rien
+Le chantier avança sans difficultés majeures.	rien
+Elle fut prise à parti par la foule.	locution-a-partie
+Elle fut prise à partie par la foule.	rien
+Elle avait pris son parti.	rien
+Le garde le tenait en joug.	locution-en-joue
+Le garde le tenait en joue.	rien
+Ils vivaient sous le joug d'un tyran.	rien
+Il fera de son possible pour venir.	locution-possible
+Il fera son possible pour venir.	rien
+Il fera de son mieux pour venir.	rien
+Il fit de son rêve possible une réalité.	rien
+On remit la barque à flots.	locution-a-flot
+On remit la barque à flot.	rien
+Le vin coulait à flots.	rien
+On remit la barque sur pieds nus.	rien
+On avait remis le navire sur pieds en un mois.	locution-sur-pied
+Il mit du vin sur la table, et le vin coula à flots.	rien	le verbe « mettre » est trop loin
+La lumière entrait à flots.	rien
+Il dormait à-même le sol.	locution-a-meme
+Il dormait à même le sol.	rien
+Il fit de même.	rien
+Il regarda au-travers de la vitre.	locution-au-travers
+Il regarda au travers de la vitre.	rien
+Il regarda à travers la vitre.	rien
+Il voulait rentrer en contact avec elle.	locution-entrer-en-contact
+Il voulait entrer en contact avec elle.	rien
+Il voulait rentrer en ville avant la nuit.	rien
+Il rentra en contact avec eux.	locution-entra-en-contact
+Il resta en contact avec eux.	rien
 Ils se retrouvèrent nez-à-nez devant la boulangerie.	locution-nez-a-nez
 Ils se retrouvèrent nez à nez devant la boulangerie.	rien
 Le brouillard se levait petit-à-petit sur la vallée.	locution-petit-a-petit
