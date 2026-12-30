@@ -30,6 +30,8 @@
 #   contexte-courrait         « courrait », « mourrait » dans un récit au passé
 #   contexte-construction     enjoindre à, intimer à, répugner à, s'efforcer de
 #   contexte-lequel           « la table sur lequel » : le pronom ne s'accorde avec aucun nom
+#   contexte-pris             « un enfant prit en flagrant délit » : le participe
+#   contexte-cents            « neuf-cent ans » : cent multiplié prend un s devant un nom
 #                             (« la salle, longue et voûtée, était éclairé »)
 #   contexte-sense-cense      « sensé » devant un infinitif
 #   contexte-ou               « ou » pour « où » après un mot de lieu ou de
@@ -573,6 +575,10 @@ def _bare_group(t, errors):
 _WISHED = {"dû", "pu", "voulu", "aimé", "préféré", "souhaité", "adoré", "fallu"}
 _FUTURE_MARKS = {"quand", "lorsque", "lorsqu", "dès", "aussitôt", "sitôt", "fois", "après", "tant", "où", "demain",
                  "bientôt", "tard", "prochain", "prochaine", "ici", "jusqu", "avant", "jour", "moment"}
+_SPOKEN_NOT = {"pas", "jamais", "plus", "rien"}
+_DYING = {"envie", "faim", "soif", "ennui", "peur", "froid", "chaud", "honte", "impatience", "fatigue", "sommeil",
+          "rire", "curiosité", "inquiétude", "chagrin", "jalousie"}
+_SURE_IMPERATIVES = {"écoutes"}
 _FUT_SUBJ = {"fut": "fût", "eut": "eût", "furent": "fussent", "eurent": "eussent"}
 _CONCESSIVE = {"qui", "quoi", "quel", "quelle", "quels", "quelles", "où"}
 _RR = re.compile("^((?:par|ac|se|con|dis|re|en)?(?:cour|mour))r(ait|aient|ais)$", re.IGNORECASE)
@@ -597,9 +603,12 @@ def _future_conditional(t, errors):
         if t.value(i).lower() != "aurai" or t.low(i - 1) not in ("j", "je"):
             continue
         j = i + 1
-        while t.is_word(j) and t.low(j) in _ADVERBS:
+        while t.is_word(j) and (t.low(j) in _ADVERBS or t.low(j) in _SPOKEN_NOT):
             j += 1
-        if not t.is_word(j) or t.low(j) not in _WISHED:
+        # « J'aurai pas cherché », « j'aurai jamais cru » : la négation parlée, sans « ne », devant un
+        # participe quelconque — au futur, on dirait « je n'aurai pas fini ».
+        spoken = t.low(i + 1) in _SPOKEN_NOT and j > i + 1 and t.is_word(j) and t.has(j, "Q") and not _finite(t, j)
+        if not t.is_word(j) or (t.low(j) not in _WISHED and not spoken):
             continue
         a, b = _sentence_bounds(t, i)
         # « Quand j'aurai dû payer », « j'aurai pu finir d'ici demain » : un vrai futur.
@@ -669,8 +678,10 @@ def _imperative(t, starts, errors):
             continue
         if any("N" in tags or "A" in tags for _, tags, _ in readings):
             # « Portes, fenêtres, tout était clos », « Gardes, saisissez-le ! » : un nom. Il faut l'apostrophe
-            # d'un nom propre derrière la virgule.
-            if not (t.is_punct(start + 1, (",",)) and _is_name(t, start + 2)):
+            # d'un nom propre derrière la virgule — sauf « Écoutes, après tout… », qu'une réplique n'ouvre
+            # jamais par le nom (hors énumération : « Écoutes, filatures, rien n'y fit »).
+            sure = value.lower() in _SURE_IMPERATIVES and not (_noun(t, start + 2, "p") and t.is_punct(start + 3, (",",)))
+            if not sure and not (t.is_punct(start + 1, (",",)) and _is_name(t, start + 2)):
                 continue
         errors.append(_error(t, start, "contexte-imperatif",
                              "À l'impératif, un verbe en -er ne prend pas de « s » : « " + value[:-1] + " ».", value[:-1]))
@@ -691,8 +702,10 @@ def _double_r(t, errors):
             continue
         others = [_finite(t, k) for k in range(a, b + 1) if k != i and t.is_word(k)]
         tenses = set(x for finite in others for _, ts, _, _ in finite for x in ts)
+        # « Il mourrait d'envie, de faim, de soif » : l'état d'un personnage, même seul dans sa phrase.
+        dying = match.group(1).lower() == "mour" and t.low(i + 1) in ("d", "de") and t.low(i + 2) in _DYING
         # Un récit au passé autour de lui, et aucun autre conditionnel.
-        if "K" in tenses or not ("Iq" in tenses or "Is" in tenses):
+        if "K" in tenses or (not dying and not ("Iq" in tenses or "Is" in tenses)):
             continue
         fixed = match.group(1) + match.group(2)
         errors.append(_error(t, i, "contexte-courrait",
@@ -713,7 +726,21 @@ def _constructions(t, errors):
             j = i + 1
             while t.is_word(j) and t.low(j) in _ADVERBS:
                 j += 1
-            if t.low(j) in ("de", "d") and t.has(_clitics(t, j + 1), "Y"):
+            pronoun = "leur" if t.low(i - 1) == "les" else "lui"
+            if t.value(i - 1)[:1].isupper():
+                pronoun = pronoun.capitalize()
+            if "intimer" in lemmas and t.low(j) == "au" and t.is_word(j + 1) and _noun(t, j + 1, "s"):
+                # « Il l'intima au silence » : on intime quelque chose à quelqu'un.
+                errors.append(_error(t, i - 1, "contexte-construction",
+                                     "On intime quelque chose À quelqu'un : « " + pronoun + " " + t.value(i) + " le " + t.value(j + 1) + " ».",
+                                     pronoun + " " + _span(t, i, j - 1) + " le", j))
+            elif "enjoindre" in lemmas and t.low(j) == "à" and t.has(_clitics(t, j + 1), "Y"):
+                # « Il l'enjoignit à se taire » : enjoindre à quelqu'un DE faire.
+                vowel = t.value(j + 1)[:1].lower() in "aeiouyhéèêâîôû"
+                errors.append(_error(t, i - 1, "contexte-construction",
+                                     "On enjoint À quelqu'un DE faire quelque chose : « " + pronoun + " " + t.value(i) + " de… ».",
+                                     None if vowel else pronoun + " " + _span(t, i, j - 1) + " de", j))
+            elif t.low(j) in ("de", "d") and t.has(_clitics(t, j + 1), "Y"):
                 pronoun = "leur" if t.low(i - 1) == "les" else "lui"
                 if t.value(i - 1)[:1].isupper():
                     pronoun = pronoun.capitalize()
@@ -731,6 +758,65 @@ def _constructions(t, errors):
             errors.append(_error(t, i + 1, "contexte-construction",
                                  "On s'efforce le plus souvent DE faire quelque chose ; « s'efforcer à » est rare et littéraire.",
                                  None if t.value(i + 2)[:1].lower() in "aeiouyhéèêâîôû" else "de"))
+
+
+# ------------------------------------------------------------ 1 sexies. « pris » et « cents » (30/12)
+
+_CAUGHT_OBJECTS = {"le", "la", "l", "les", "me", "m", "te", "t", "nous", "vous", "se", "s", "en", "y"}
+_CAUGHT_SUBJECTS = {"il", "elle", "on", "ils", "elles", "je", "j", "tu", "qui", "ne", "n"}
+_HUNDREDS = {"deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf"}
+_NUMERALS = {"un", "une", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze",
+             "treize", "quatorze", "quinze", "seize", "vingt", "vingts", "trente", "quarante", "cinquante",
+             "soixante", "cent", "cents", "mille", "et"}
+_NUMBERED = {"page", "pages", "an", "année", "numéro", "article", "chapitre", "paragraphe", "vers", "ligne", "folio",
+             "chambre", "cellule", "matricule", "salle", "lot"}
+
+
+def _caught(t, errors):
+    """« un enfant prit en flagrant délit » : le participe, non le passé simple. Le verbe a son complément,
+    devant (« le garde le prit en flagrant délit ») ou derrière (« il prit en flagrant délit un voleur ») ;
+    le participe suit un nom et n'en attend pas."""
+    for i in range(1, len(t) - 3):
+        if t.value(i).lower() != "prit" or t.low(i + 1) != "en" or t.low(i + 2) != "flagrant" \
+                or t.low(i + 3) not in ("délit", "délits"):
+            continue
+        # « Le voleur, prit en flagrant délit, avoua » : l'incise suit son nom.
+        p = i - 2 if t.is_punct(i - 1, (",",)) and i >= 2 else i - 1
+        if not t.is_word(p) or t.low(p) in _CAUGHT_OBJECTS or t.low(p) in _CAUGHT_SUBJECTS:
+            continue
+        if not (t.has(p, "N") or t.has(p, "A") or _is_name(t, p)):
+            continue
+        k = i + 4
+        if t.is_word(k) and t.low(k) not in ("de", "d", "et", "ou", "mais", "par", "comme", "qui", "que", "qu"):
+            continue
+        errors.append(_error(t, i, "contexte-pris",
+                             "« Prit » est un passé simple (il prit). Après un nom, le participe : « pris en flagrant délit ».",
+                             "Pris" if t.value(i)[:1].isupper() else "pris"))
+
+
+def _hundreds(t, errors):
+    "« neuf-cent ans », « trois cent hommes » : cent multiplié prend un s quand aucun nombre ne le suit"
+    for i in range(len(t)):
+        if not t.is_word(i):
+            continue
+        low = t.value(i).lower()
+        if low.endswith("-cent") and low[:-5] in _HUNDREDS:
+            head = i
+        elif low == "cent" and i > 0 and t.is_word(i - 1) and t.low(i - 1) in _HUNDREDS:
+            head = i - 1
+        else:
+            continue
+        k = i + 1
+        if not t.is_word(k) or t.low(k) in _NUMERALS or t.low(k).split("-")[0] in _NUMERALS:
+            continue
+        # « page deux cent du registre », « l'an neuf cent » : un rang, non un compte.
+        if head > 0 and t.low(head - 1) in _NUMBERED:
+            continue
+        if not _noun(t, k, "p") or _finite(t, k) or t.low(k) in _PREPS:
+            continue
+        errors.append(_error(t, i, "contexte-cents",
+                             "« Cent » multiplié prend un « s » quand aucun nombre ne le suit : « " + t.value(i) + "s " + t.value(k) + " ».",
+                             t.value(i) + "s"))
 
 
 # ------------------------------------------------------------ 1 quinquies. « lequel » et son nom (30/12)
@@ -1091,14 +1177,15 @@ def _ou(t, starts, errors):
 RULES = ("contexte-sujet-verbe", "contexte-sujets-coordonnes", "contexte-sujet-inverse", "contexte-mode",
          "contexte-participe-que", "contexte-attribut", "contexte-groupe-nu", "contexte-sense-cense", "contexte-ou",
          "contexte-futur-conditionnel", "contexte-subjonctif-imparfait", "contexte-imperatif", "contexte-courrait",
-         "contexte-construction", "contexte-lequel")
+         "contexte-construction", "contexte-lequel", "contexte-pris", "contexte-cents")
 
 # L'option de Grammalecte dont chaque règle dépend : éteinte par l'auteur, la règle se tait aussi.
 _OPTION = {"contexte-sujet-verbe": "conj", "contexte-sujet-inverse": "conj", "contexte-mode": "vmode",
            "contexte-participe-que": "ppas", "contexte-attribut": "ppas", "contexte-sense-cense": "conf",
            "contexte-ou": "conf", "contexte-sujets-coordonnes": "conj", "contexte-groupe-nu": "gn",
            "contexte-futur-conditionnel": "conj", "contexte-subjonctif-imparfait": "vmode", "contexte-imperatif": "imp",
-           "contexte-courrait": "conj", "contexte-construction": "conf", "contexte-lequel": "gn"}
+           "contexte-courrait": "conj", "contexte-construction": "conf", "contexte-lequel": "gn",
+           "contexte-pris": "ppas", "contexte-cents": "gn"}
 
 
 def find(spell, tokenizer, text, existing, options=None):
@@ -1132,6 +1219,8 @@ def find(spell, tokenizer, text, existing, options=None):
     _double_r(t, errors)
     _constructions(t, errors)
     _relative(t, errors)
+    _caught(t, errors)
+    _hundreds(t, errors)
     _sense(t, errors)
     _ou(t, set(starts), errors)
     kept = []
@@ -1224,6 +1313,14 @@ RIGHT = {
         "Un village bizarre, moitié maure, moitié espagnol.",
     ],
     "contexte-futur-conditionnel": [
+        "Je n'aurai pas fini avant la nuit.",
+        "Je n'aurai jamais assez de temps.",
+        "J'aurai pas fini avant demain.",
+        "Quand j'aurai plus rien à dire, je partirai.",
+        "J'aurai bientôt terminé.",
+        "J'aurai pas le temps.",
+        "J'aurai jamais la force de le faire.",
+        "J'aurai plus peur, un jour.",
         "J'aurais dû te prévenir.",
         "Quand j'aurai dû payer, je te le dirai.",
         "Dès que j'aurai pu sortir, je viendrai.",
@@ -1268,6 +1365,10 @@ RIGHT = {
         "Lorsqu'il eut parlé, tous se turent.",
     ],
     "contexte-imperatif": [
+        "— Écoute, après tout, ce n'est pas si grave.",
+        "— Écoutes, filatures, rien n'y faisait.",
+        "Écoutes, après tout, n'est pas un mot rare.",
+        "— Tu écoutes, au moins ?",
         "— Écoute, Marthe, je pars.",
         "— Tu écoutes, Marthe ?",
         "— Portes, fenêtres, tout était clos.",
@@ -1290,6 +1391,12 @@ RIGHT = {
         "— Laisse, Odalric, je m'en charge.",
     ],
     "contexte-courrait": [
+        "Il mourait d'envie de la revoir.",
+        "Sans elle, il mourrait de faim.",
+        "Si la pluie ne venait pas, le bétail mourrait de soif.",
+        "Il mourrait de faim, pensait-elle, s'il restait là.",
+        "Il savait qu'il mourrait de froid avant l'aube.",
+        "Mourrait-il de faim ?",
         "Il savait qu'il mourrait bientôt.",
         "S'il tombait, il mourrait.",
         "Il courait dans la rue quand la pluie tomba.",
@@ -1312,6 +1419,13 @@ RIGHT = {
         "Il secourait les blessés et pleurait.",
     ],
     "contexte-construction": [
+        "Il lui intima le silence.",
+        "Elle leur intima le calme d'un geste.",
+        "Il lui enjoignit de se taire.",
+        "Il l'invita au silence.",
+        "Il la réduisit au silence.",
+        "Il l'incita à se taire.",
+        "Elle l'obligea à partir.",
         "Il lui enjoignit de se taire.",
         "Il leur enjoignit de sortir.",
         "Il lui intima de se taire.",
@@ -1332,6 +1446,50 @@ RIGHT = {
         "Il le pria de sortir.",
         "Il la supplia de rester.",
         "Il lui ordonna de se taire.",
+    ],
+    "contexte-pris": [
+        "Le garde le prit en flagrant délit.",
+        "Il prit en flagrant délit un voleur de pommes.",
+        "On le prit en flagrant délit de vol.",
+        "Marthe les prit en flagrant délit, et n'en dit rien.",
+        "Un enfant pris en flagrant délit rougit toujours.",
+        "Il avait l'air d'un enfant pris en flagrant délit.",
+        "Elle l'avait pris en flagrant délit.",
+        "Le voleur, pris en flagrant délit, avoua.",
+        "Celui qui prit en flagrant délit le voleur fut récompensé.",
+        "Il prit en flagrant délit son propre fils.",
+        "Odalric la prit en flagrant délit de mensonge.",
+        "Le garde prit en flagrant délit deux gamins.",
+        "Qui les prit en flagrant délit ?",
+        "Elle se prit en flagrant délit de rêverie.",
+        "Il prit la fuite.",
+        "L'enfant prit peur.",
+        "Le chat prit son temps.",
+        "Il fut pris en flagrant délit.",
+        "Ils furent pris en flagrant délit de fraude.",
+        "On m'a pris en flagrant délit.",
+    ],
+    "contexte-cents": [
+        "Il avait neuf cents ans.",
+        "Il avait neuf-cents ans.",
+        "Trois cents hommes attendaient.",
+        "Il en compta deux cent trois.",
+        "Deux cent vingt soldats restaient.",
+        "Trois cent mille hommes marchaient.",
+        "Il ouvrit le livre à la page deux cent.",
+        "En l'an neuf cent, la ville brûla.",
+        "Il paya cent francs.",
+        "Cent hommes suffiraient.",
+        "Il en restait trois cent cinquante.",
+        "Elle avait cent ans.",
+        "Quatre cent quatre-vingts pas plus loin, il s'arrêta.",
+        "Il en vint deux cents.",
+        "Cinq cents mètres les séparaient.",
+        "Deux cent un jours passèrent.",
+        "Il comptait jusqu'à cent.",
+        "Six cents ans plus tôt, rien n'existait.",
+        "La chambre deux cent donnait sur la cour.",
+        "Huit cent douze hommes tombèrent.",
     ],
     "contexte-lequel": [
         "La table sur laquelle il écrivait était bancale.",
@@ -1547,6 +1705,9 @@ WRONG = {
         ("Elle lisait, lunettes posé sur le nez.", "posé"),
     ],
     "contexte-futur-conditionnel": [
+        ("— J'aurai pas cherché plus loin, à ta place.", "aurai"),
+        ("— J'aurai jamais cru ça de lui.", "aurai"),
+        ("J'aurai rien dit, moi.", "aurai"),
         ("J'aurai dû te prévenir.", "aurai"),
         ("J'aurai pu t'aider, pourtant.", "aurai"),
         ("Oui, j'aurai dû le savoir.", "aurai"),
@@ -1558,21 +1719,40 @@ WRONG = {
         ("Quel que fut son âge, il marchait vite.", "fut"),
     ],
     "contexte-imperatif": [
+        ("— Écoutes, après tout, ce n'est pas si grave.", "Écoutes"),
+        ("— Écoutes, je ne sais pas quoi te dire.", "Écoutes"),
         ("— Écoutes, Marthe, je pars.", "Écoutes"),
         ("— Écoutes, Odalric !", "Écoutes"),
         ("— Laisses, Odalric, je m'en charge.", "Laisses"),
     ],
     "contexte-courrait": [
+        ("Il mourrait d'envie de la revoir.", "mourrait"),
+        ("Elle mourrait de faim.", "mourrait"),
+        ("Le chien mourrait de soif.", "mourrait"),
         ("Il courrait dans la rue quand la pluie tomba.", "courrait"),
         ("Elle mourrait de faim et tremblait.", "mourrait"),
         ("Ils courraient vers le port et criaient.", "courraient"),
         ("Il parcourrait la lande et chantait.", "parcourrait"),
     ],
     "contexte-construction": [
+        ("Il l'intima au silence.", "l'intima au"),
+        ("Elle les intima au calme d'un geste.", "les intima au"),
+        ("Il l'enjoignit à se taire.", "l'enjoignit à"),
+        ("Elle les enjoignit à partir.", "les enjoignit à"),
         ("Il l'enjoignit de se taire.", "l'enjoignit"),
         ("Il les intima de sortir.", "les intima"),
         ("Il répugnait de mentir.", "de"),
         ("Elle s'efforçait à sourire.", "à"),
+    ],
+    "contexte-pris": [
+        ("Il avait l'air d'un enfant prit en flagrant délit.", "prit"),
+        ("Le voleur, prit en flagrant délit, avoua.", "prit"),
+        ("Tel un gamin prit en flagrant délit de mensonge, il rougit.", "prit"),
+    ],
+    "contexte-cents": [
+        ("Il avait neuf-cent ans.", "neuf-cent"),
+        ("Il y avait là deux-cent chevaux.", "deux-cent"),
+        ("Six cent ans plus tôt, rien n'existait.", "cent"),
     ],
     "contexte-lequel": [
         ("La table ronde et basse sur lequel il écrivait était bancale.", "lequel"),
