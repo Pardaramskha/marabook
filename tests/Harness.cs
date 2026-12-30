@@ -89,6 +89,13 @@ namespace Marabook.Tests
         [STAThread]
         public static int Main(string[] args)
         {
+            // Le banc d'essai du correcteur (2.2.0, lot 0) : un autre mode du harnais, sans les suites.
+            if (args != null && Array.IndexOf(args, "--banc") >= 0)
+            {
+                // Les accents des libellés, quelle que soit la console (Git Bash lisait de l'OEM).
+                try { Console.OutputEncoding = new System.Text.UTF8Encoding(false); } catch { }
+                return Bench.Main(args, Console.Out);
+            }
             var harness = new Harness();
             var suites = new List<Action<Harness>>
             {
@@ -189,6 +196,7 @@ namespace Marabook.Tests
                 ProfilesTests.Run,        // C93 — 2.0.0 : profils en choix de difficulté, « Moi-même » hérite du profil quitté (25/11)
                 PileSectionsTests.Run,    // C113 — 2.0.0 : la Pile se souvient de ses sections (26/12)
                 UniverseLockTests.Run,    // C112 — 2.0.0 : l'Univers se déverrouille à cinq personnages (26/12)
+                BenchTests.Run,           // C114 — 2.2.0 : le banc d'essai du correcteur — banc public, banc privé qui ne dit que des nombres (30/12)
                 ProofingTests.Run,        // C93 — 2.0.0 : relecture — nature d'un cran d'annulation, bascules, verbes, synonymes par nature, ignorer défait (30/11)
                 ColorCodesTests.Run,      // C92 — 2.0.0 : lot 31 — codes de couleur du sélecteur (RVB, HSL, CMJN, TSV, lecture HEX et RVB) (25/11)
                 Lot30Tests.Run,           // C91 — 2.0.0 : lot 30 — palette nommée, listes de pages, compacteur de PDF, verrou par mot de passe (22/11)

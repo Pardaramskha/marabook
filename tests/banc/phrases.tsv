@@ -1,0 +1,46 @@
+# Le banc public du correcteur (2.2.0, lot 0). Une phrase par ligne, trois colonnes séparées par une tabulation :
+#   la phrase, la règle attendue ou « rien », une note.
+# Toutes les phrases sont inventées, noms compris. Les tests jouent le fichier en entier (suite C114) :
+#   « rien » : la chaîne aux réglages d'office ne relève rien ;
+#   une règle : au moins une alerte porte ce nom (pour Grammalecte, sans le suffixe « __b1_a1_1 »).
+# Chaque règle neuve y ajoute au moins une phrase fautive et une phrase juste qui lui ressemble.
+Les enfants jouait dans la cour de l'école.	gv2__conj_les_nom	sujet pluriel, verbe au singulier
+Les enfants jouaient dans la cour de l'école.	rien
+Elle a manger toute la tarte aux prunes.	gv1__ppas_avoir	infinitif après « avoir »
+Elle a mangé toute la tarte aux prunes.	rien
+Il faut que tu vient me voir demain matin.	g2__conj_tu	conjugaison avec « tu »
+Il faut que tu viennes me voir demain matin.	rien
+Tu a raison de te méfier.	g2__conj_tu	conjugaison avec « tu »
+Tu as raison de te méfier.	rien
+Les petite maisons du village dormaient sous la neige.	g3__gn_les_1m	accord dans le groupe nominal
+Les petites maisons du village dormaient sous la neige.	rien
+Il mange une pommes chaque matin.	g3__gn_une_1m	accord dans le groupe nominal
+Il mange une pomme chaque matin.	rien
+Leur parents habitent une vieille ferme.	g3__gn_leur_1m	« leur » devant un pluriel
+Leurs parents habitent une vieille ferme.	rien
+Ils ont décidés de partir avant la nuit.	gv1__ppas_pronom_avoir	participe passé avec « avoir »
+Ils ont décidé de partir avant la nuit.	rien
+Ces livres, je les ai lu pendant l'été.	gv1__ppas_les_avoir	accord avec le complément placé avant
+Ces livres, je les ai lus pendant l'été.	rien
+Je vous envoi le colis dès lundi.	g2__conf_je_non_verbe	nom pris pour un verbe
+Je vous envoie le colis dès lundi.	rien
+On à retrouvé les clés dans le jardin.	g2__conf_a_à_verbe	« à » pour « a »
+On a retrouvé les clés dans le jardin.	rien
+La décision à été prise hier soir.	g2__conf_a_à_verbe	« à » pour « a »
+La décision a été prise hier soir.	rien
+Elle c'est levée tôt pour prendre le premier train.	g2__conf_c_s_verbe	« c'est » pour « s'est »
+Elle s'est levée tôt pour prendre le premier train.	rien
+Ses yeux brillait dans le noir.	gv2__conj_det_plur_nom	sujet pluriel, verbe au singulier
+Ses yeux brillaient dans le noir.	rien
+J'ai acheté un parapluit rouge au marché.	spelling	mot inconnu
+J'ai acheté un parapluie rouge au marché.	rien
+Sa fille, une grande lectrisse, dévorait trois romans par semaine.	spelling	mot inconnu
+Sa fille, une grande lectrice, dévorait trois romans par semaine.	rien
+J'suis sûr qu'il viendra, p'tit malin comme il est.	familiar	élisions de l'oral
+Je suis sûr qu'il viendra, malin comme il est.	rien
+C'est une histoire abracadabrantesquissime.	neologism	mot bien formé, absent du dictionnaire
+C'est une histoire abracadabrantesque.	rien
+La nuit tombait ; les lampes s'allumaient une à une le long du quai.	rien	point-virgule, phrase longue
+Elle sourit, puis referma doucement la porte derrière elle.	rien
+« Viens, » dit-il en poussant la grille.	rien	virgule avant le guillemet fermant, puis l'incise : la norme du roman
+— Tu crois qu'il reviendra ? demanda-t-elle sans lever les yeux.	rien	réplique au tiret, incise
