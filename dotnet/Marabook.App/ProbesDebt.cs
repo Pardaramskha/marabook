@@ -65,7 +65,7 @@ namespace Marabook.App
                     watch.Stop();
                     worst = Math.Max(worst, watch.ElapsedMilliseconds);
                     total += watch.ElapsedMilliseconds;
-                    await Settle();
+                    await Rest(); // une mesure : un vrai repos entre deux frappes
                 }
                 Console.WriteLine("  mesure : frappe au milieu d'un paragraphe de " + HugeParagraphChars + " signes — " + (total / strokes) + " ms en moyenne, " + worst + " ms au pire");
                 Console.WriteLine("  détail (" + strokes + " frappes) : " + Perf.Report());
@@ -105,7 +105,7 @@ namespace Marabook.App
                     watch.Stop();
                     worst = Math.Max(worst, watch.ElapsedMilliseconds);
                     total += watch.ElapsedMilliseconds;
-                    await Settle();
+                    await Rest(); // une mesure : un vrai repos entre deux frappes
                 }
                 Console.WriteLine("  mesure : frappe au milieu d'un écrit de 3 000 paragraphes — " + (total / strokes) + " ms en moyenne, " + worst + " ms au pire");
                 Console.WriteLine("  détail (" + strokes + " frappes) : " + Perf.Report());

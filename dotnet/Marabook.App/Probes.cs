@@ -296,17 +296,36 @@ namespace Marabook.App
             // la file, au repos, jusqu'à la fin de la garde : les minuteries et les suites des travaux de fond
             // y passent comme dans l'application.
             var guard = SettleGuard * System.Diagnostics.Stopwatch.Frequency / 1000;
-            await Dispatcher.UIThread.InvokeAsync(delegate { }, DispatcherPriority.ContextIdle);
+            await Idle();
             // La Pile se reconstruit 300 ms après une navigation ou un enregistrement : au repos, c'est fait.
             if (_frameSource != null) _frameSource.FlushBinderRebuildForProbe();
             await NextFrame();
             while (true)
             {
-                await Dispatcher.UIThread.InvokeAsync(delegate { }, DispatcherPriority.ContextIdle);
+                await Idle();
                 if (System.Diagnostics.Stopwatch.GetTimestamp() - started >= guard) break;
                 System.Threading.Thread.Yield();
             }
             _settleTicks += System.Diagnostics.Stopwatch.GetTimestamp() - started;
+        }
+
+        /// <summary>Un tour de la file au repos, avec un plafond : sur une machine lente, une minuterie dont le
+        /// tour coûte plus que sa période peut tenir le repos à distance indéfiniment (relecture du lot S).</summary>
+        private static async Task Idle()
+        {
+            var turn = Dispatcher.UIThread.InvokeAsync(delegate { }, DispatcherPriority.ContextIdle).GetTask();
+            if (turn.IsCompleted) return;
+            try { await turn.WaitAsync(TimeSpan.FromMilliseconds(250)); } catch (TimeoutException) { }
+        }
+
+        /// <summary>Le repos d'une MESURE de durée : un vrai temps mort, celui de l'ancien Settle(). Entre deux
+        /// frappes chronométrées, le travail de fond de la frappe précédente (capture du jour, statistiques,
+        /// correction) doit avoir fini — sinon c'est lui qu'on mesure (macOS Intel : 20 ms devenus 72).
+        /// Aussi le Settle() des essais de modules, écrits contre ce délai.</summary>
+        internal static async Task Rest()
+        {
+            await Task.Delay(120);
+            await Settle();
         }
 
         private static MainWindow _frameSource;
@@ -320,8 +339,16 @@ namespace Marabook.App
             var frame = new TaskCompletionSource<bool>();
             try { top.RequestAnimationFrame(delegate { frame.TrySetResult(true); }); }
             catch (Exception) { return; }
-            await Task.WhenAny(frame.Task, Task.Delay(250));
+            // Sans écran, l'image ne dépend d'aucun écran : on la demande tout de suite au lieu d'attendre le
+            // battement à soixante images par seconde (16 ms perdues par appel, près de six mille fois).
+            if (_forceFrames)
+                try { Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick(); }
+                catch (Exception) { _forceFrames = false; } // fenêtre visible : le battement de l'écran fait foi
+            if (frame.Task.IsCompleted) return;
+            try { await frame.Task.WaitAsync(TimeSpan.FromMilliseconds(250)); } catch (TimeoutException) { }
         }
+
+        private static bool _forceFrames = Environment.GetEnvironmentVariable("MARABOOK_PROBE_BATTEMENT") != "1";
 
         private static double SettleSeconds { get { return _settleTicks / (double)System.Diagnostics.Stopwatch.Frequency; } }
 

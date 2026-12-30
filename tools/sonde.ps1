@@ -26,13 +26,23 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 # du tour, pour lire leurs sorties sans dépendre de la machine. Les motifs de lecture, eux, évitent les accents.
 $encodageAvant = $null
 try { $encodageAvant = [Console]::OutputEncoding; [Console]::OutputEncoding = $utf8 } catch { }
+$tour = $null
+# Toute sortie passe par ici : la console retrouve son encodage, un dossier de tour resté vide s'en va.
+function Finir([int]$code) {
+    if ($null -ne $encodageAvant) { try { [Console]::OutputEncoding = $encodageAvant } catch { } }
+    if ($null -ne $tour -and (Test-Path $tour) -and @(Get-ChildItem -Force $tour).Count -eq 0) { Remove-Item -Force $tour -ErrorAction SilentlyContinue }
+    exit $code
+}
+# Les cibles qui MESURENT une durée (frappe, image du globe) passent seules, après les autres : à huit de front,
+# leur marge fondait (frappe de 11 à 19 ms, image de 5 à 19 ms pour 33).
+$mesures = 'dette', 'cartes'
 
 if (-not $SansCompiler) {
     Write-Host 'Compilation…'
     & dotnet build (Join-Path $racine 'dotnet/Marabook.App') -c Release --nologo -v q | Out-Null
-    if ($LASTEXITCODE -ne 0) { Write-Host 'La compilation a échoué.'; exit 1 }
+    if ($LASTEXITCODE -ne 0) { Write-Host 'La compilation a échoué.'; Finir 1 }
 }
-if (-not (Test-Path $dll)) { Write-Host "Introuvable : $dll"; exit 1 }
+if (-not (Test-Path $dll)) { Write-Host "Introuvable : $dll"; Finir 1 }
 
 $base = Join-Path ([IO.Path]::GetTempPath()) 'marabook-sonde'
 $tour = Join-Path $base ((Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + $PID)
@@ -53,6 +63,7 @@ function Lancer([string]$cle, [string]$only) {
         $arguments = @("`"$dll`"", '--probe', '--settings', ("`"" + (Join-Path $dossier 'reglages.json') + "`""))
         $p = Start-Process -FilePath 'dotnet' -ArgumentList $arguments -PassThru -NoNewWindow `
             -RedirectStandardOutput (Join-Path $dossier 'sortie.txt') -RedirectStandardError (Join-Path $dossier 'erreurs.txt')
+        $null = $p.Handle # sans cette poignée gardée, le code de retour ne se lit plus après la fin
     }
     finally { foreach ($v in $variables) { [Environment]::SetEnvironmentVariable($v, $avant[$v]) } }
     return [pscustomobject]@{ Cle = $cle; Processus = $p; Dossier = $dossier; Depart = [Diagnostics.Stopwatch]::StartNew(); Arrete = $false }
@@ -66,11 +77,12 @@ function Lire([string]$fichier) {
 $horloge = [Diagnostics.Stopwatch]::StartNew()
 $resultats = @()
 
+$plafondReel = if ($Seul) { $Plafond * 6 } else { $Plafond }
 if ($Seul) {
     Write-Host 'Sonde complète, un seul processus…'
     $travail = Lancer 'complete' $Cibles
     while (-not $travail.Processus.HasExited) {
-        if ($travail.Depart.Elapsed.TotalSeconds -gt $Plafond * 6) { $travail.Arrete = $true; try { $travail.Processus.Kill() } catch { }; break }
+        if ($travail.Depart.Elapsed.TotalSeconds -gt $plafondReel) { $travail.Arrete = $true; try { $travail.Processus.Kill() } catch { }; break }
         Start-Sleep -Milliseconds 200
     }
     $resultats += $travail
@@ -78,18 +90,22 @@ if ($Seul) {
 else {
     # La liste des cibles vient de l'application elle-même.
     $liste = Lancer 'liste' '?'
-    $liste.Processus.WaitForExit()
+    if (-not $liste.Processus.WaitForExit(120000)) {
+        try { $liste.Processus.Kill() } catch { }
+        Remove-Item -Recurse -Force $liste.Dossier -ErrorAction SilentlyContinue
+        Write-Host "L'application ne rend pas la liste des cibles (arrêtée après 120 s)."; Finir 1
+    }
     $toutes = @()
     foreach ($ligne in (Lire (Join-Path $liste.Dossier 'sortie.txt'))) {
         if ($ligne -match '^  ([a-z0-9][a-z0-9-]*)\s{2,}\S') { $toutes += $Matches[1] }
     }
     Remove-Item -Recurse -Force $liste.Dossier -ErrorAction SilentlyContinue
-    if ($toutes.Count -eq 0) { Write-Host "L'application n'a pas donné la liste des cibles."; exit 1 }
+    if ($toutes.Count -eq 0) { Write-Host "L'application n'a pas donné la liste des cibles."; Finir 1 }
     $choisies = $toutes
     if ($Cibles.Trim().Length -gt 0) {
         $choisies = @($Cibles.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_.Length -gt 0 })
         $inconnues = @($choisies | Where-Object { $toutes -notcontains $_ })
-        if ($inconnues.Count -gt 0) { Write-Host ('Cible inconnue : ' + ($inconnues -join ', ') + '. Cibles : ' + ($toutes -join ', ')); exit 1 }
+        if ($inconnues.Count -gt 0) { Write-Host ('Cible inconnue : ' + ($inconnues -join ', ') + '. Cibles : ' + ($toutes -join ', ')); Finir 1 }
     }
     # Les plus longues d'abord, d'après le dernier tour : la durée totale tend vers celle de la plus longue.
     $durees = @{}
@@ -97,15 +113,17 @@ else {
     $file = New-Object System.Collections.Queue
     $rang = 0
     $ordre = @($choisies | ForEach-Object { [pscustomobject]@{ Cle = $_; Rang = ($rang++); Poids = $(if ($durees.ContainsKey($_)) { -$durees[$_] } else { -1e9 }) } } | Sort-Object Poids, Rang)
-    foreach ($c in $ordre) { $file.Enqueue($c.Cle) }
+    $apres = New-Object System.Collections.Queue
+    foreach ($c in $ordre) { if ($mesures -contains $c.Cle) { $apres.Enqueue($c.Cle) } else { $file.Enqueue($c.Cle) } }
 
     $coeurs = [Environment]::ProcessorCount
     $front = if ($Processus -gt 0) { $Processus } else { [Math]::Min(8, [int][Math]::Floor($coeurs / 2)) }
     $front = [Math]::Max(2, [Math]::Min($front, [Math]::Max(2, [int][Math]::Floor($coeurs / 2))))
     Write-Host ("Sonde : {0} cibles, {1} processus de front…" -f $choisies.Count, $front)
     $enCours = @()
-    while ($file.Count -gt 0 -or $enCours.Count -gt 0) {
+    while ($file.Count -gt 0 -or $enCours.Count -gt 0 -or $apres.Count -gt 0) {
         while ($file.Count -gt 0 -and $enCours.Count -lt $front) { $c = $file.Dequeue(); $enCours += (Lancer $c $c) }
+        if ($file.Count -eq 0 -and $enCours.Count -eq 0 -and $apres.Count -gt 0) { $c = $apres.Dequeue(); $enCours += (Lancer $c $c) }
         Start-Sleep -Milliseconds 100
         $restent = @()
         foreach ($t in $enCours) {
@@ -130,14 +148,19 @@ foreach ($r in $resultats) {
         foreach ($l in $sortie) { if ($l -match '^-- \S+ : (\S+) : ([0-9.]+) s ') { $lentes += [pscustomobject]@{ Cle = $Matches[1]; Secondes = [double]::Parse($Matches[2], [Globalization.CultureInfo]::InvariantCulture) } } }
     }
     else { $lentes += [pscustomobject]@{ Cle = $r.Cle; Secondes = $secondes } }
-    if ($r.Arrete) { $echecs++; $lignesEchec += ("[{0}] arrêtée : plafond de {1} s dépassé" -f $r.Cle, $Plafond) }
+    if ($r.Arrete) { $echecs++; $lignesEchec += ("[{0}] arrêtée : plafond de {1} s dépassé" -f $r.Cle, $plafondReel) }
     elseif ($null -eq $fin) { $echecs++; $lignesEchec += ("[{0}] le processus s'est arrêté sans rendre son résumé (voir {1})" -f $r.Cle, $r.Dossier) }
     elseif ($fin -match '^SONDE OK \((\d+)') { $controles += [int]$Matches[1] }
     elseif ($fin -match 'SONDE : (\d+) \S+ sur (\d+)') { $echecs += [int]$Matches[1]; $controles += [int]$Matches[2] }
+    # Le résumé dit « OK » mais le processus rend un code d'échec : on le croit, lui.
+    $code = 0
+    try { $code = $r.Processus.ExitCode } catch { }
+    if (-not $r.Arrete -and $null -ne $fin -and $fin -match '^SONDE OK' -and $code -ne 0) { $echecs++; $lignesEchec += ("[{0}] résumé sans échec, mais code de retour {1} (voir {2})" -f $r.Cle, $code, $r.Dossier) }
     foreach ($l in $sortie) { if ($l -match '^  \S{1,2}CHEC  ') { $lignesEchec += ("[{0}] {1}" -f $r.Cle, $l.Trim()) } }
 }
 if (-not $Seul -and $Cibles.Trim().Length -eq 0) {
-    [IO.File]::WriteAllLines($dureesConnues, [string[]]@($lentes | ForEach-Object { $_.Cle + "`t" + $_.Secondes.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) }), $utf8)
+    # Deux lanceurs peuvent finir ensemble : ce fichier n'est qu'un conseil d'ordre, sa perte ne coûte rien.
+    try { [IO.File]::WriteAllLines($dureesConnues, [string[]]@($lentes | ForEach-Object { $_.Cle + "`t" + $_.Secondes.ToString('0.0', [Globalization.CultureInfo]::InvariantCulture) }), $utf8) } catch { }
 }
 
 Write-Host ''
@@ -148,5 +171,4 @@ $resume = "{0} contrôles, {1} échec(s), {2:0} s d'horloge ({3:0} s de processu
 if ($echecs -eq 0) { Write-Host ("SONDE OK : " + $resume) } else { Write-Host ("*** SONDE : " + $resume + " ***") }
 if ($echecs -gt 0 -or $Garder) { Write-Host ("Sorties : " + $tour) }
 else { Remove-Item -Recurse -Force $tour -ErrorAction SilentlyContinue }
-if ($null -ne $encodageAvant) { try { [Console]::OutputEncoding = $encodageAvant } catch { } }
-exit $echecs
+Finir $echecs

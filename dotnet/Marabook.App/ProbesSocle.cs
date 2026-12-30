@@ -143,7 +143,7 @@ namespace Marabook.App
             editor.TypeSearchForProbe("volets");
             // La recherche part d'elle-même une seconde après la frappe : on attend son résultat, pas 1,3 s (lot S, 30/12).
             await ProbeUntil(delegate { return editor.SearchInfoForProbe.StartsWith("1/"); }, 4000);
-            Check(editor.SearchInfoForProbe.StartsWith("1/"), "Ctrl+F : une seconde après la frappe, la première occurrence est sélectionnée (" + editor.SearchInfoForProbe + ")");
+            Check(editor.SearchInfoForProbe.StartsWith("1/"), "Ctrl+F : la recherche part d'elle-même après la frappe, la première occurrence est sélectionnée (" + editor.SearchInfoForProbe + ")");
             editor.HideSearch();
             // — Double-clic sur un résultat de la Pile (09/10) : l'occurrence elle-même.
             shell.OpenOccurrenceForProbe(chapter, "volets");
@@ -213,6 +213,7 @@ namespace Marabook.App
                 var everywhere = editor.CorrectionPanel.GetVisualDescendants().OfType<Button>().First(delegate(Button b) { return (b.Tag as string) == "corr-ignore-item"; });
                 everywhere.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 await ProbeUntil(delegate { return editor.FindingCount == countBefore - 1; }, 4000); // l'analyse repasse en fond
+                await Task.Delay(700); await Settle(); // …et le relevé ne revient pas : une passe de plus (debounce de 600 ms) a le temps de finir
                 Check(chapter.ProofIgnored.Count == 1 && chapter.ProofIgnored[0] == "tezte", "« Ignorer partout » inscrit « tezte » dans la liste de CET écrit (" + string.Join(", ", chapter.ProofIgnored) + ")");
                 Check(shell.Project.ProofIgnored.Count == 0 && !AppSettings.ProofIgnored.Contains("tezte"), "…ni dans le projet, ni dans l'application");
                 Check(editor.FindingCount == countBefore - 1, "…et le relevé disparaît (" + countBefore + " → " + editor.FindingCount + ")");
@@ -1058,7 +1059,9 @@ namespace Marabook.App
                     shell.Binder.SelectItem(chapterForLock.Id, true);
                     await Task.Delay(400); await Settle();
                     shell.Binder.SelectItem(rootForLock.Id, true);
-                    await ProbeUntil(delegate { return shell.RightColumnWidth < 1; }, 3000);
+                    // Un vrai délai : la colonne est déjà repliée ici, et une ouverture fautive est animée sur
+                    // 240 ms — regardée tout de suite, elle serait encore sous 1 px.
+                    await Task.Delay(600); await Settle();
                     var freeOnRoot = shell.RightColumnWidth;
                     Check(freeOnRoot < 1, "rail déverrouillé : la colonne se replie sur une racine (" + freeOnRoot.ToString("0") + " px)");
                     // Le miroir épinglé tient dans sa colonne (hotfix 1.0.3-a) :
@@ -2092,9 +2095,25 @@ namespace Marabook.App
             var start = await SocleStart(shell);
             var book = start.Book; var chapter = start.Chapter;
             // — Enregistrer puis rouvrir : le .plot fait l'aller-retour.
-            var plotPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-p3.plot");
+            // Dans son dossier à lui : les copies horodatées d'une sonde vivent aussi sous le dossier temporaire, et le
+            // contrôle « pas à côté du projet » doit rester parlant.
+            var plotFolder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-projet");
+            System.IO.Directory.CreateDirectory(plotFolder);
+            var plotPath = System.IO.Path.Combine(plotFolder, "marabook-sonde-p3.plot");
             try
             {
+                // La cible prépare son état (relecture du lot S) : la fenêtre normalise les écrits vides qu'elle
+                // ouvre, et l'ancienne sonde complète l'avait fait bien avant d'arriver ici. Un premier
+                // aller-retour, ailleurs, met le projet en mémoire dans cet état ; le contrôle de l'écriture
+                // différentielle garde ensuite son attente d'origine, au PREMIER enregistrement du projet rouvert.
+                var warmPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-p3-avant.plot");
+                Persistence.PlotFile.Save(shell.Project, warmPath);
+                shell.OpenFile(warmPath);
+                await Settle();
+                await Settle();
+                typeof(MainWindow).GetMethod("DoSave", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(shell, null);
+                await shell.SaveCompletion();
+                await Settle();
                 var count = shell.Project.AllItems().Count();
                 Persistence.PlotFile.Save(shell.Project, plotPath);
                 shell.OpenFile(plotPath);
@@ -2113,6 +2132,9 @@ namespace Marabook.App
                 await Settle();
                 Check(shell.LastSaveError == null && System.IO.File.GetLastWriteTimeUtc(plotPath) > stampBefore,
                     "Fichier › Enregistrer réécrit le projet rouvert" + (shell.LastSaveError == null ? "" : " : " + shell.LastSaveError.Split('\n')[0]));
+                await shell.SaveCompletion();
+                Check(shell.LastSaveCopied > 0 && shell.LastSavePacked == 1,
+                    "l'enregistrement recopie les entrées inchangées sans les recompresser (" + shell.LastSaveCopied + " recopiées, " + shell.LastSavePacked + " compressée)");
                 // — L'écriture DIFFÉRENTIELLE et la COPIE HORODATÉE (1.1.0,
                 //   30/10) : le projet rouvert porte l'index du fichier lu,
                 //   l'enregistrement recopie les entrées inchangées (seul
@@ -2129,11 +2151,6 @@ namespace Marabook.App
                 shell.MarkDirtyPublic();
                 doSave.Invoke(shell, null);
                 await shell.SaveCompletion();
-                // Le compte se lit sur ce SECOND enregistrement (lot S, 30/12) : le premier peut avoir à écrire
-                // des écrits vides que la fenêtre vient de normaliser, si aucune partie de la sonde ne les a
-                // ouverts avant celle-ci. Au second, plus rien n'a changé : seul le manifeste se recompresse.
-                Check(shell.LastSaveCopied > 0 && shell.LastSavePacked == 1,
-                    "l'enregistrement recopie les entrées inchangées sans les recompresser (" + shell.LastSaveCopied + " recopiées, " + shell.LastSavePacked + " compressée)");
                 Check(Persistence.Backups.List(plotPath).Count == 1, "un second enregistrement dans la foulée n'en fait pas une autre (intervalle)");
                 // — Le .bak roulant est CACHÉ et non indexé (30/10, Rémi).
                 var bakAttributes = System.IO.File.Exists(plotPath + ".bak") ? System.IO.File.GetAttributes(plotPath + ".bak") : 0;
@@ -2170,6 +2187,8 @@ namespace Marabook.App
                 // images, lues à la demande depuis A10 b, sont réveillées avant.
                 foreach (var stored in shell.Project.Images.Values) { stored.Data.Materialize(); stored.PrintData.Materialize(); }
                 try { System.IO.File.Delete(plotPath); } catch { }
+                foreach (var warm in new[] { "marabook-sonde-p3-avant.plot", "marabook-sonde-p3-avant.plot.bak" })
+                    try { var warmFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), warm); if (System.IO.File.Exists(warmFile)) { System.IO.File.SetAttributes(warmFile, System.IO.FileAttributes.Normal); System.IO.File.Delete(warmFile); } } catch { }
                 try { System.IO.Directory.Delete(Persistence.Backups.FolderFor(plotPath), true); } catch { }
                 try { if (System.IO.File.Exists(plotPath + ".bak")) { System.IO.File.SetAttributes(plotPath + ".bak", System.IO.FileAttributes.Normal); System.IO.File.Delete(plotPath + ".bak"); } } catch { }
             }
