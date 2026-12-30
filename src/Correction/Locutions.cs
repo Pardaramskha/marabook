@@ -435,8 +435,11 @@ namespace Marabook.Correction
                 var next = after;
                 while (next < text.Length && IsSpace(text[next])) next++;
                 if (next < text.Length && ",.!?…»\u201D;".IndexOf(text[next]) < 0) { i = end - 1; continue; }
-                findings.Add(Make(RuleVocative, end, 1, ", ", "Virgule avant « " + text.Substring(target, after - target) + " »",
-                    "Le nom de la personne à qui l'on parle se détache par une virgule : « Désolée, Marthe. »"));
+                // « À vérifier » : au banc privé, les trois alertes de la règle restent dans le texte corrigé.
+                var vocative = Make(RuleVocative, end, 1, ", ", "Virgule avant « " + text.Substring(target, after - target) + " »",
+                    "Le nom de la personne à qui l'on parle se détache par une virgule : « Désolée, Marthe. »");
+                vocative.Doubtful = true;
+                findings.Add(vocative);
                 i = after - 1;
             }
         }

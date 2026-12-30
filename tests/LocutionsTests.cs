@@ -298,6 +298,8 @@ namespace Marabook.Tests
             t.Equal("— Oui, merci, Marthe.", FixSigns("— Oui, merci Marthe.", names), "après une virgule");
             t.Equal("— Au revoir, Marthe.", FixSigns("— Au revoir Marthe.", names), "« au revoir »");
             t.Equal("— Désolée Marthe.", FixSigns("— Désolée Marthe.", null), "sans les noms du projet, rien");
+            var doubt = SmallSigns.Find("— Désolée Marthe.", names);
+            t.Check(doubt.Count == 1 && doubt[0].Doubtful && new ProofProfile().LevelOf(doubt[0]) == ProofLevel.Verify, "la règle est « à vérifier », jamais une faute d'office");
             t.Equal("Virgule avant le nom de la personne à qui l'on parle", Locutions.RuleLabel(SmallSigns.RuleVocative), "la règle a un nom");
         }
 
