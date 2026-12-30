@@ -70,6 +70,7 @@ namespace Marabook.Tests
                 t.Check(inNarration.Count == 1 && inNarration[0].Category == FindingCategory.Grammar, "…et de grammaire dans le récit");
                 // La grammaire éteinte : les règles de contexte se taisent aussi.
                 var off = bridge.CheckAsync(text, GrammalecteOptions.Effective(null, false, true), CancellationToken.None);
+                t.Check(bridge.ContextIssue.Length == 0, "module en état : aucune panne annoncée");
                 t.Check(off.Wait(60000) && !off.Result.Exists(delegate(BridgeError e) { return GrammarChecker.IsContext(e.RuleId); }), "grammaire éteinte, typographie allumée : aucune règle de contexte");
             }
             finally
@@ -163,6 +164,18 @@ namespace Marabook.Tests
                 string errors;
                 int code;
                 var output = Python("-I -c \"" + launch + "\"", "{\"id\": 7, \"text\": \"Les chat mange. Les lampes du vieux port s'allumait.\"}\n{\"quit\": true}\n", out errors, out code);
+                t.Check(output.Contains("\"context\": false") && output.Contains("\"contextError\""), "module abîmé : la ligne « ready » le dit, avec la raison");
+                // Par le vrai pont : Grammalecte prêt, la panne lisible.
+                // Le Python embarqué fixe ses chemins : un lanceur met le dossier abîmé devant le vrai.
+                File.WriteAllText(Path.Combine(folder, "pont.py"), launch.Replace("; ", "\n") + "\n", new UTF8Encoding(false));
+                var broken = new GrammalecteBridge { ScriptFile = Path.Combine(folder, "pont.py") };
+                try
+                {
+                    var task = broken.CheckAsync("Les chat mange.", GrammalecteOptions.Effective(null, true, false), CancellationToken.None);
+                    t.Check(task.Wait(60000) && task.Result.Count == 1 && broken.State == BridgeState.Ready, "le pont d'un module abîmé répond : Grammalecte relève l'accord");
+                    t.Check(broken.ContextIssue.Length > 0 && broken.ContextIssue.Contains("SyntaxError"), "…et dit que les règles de contexte ne répondent pas, avec la raison (" + broken.ContextIssue + ")");
+                }
+                finally { broken.Dispose(); }
                 t.Check(output.Contains("\"ready\": true") && output.Contains("\"id\": 7") && output.Contains("\"errors\"") && output.Contains("g3__") && !output.Contains("contexte-"),
                     "module de contexte abîmé : Grammalecte répond comme avant, sans les règles de contexte");
                 t.Check(errors.Contains("grammaire en contexte ignor"), "…et le pont le dit une fois sur sa sortie d'erreur");

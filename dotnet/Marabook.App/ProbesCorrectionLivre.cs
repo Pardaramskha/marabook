@@ -186,6 +186,19 @@ namespace Marabook.App
                 shell.ShowCorrection(CorrectionPage.TabFindings);
                 await Settle();
                 Shot(shell, "correction-livre-releves.png");
+                // Les règles de contexte en panne (30/12) : la page le dit, au-dessus des relevés.
+                var issueBefore = page.EngineIssue;
+                Check(!page.LeadForProbe.Contains("règles de contexte"), "moteur en état : la page ne parle pas de panne");
+                page.EngineIssue = delegate { return "SyntaxError : essai de la sonde"; };
+                shell.ShowCorrection(CorrectionPage.TabNames);
+                shell.ShowCorrection(CorrectionPage.TabFindings);
+                await Settle();
+                Check(page.LeadForProbe.Contains("les règles de contexte de Marabook ne répondent pas") && page.LeadForProbe.Contains("essai de la sonde"),
+                    "règles de contexte en panne : la page le dit, avec la raison");
+                page.EngineIssue = issueBefore;
+                shell.ShowCorrection(CorrectionPage.TabNames);
+                shell.ShowCorrection(CorrectionPage.TabFindings);
+                await Settle();
                 var target = page.FindingsForProbe[0];
                 page.OpenFirstForProbe();
                 await ProbeUntil(delegate { return shell.CurrentForProbe != null && shell.CurrentForProbe.Id == target.ItemId && editor.PanelOpenKeyForProbe != null; }, 8000);
