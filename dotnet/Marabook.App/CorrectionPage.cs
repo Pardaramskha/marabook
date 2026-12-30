@@ -48,6 +48,9 @@ namespace Marabook.App
         public Func<List<BinderItem>> Texts;
         /// <summary>La chaîne de correction de l'analyse, bâtie sur le fil de l'interface.</summary>
         public Func<CheckerHost> BuildHost;
+        /// <summary>La panne des règles de contexte du moteur de grammaire, ou vide (30/12).</summary>
+        public Func<string> EngineIssue;
+        internal string EngineIssueForProbe { get { return EngineIssue == null ? "" : EngineIssue() ?? ""; } }
         public Func<StyleSheet> StyleSheetOf;
         /// <summary>La frappe en attente rejoint le document avant qu'on le lise.</summary>
         public Action Flush;
@@ -561,7 +564,8 @@ namespace Marabook.App
             _tools.Children.Add(Rerun());
             if (Waiting()) return;
             _lead.Text = Plural(_findings.Count, "alerte", "alertes") + " dans " + Plural(_textCount, "écrit", "écrits")
-                + ", regroupées comme au panneau. Un passage s'ouvre dans son écrit." + AgeSummary() + (_interrupted ? " L'analyse a été interrompue : le relevé est partiel." : "");
+                + ", regroupées comme au panneau. Un passage s'ouvre dans son écrit." + AgeSummary() + (_interrupted ? " L'analyse a été interrompue : le relevé est partiel." : "")
+                + (EngineIssueForProbe.Length > 0 ? " " + EditorView.ContextIssueText(EngineIssueForProbe) : "");
             for (var i = 0; i < Levels.Length; i++)
             {
                 var level = Levels[i];

@@ -1415,6 +1415,10 @@ namespace Marabook.App
                     text = who + " : Grammalecte indisponible ("
                         + _grammarBridge.StateDetail
                         + ") — l'orthographe et les répétitions continuent.";
+                // Les règles de contexte de Marabook en panne (30/12) : Grammalecte répond, elles non — dit ici,
+                // là où l'état du moteur se lit déjà, plutôt que tu.
+                else if (Settings.AppSettings.GrammarEnabled && _grammarBridge.ContextIssue.Length > 0)
+                    text = ContextIssueText(_grammarBridge.ContextIssue);
             }
             // Les suggestions d'orthographe se préparent en fond (batch 30) —
             // même registre que le différé : visible mais discret.

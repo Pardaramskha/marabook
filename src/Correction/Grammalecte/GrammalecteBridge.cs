@@ -155,6 +155,16 @@ namespace Marabook.Correction.Grammalecte
         public string StateDetail { get { lock (_gate) return _stateDetail; } }
         public string Version { get { lock (_gate) return _version; } }
 
+        /// <summary>LES RÈGLES DE CONTEXTE de Marabook (marabook_context.py) sont-elles en panne (30/12) ? Vide
+        /// = elles répondent, ou le moteur n'a pas encore démarré. Sinon la raison : module absent, abîmé, ou
+        /// règle qui a planté. Grammalecte, lui, continue : l'état reste « prêt ».</summary>
+        public string ContextIssue { get { lock (_gate) return _contextIssue; } }
+        private string _contextIssue = "";
+
+        /// <summary>Pour les tests : un autre script de pont que celui livré à côté de l'application.</summary>
+        public string ScriptFile;
+        private string Script { get { return ScriptFile ?? ScriptPath; } }
+
         /// <summary>L'état a changé (Starting → Ready, mort, indisponible) —
         /// levé sur un thread quelconque, au consommateur de marshaler.</summary>
         public event Action StateChanged;
@@ -316,7 +326,7 @@ namespace Marabook.Correction.Grammalecte
                 SetStateLocked(BridgeState.Unavailable, "Python absent");
                 return false;
             }
-            if (!File.Exists(ScriptPath))
+            if (!File.Exists(Script))
             {
                 SetStateLocked(BridgeState.Unavailable, "Grammalecte absent");
                 return false;
@@ -329,8 +339,8 @@ namespace Marabook.Correction.Grammalecte
                     // (qui fige sys.path), et -I ferait ignorer
                     // PYTHONIOENCODING (-E est inclus dans -I).
                     FileName = PythonPath,
-                    Arguments = PythonArguments(ScriptPath, BytecodeCacheFolder),
-                    WorkingDirectory = Path.GetDirectoryName(ScriptPath),
+                    Arguments = PythonArguments(Script, BytecodeCacheFolder),
+                    WorkingDirectory = Path.GetDirectoryName(Script),
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     RedirectStandardInput = true,
@@ -405,6 +415,10 @@ namespace Marabook.Correction.Grammalecte
                         _failedStarts = 0;
                         _version = Marabook.Json.AsString(
                             Marabook.Json.Field(message, "version")) ?? "";
+                        // Un pont d'avant ne dit rien du contexte : pas de panne à annoncer.
+                        _contextIssue = !Marabook.Json.AsBool(Marabook.Json.Field(message, "context"), true)
+                            ? (Marabook.Json.AsString(Marabook.Json.Field(message, "contextError")) ?? "module absent")
+                            : "";
                         SetStateLocked(BridgeState.Ready, "");
                         // La ligne « ready » EST un progrès : réarme.
                         if (_flights.Count > 0) ArmWatchdogLocked();
@@ -412,6 +426,14 @@ namespace Marabook.Correction.Grammalecte
                     }
                     RaiseStateChanged();
                     continue;
+                }
+                // Une règle de contexte a planté sur ce paragraphe : on le retient, une fois.
+                var contextError = Marabook.Json.AsString(Marabook.Json.Field(message, "contextError"));
+                if (!string.IsNullOrEmpty(contextError))
+                {
+                    var first = false;
+                    lock (_gate) { if (_contextIssue.Length == 0) { _contextIssue = contextError; first = true; } }
+                    if (first) RaiseStateChanged();
                 }
                 var id = Marabook.Json.AsInt(
                     Marabook.Json.Field(message, "id"), -1);

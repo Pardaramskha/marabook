@@ -67,6 +67,15 @@ namespace Marabook.App
             return host;
         }
 
+        /// <summary>La phrase qui dit la panne des règles de contexte (panneau des relevés, page Correction).</summary>
+        internal static string ContextIssueText(string issue)
+        {
+            return "Grammaire : les règles de contexte de Marabook ne répondent pas (" + issue + ") — Grammalecte continue sans elles.";
+        }
+
+        /// <summary>La panne des règles de contexte vue par l'analyse du livre, ou vide.</summary>
+        internal string BookContextIssue { get { return _bookBridge == null ? "" : _bookBridge.ContextIssue; } }
+
         internal string BookBridgeStateForProbe { get { return _bookBridge == null ? "absent" : _bookBridge.State + " " + _bookBridge.StateDetail; } }
 
         /// <summary>La sonde peut tenir Grammalecte hors de l'analyse du livre (durée).</summary>

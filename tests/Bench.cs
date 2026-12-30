@@ -1075,7 +1075,7 @@ namespace Marabook.Tests
             // Les petits signes (lot 4).
             SmallSigns.RuleEuphonic, SmallSigns.RuleDoubled, SmallSigns.RuleHyphen, SmallSigns.RuleCestCe, SmallSigns.RuleYesNo,
             // La grammaire en contexte (lot 8).
-            "contexte-sujet-verbe", "contexte-sujet-inverse", "contexte-mode", "contexte-participe-que", "contexte-attribut", "contexte-sense-cense", "contexte-ou"
+            "contexte-sujet-verbe", "contexte-sujet-inverse", "contexte-mode", "contexte-participe-que", "contexte-attribut", "contexte-sense-cense", "contexte-ou", "contexte-sujets-coordonnes", "contexte-groupe-nu"
         };
 
         /// <summary>Les règles de locution (lot 4) portent le nom de leur forme juste, lu dans le fichier

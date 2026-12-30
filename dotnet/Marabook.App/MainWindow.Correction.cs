@@ -85,6 +85,7 @@ namespace Marabook.App
                 _editor.RefreshProofing();
             };
             _correctionPage.OpenAlert = OpenBookAlert;
+            _correctionPage.EngineIssue = delegate { return _editor.BookContextIssue; };
             _correctionPage.SheetNames = delegate
             {
                 var names = new List<string>();

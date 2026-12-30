@@ -204,6 +204,12 @@ namespace Marabook.Correction
             return null;
         }
 
+        /// <summary>Ce mot est-il un pronom qui se place devant le verbe d'une incise (« se », « lui », « la »…) ?</summary>
+        public static bool IsClitic(string word)
+        {
+            return !string.IsNullOrEmpty(word) && Clitics.Contains(word.ToLowerInvariant());
+        }
+
         /// <summary>Ce mot est-il une forme conjuguée d'un verbe de parole ? Rend son infinitif, ou null.</summary>
         public static string VerbOf(string word)
         {

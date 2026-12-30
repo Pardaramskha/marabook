@@ -54,6 +54,9 @@ Elle sourit, puis referma doucement la porte derrière elle.	rien
 « Tu viens avec nous ? » demanda la meunière.	rien
 « Donne-moi la lanterne, dit-elle. Tout de suite. »	rien	la réplique reprend après l'incise
 « Attends, fais-moi une place près du feu. »	rien	un impératif, pas une incise
+« Messieurs, dit-il à l'équipage, demain on lève l'ancre ! »	rien	la parole reprend après une virgule
+« Bien, se résigna-t-il. Je descends au port. »	rien	pas de virgule entre « se » et son verbe
+Il lança un « Bonsoir ! » sonore.	rien	une parole citée par le narrateur
 « La barque est prête » dit le passeur.	dialogue-virgule-incise	pas de virgule avant l'incise
 « La barque est prête, » dit le passeur.	rien
 « La barque est prête. » dit le passeur.	dialogue-virgule-incise	un point devant l'incise
@@ -467,6 +470,14 @@ Sans que personne le voie, il sortit.	rien
 Je sais bien qu'il le voit.	rien	« je sais bien que » n'est pas « bien que »
 La lettre que tu m'as envoyé est arrivée.	contexte-participe-que	le participe s'accorde avec « la lettre »
 La lettre que tu m'as envoyée est arrivée.	rien
+La lettre que personne n'a encore ouvert attendait.	contexte-participe-que	sans pronom entre les deux
+La lettre que personne n'a encore ouverte attendait.	rien
+Une quinzaine de marins avaient pris le large.	rien	les deux accords existent
+La patience et le calme lui donnait du courage.	contexte-sujets-coordonnes	deux sujets reliés par « et »
+La patience et le calme lui donnaient du courage.	rien
+Un mot et la foule se taisait.	rien	« un mot et » n'est pas un sujet
+Il attendait, paupières fermés.	contexte-groupe-nu	un nom sans déterminant et son adjectif
+Il attendait, paupières fermées.	rien
 La preuve qu'il m'a vu est là.	rien	« que » ne reprend pas « la preuve »
 La salle, longue et voûtée, était éclairé.	contexte-attribut	l'attribut va avec « la salle »
 La salle, longue et voûtée, était éclairée.	rien

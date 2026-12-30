@@ -74,6 +74,15 @@ namespace Marabook.Correction
             "ou", "car", "si", "tout", "ne", "n"
         };
 
+        // Un guillemet qui suit l'un de ces mots en est le complément : pas de deux-points.
+        private static readonly HashSet<string> CarriesQuote = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "un", "une", "le", "la", "les", "des", "du", "de", "d", "ce", "cet", "cette", "ces", "son", "sa", "ses",
+            "mon", "ma", "mes", "ton", "ta", "tes", "leur", "leurs", "notre", "nos", "votre", "vos", "quelques",
+            "plusieurs", "deux", "trois", "chaque", "aucun", "aucune", "au", "aux", "à", "par", "avec", "en", "sur",
+            "sans", "comme", "entre", "et", "ou"
+        };
+
         private sealed class Opener
         {
             public int Paragraph;
@@ -312,6 +321,7 @@ namespace Marabook.Correction
                 var next = p + 1;
                 while (next < texts.Count && DialoguePass.IsBlankText(texts[next] ?? "")) next++;
                 if (next >= texts.Count || DialoguePass.HeadKind(texts[next] ?? "") != 1) continue;
+                if (DialoguePass.IsSignature(texts, next)) continue; // une épigraphe et son auteur (30/12)
                 var from = pair.Index;
                 while (from > 0 && DialoguePass.IsSpaceChar(text[from - 1])) from--;
                 issues.Add(new DialogueIssue
@@ -350,11 +360,33 @@ namespace Marabook.Correction
                 var clean = true;
                 for (var i = match.End; i < core && clean; i++)
                     if (IsTerminator(text[i]) || IsOpen(text[i]) || IsClose(text[i])) clean = false;
+                if (clean && SpeechResumes(text, match.End, core)) clean = false;
                 if (!clean) continue;
                 incise = match;
                 return k;
             }
             return -1;
+        }
+
+        private static readonly char[] Commas = { ',', ';' };
+
+        /// <summary>La parole reprend-elle après une virgule : « Messieurs, dit-il, demain on lève l'ancre ! » (30/12) ?
+        /// Rien ne la distingue à coup sûr d'un complément de l'incise (« dit-il, la voix basse ») : dès qu'une
+        /// virgule suit l'incise, on tient que la parole reprend, et on se tait. Seule exception sûre : le
+        /// gérondif, précédé au plus d'un adjectif (« grogna Marthe, lasse, en posant son panier »).</summary>
+        private static bool SpeechResumes(string text, int from, int end)
+        {
+            var comma = text.IndexOfAny(Commas, from, end - from);
+            if (comma < 0) return false;
+            var segments = text.Substring(comma + 1, end - comma - 1).Split(Commas);
+            for (var i = 0; i < segments.Length; i++)
+            {
+                var words = segments[i].Split(new[] { ' ', '\u00A0', '\u202F' }, StringSplitOptions.RemoveEmptyEntries);
+                if (words.Length >= 2 && words[0] == "en" && words[1].EndsWith("ant", StringComparison.Ordinal)) continue;
+                if (words.Length == 1 && i + 1 < segments.Length && char.IsLower(words[0][0])) continue;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>Après l'incise, la fin du paragraphe tient-elle en une phrase, sans guillemet ?</summary>
@@ -388,6 +420,9 @@ namespace Marabook.Correction
                 var punctuated = said == ',' || said == '!' || said == '?' || said == '…';
                 if (norm == DialogueQuote.Before && commaAfter)
                 {
+                    // Une formule citée dans le récit (Il haussa les épaules. « Le vent tourne », disait-il aux
+                    // marins) n'est pas une réplique : la norme du dialogue ne la concerne pas (30/12).
+                    if (!pair.Open.Head) return;
                     // « Viens », dit-il. : à la norme « avant », la virgule appartient à la réplique. Après « ! »,
                     // « ? » ou « … », elle est de trop.
                     issues.Add(new DialogueIssue
@@ -548,6 +583,11 @@ namespace Marabook.Correction
                 while (wordStart > 0 && char.IsLetter(text[wordStart - 1])) wordStart--;
                 var previous = text.Substring(wordStart, space - wordStart).ToLowerInvariant();
                 if (NotBeforeIncise.Contains(previous)) continue;
+                // « …, se résigna-t-il », « …, lui dit-elle » (30/12) : le pronom appartient à l'incise, qui
+                // commence AVANT lui et porte déjà sa virgule. S'il en manque une, elle manque devant le pronom,
+                // et le tour de ce pronom l'a dit. « Prends-le dit-il » : après un trait d'union, le pronom est
+                // celui de la réplique.
+                if (Incise.IsClitic(previous) && !(wordStart > 0 && text[wordStart - 1] == '-')) continue;
                 var incise = Incise.At(text, i);
                 if (incise == null || incise.Start != i || !incise.Inverted) continue;
                 if (EndsAsQuestion(text, incise.End)) continue;
@@ -587,6 +627,9 @@ namespace Marabook.Correction
                 while (wordStart > 0 && char.IsLetter(text[wordStart - 1])) wordStart--;
                 if (wordStart > 0 && text[wordStart - 1] == '-') continue; // « lieu-dit », « soi-disant »
 
+                // « lancer un « Bonsoir ! » », « avec quelques « Terre ! » » (30/12) : la citation est le
+                // complément d'un déterminant ou d'une préposition, pas une réplique annoncée.
+                if (CarriesQuote.Contains(text.Substring(wordStart, back - wordStart).ToLowerInvariant())) continue;
                 if (!SpokenQuote(text, i)) continue;
                 gapStart = back;
                 issues.Add(new DialogueIssue
