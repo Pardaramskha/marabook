@@ -71,7 +71,7 @@ _COLLECTIVES = {"plupart", "foule", "majorité", "minorité", "nombre", "quantit
                 "bande", "file", "nuée", "masse", "totalité", "armée", "flot", "cortège", "équipe", "famille",
                 "genre", "type", "sorte", "espèce", "infinité", "kyrielle", "ribambelle", "flopée", "tripotée",
                 "peuple", "monde", "assemblée", "troupeau", "essaim", "horde", "meute", "rangée", "pile", "lot",
-                "compagnie", "volée", "nuage", "poignées", "bataillon", "régiment", "escouade", "légion", "cohorte",
+                "quinzaine", "quarantaine", "cinquantaine", "soixantaine", "huitaine", "compagnie", "volée", "nuage", "poignées", "bataillon", "régiment", "escouade", "légion", "cohorte",
                 "bouquet", "collection", "suite", "succession", "chaîne", "ligne", "rang", "tribu", "clan", "race",
                 "un", "une", "chacun", "chacune", "aucun", "aucune", "certains", "certaines", "beaucoup", "peu"}
 _COPULAS = {"être", "sembler", "paraître", "rester", "demeurer", "devenir"}
@@ -581,7 +581,9 @@ def _participle_que(t, errors):
             continue
         if det > 0 and t.is_word(det - 1):
             before = t.low(det - 1)
-            if before in _PREPS or before in _COORD:
+            # « parler de la lettre que » : après un infinitif, l'antécédent ne fait pas de doute (30/12).
+            governed = before in _PREPS and t.is_word(det - 2) and t.has(det - 2, "Y")
+            if (before in _PREPS or before in _COORD) and not governed:
                 continue
             if any(lemma in _SAYING for lemma, _, _ in t.readings(det - 1)):
                 continue
@@ -594,8 +596,8 @@ def _participle_que(t, errors):
         clitic = i
         while t.is_word(i) and t.low(i) in ("me", "m", "te", "t", "nous", "vous", "lui", "leur") and not _finite(t, i):
             i += 1
-        if i == clitic:
-            continue  # sans pronom entre les deux, Grammalecte le voit déjà
+        # Sans pronom entre les deux, Grammalecte voit presque tout ; pas « la lettre que personne n'a
+        # encore ouvert » (30/12). Ce qu'il a déjà signalé n'est pas doublé (voir find).
         if not any(lemma == "avoir" for lemma, _, _, _ in _finite(t, i)):
             continue
         i += 1
@@ -732,6 +734,10 @@ def find(spell, tokenizer, text, existing, options=None):
     options : le jeu d'options de Grammalecte de la requête."""
     for error in existing:
         rule = error.get("sRuleId", "") or ""
+        # « y'a », « y'en a » dans une réplique : le parler d'un personnage (30/12).
+        if "tu_y_attaché" in rule and _in_dialogue(text, error.get("nStart") or 0) \
+                and text[error.get("nStart") or 0:][:1] in "yY":
+            error["sType"] = "contexte_style"
         if "vmode_après" in rule and _in_dialogue(text, error.get("nStart") or 0):
             error["sType"] = "contexte_style"
     if len(text) < 8:

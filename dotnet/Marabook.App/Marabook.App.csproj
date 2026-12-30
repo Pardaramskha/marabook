@@ -74,6 +74,9 @@
          sonde de l'intégration continue tourne sur bin/ — sans cette copie,
          l'orthographe y était muette (0 relevé). -->
     <None Include="..\..\dict\*" Link="dict\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Le moteur de grammaire suit CHAQUE compilation (30/12) : sans cette ligne, un module ajouté au pont
+         (marabook_context.py) manque à l'application lancée depuis bin/, et le pont s'en passe en silence. -->
+    <None Include="..\..\grammalecte\**" Exclude="..\..\grammalecte\**\__pycache__\**" Link="grammalecte\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -11,7 +11,7 @@ dict/* binary
 # Grammalecte (GPL-3.0+) et le runtime Python embeddable (PSF), embarqués
 # en dur (batch 29) : fichiers AMONT jamais transformés (le build vérifie
 # leurs empreintes — une normalisation de fins de ligne les casserait).
-# Seul marabook_grammar.py est à nous : il suit la règle du projet.
+# Seuls les marabook_*.py sont à nous : ils suivent la règle du projet (et se lisent dans un diff).
 grammalecte/** binary
-grammalecte/marabook_grammar.py text eol=lf
+grammalecte/marabook_*.py text eol=lf
 python/** binary

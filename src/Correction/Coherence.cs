@@ -115,6 +115,18 @@ namespace Marabook.Correction
             "allegrement", "empietement", "assechement", "abregement"
         };
 
+        // Deux mots, non deux graphies (30/12) : la région et le point cardinal, le pays et la façon d'être…
+        private static readonly HashSet<string> CapitalSenses = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "est", "ouest", "nord", "sud", "état", "états", "église"
+        };
+
+        // …le manteau et la préposition, l'intervalle et « entre deux portes ».
+        private static readonly HashSet<string> HyphenSenses = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "par-dessus", "entre-deux", "déjà-vu", "sous-main", "contre-jour"
+        };
+
         private static readonly HashSet<string> Enclitics = new HashSet<string>(StringComparer.Ordinal)
         {
             "il", "elle", "on", "je", "tu", "nous", "vous", "ils", "elles", "ce", "moi", "toi", "le", "la", "les", "lui", "leur", "y", "en", "t", "là", "ci", "même", "mêmes", "être"
@@ -264,6 +276,7 @@ namespace Marabook.Correction
                 if (left.Length < 2 || right.Length < 2) continue;
                 if (Enclitics.Contains(right.ToLowerInvariant()) || Enclitics.Contains(left.ToLowerInvariant())) continue;
                 if (word.Form.Equals("peut-être", StringComparison.OrdinalIgnoreCase)) continue;
+                if (HyphenSenses.Contains(word.Form.ToLowerInvariant())) continue;
                 Word spaced;
                 if (bigrams.TryGetValue(left.ToLowerInvariant() + " " + right.ToLowerInvariant(), out spaced))
                     AddPair(FamilyHyphen, word, spaced, word.All, spaced.All, sheets, pairs, seen);
@@ -372,6 +385,7 @@ namespace Marabook.Correction
             var upper = char.IsUpper(x.Form[0]) ? x : y;
             var lower = char.IsUpper(x.Form[0]) ? y : x;
             if (!Capitalized(upper.Form) || char.IsUpper(lower.Form[0])) return;
+            if (CapitalSenses.Contains(lower.Form)) return;
             // Le nom de peuple et son adjectif.
             foreach (var suffix in Demonyms)
                 if (lower.Form.EndsWith(suffix, StringComparison.Ordinal)) return;
@@ -449,6 +463,9 @@ namespace Marabook.Correction
             var first = a.HasSheet != b.HasSheet ? (a.HasSheet ? a : b) : (a.Count >= b.Count ? a : b);
             var second = ReferenceEquals(first, a) ? b : a;
             var directed = first.HasSheet != second.HasSheet || second.Count * 2 <= first.Count;
+            // Un mot courant écrit une fois avec sa capitale (« la Raison », « le Savoir ») l'a souvent exprès :
+            // la minuscule plus fréquente ne prouve rien, l'auteur choisit (30/12).
+            if (family == FamilyCapital && !first.HasSheet && char.IsLower(first.Form[0])) directed = false;
             pairs.Add(new CoherencePair { Family = family, A = first, B = second, Directed = directed, Key = key });
         }
 

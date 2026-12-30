@@ -147,7 +147,8 @@ namespace Marabook.Correction
             {
                 var text = texts[i] ?? "";
                 if (IsBlank(text)) continue; // transparent : ni ne joint, ni ne rompt
-                var isLine = Typography.IsDialogueLine(text);
+                // La signature d'une épigraphe (« — Marthe Vasseur, Mémoires ») n'est pas une réplique (30/12).
+                var isLine = Typography.IsDialogueLine(text) && !(depth == 0 && IsSignature(texts, i));
                 // Une citation ouverte court sur les paragraphes de récit qui suivent (la comptine, la
                 // lettre) — à condition qu'elle se referme un jour (2.2.0) : un guillemet oublié n'avale
                 // plus le reste du texte.
@@ -165,6 +166,49 @@ namespace Marabook.Correction
             }
             if (current != null) blocks.Add(current);
             return blocks;
+        }
+
+        /// <summary>Ce paragraphe au tiret est-il la SIGNATURE d'une citation, et non une réplique (30/12) ?
+        /// « La mer rend tout. » puis « — Marthe Vasseur, Mémoires du port (1911) ». Il suit un guillemet
+        /// fermant en fin de paragraphe, il est seul (aucune réplique au tiret ne le suit), il commence par un
+        /// nom propre, et rien n'y parle : ni « ! », ni « ? », ni guillemet, ni incise.</summary>
+        internal static bool IsSignature(IList<string> texts, int index)
+        {
+            var text = (texts[index] ?? "").Trim();
+            int start, end;
+            if (HeadOf(text, out start, out end) != Head.Dash) return false;
+            var previous = index - 1;
+            while (previous >= 0 && IsBlank(texts[previous] ?? "")) previous--;
+            if (previous < 0) return false;
+            var said = (texts[previous] ?? "").TrimEnd();
+            if (said.Length == 0 || (said[said.Length - 1] != '»' && said[said.Length - 1] != '\u201D')) return false;
+            var next = index + 1;
+            while (next < texts.Count && IsBlank(texts[next] ?? "")) next++;
+            if (next < texts.Count && HeadKind(texts[next] ?? "") == 1) return false;
+            var body = text.Substring(1).Trim();
+            if (body.IndexOfAny(new[] { '!', '?', '…', '«', '»', '\u201C', '\u201D' }) >= 0) return false;
+            for (var i = body.IndexOf(','); i >= 0; i = body.IndexOf(',', i + 1))
+                if (Incise.At(body, i + 1) != null) return false;
+            var comma = body.IndexOfAny(new[] { ',', '(' });
+            var name = (comma < 0 ? body.TrimEnd('.') : body.Substring(0, comma)).Trim();
+            if (name.Length == 0) return false;
+            var words = name.Split(new[] { ' ', '\u00A0', '\u202F' }, StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length > 6 || !char.IsUpper(words[0][0])) return false;
+            var capitals = 0;
+            foreach (var word in words)
+            {
+                // « d'Anvers », « l'Ancien » : la capitale est après l'apostrophe.
+                var cut = Math.Max(word.IndexOf('\''), word.IndexOf('\u2019')) + 1;
+                if (char.IsUpper(word[0]) || (cut > 0 && cut < word.Length && char.IsUpper(word[cut]))) capitals++;
+            }
+            if (capitals >= 2) return true;
+            // « — Inconnu, registre du port (1911) » : la référence datée entre parenthèses signe aussi.
+            var paren = body.IndexOf('(');
+            if (paren > 0 && body.IndexOfAny("0123456789".ToCharArray(), paren) > paren) return true;
+            // Un seul nom (« — Montaigne, Essais ») : il faut une œuvre après lui, et pas de point final.
+            if (words.Length != 1 || comma < 0 || body.EndsWith(".", StringComparison.Ordinal)) return false;
+            var work = body.Substring(comma + 1).Trim();
+            return work.Length > 0 && (char.IsUpper(work[0]) || char.IsDigit(work[0]));
         }
 
         /// <summary>Une citation ouverte (depth guillemets) se referme-t-elle dans les douze paragraphes non

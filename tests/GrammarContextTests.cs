@@ -35,6 +35,10 @@ namespace Marabook.Tests
                 Expect(t, bridge, "La salle, longue et voûtée, était éclairé.", "l'attribut détaché par une incise", "contexte-attribut:éclairé");
                 Expect(t, bridge, "Ils sont sensés le savoir.", "« sensé » devant un infinitif", "contexte-sense-cense:sensés");
                 Expect(t, bridge, "Là ou il allait, on le suivait.", "« ou » pour « où »", "contexte-ou:ou");
+                Expect(t, bridge, "La lettre que personne n'a encore ouvert attendait.", "…sans pronom entre les deux (30/12)", "contexte-participe-que:ouvert");
+                Expect(t, bridge, "Il fallait parler de la lettre que personne n'a encore ouvert.", "…l'antécédent complète un infinitif", "contexte-participe-que:ouvert");
+                Expect(t, bridge, "Il fallait parler de la lettre que personne n'a encore ouverte.", "…et accordé, rien");
+                Expect(t, bridge, "Une quinzaine de marins avaient pris le large.", "« une quinzaine de » : les deux accords existent");
                 // Les deux accords existent, le sujet est ailleurs : rien.
                 Expect(t, bridge, "La plupart des lampes s'allumaient.", "« la plupart des » : les deux accords existent");
                 Expect(t, bridge, "Une foule de gens attendait.", "« une foule de gens attendait »");

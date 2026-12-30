@@ -57,6 +57,11 @@ namespace Marabook.Tests
             t.Equal("rien", Show(Find(k, "La Capitainerie", "Il attendit devant la capitainerie.")), "un titre ne compte pas");
             t.Equal("rien", Show(Find(k, "Brume épaisse sur le port. La brume tombait.", "« Brume ! » dit-il. — Brume encore.")), "débuts de phrase, de réplique, de citation");
             t.Equal("rien", Show(Find(k, "Les Français aiment ce vin. Un vin français plaît toujours.", "Les Lyonnais et la cuisine lyonnaise.")), "le nom de peuple et son adjectif en -ais");
+            // 30/12 : deux mots et non deux graphies ; et la minuscule plus fréquente n'impose pas son sens.
+            t.Equal("rien", Show(Find(k, "Le train filait vers l'Est. Il venait de l'Est.", "Le vent tournait à l'est.")), "la région et le point cardinal");
+            t.Equal("rien", Show(Find(k, "Il servait l'État.", "Il trouva la cale dans un état affreux.")), "le pays et la façon d'être");
+            t.Equal("capitale raison 4 / Raison 1 (sans sens)",
+                Show(Find(k, "Il avait la raison pour lui. La raison du retard ? Il perdit la raison.", "Elle chercha la raison.", "Ils adoraient la Raison.")), "un mot courant, une fois avec capitale : aucun sens imposé");
             var mixed = Find(k, "Elle vit la Brume monter, puis la Brume redescendre.", "Dans la brume, rien.");
             t.Check(mixed.Count == 1 && mixed[0].A.Passages[0].Excerpt.Contains("Brume monter") && mixed[0].B.Passages[0].ItemTitle == "Le port",
                 "une paire porte ses passages : l'écrit et la phrase");
@@ -70,6 +75,7 @@ namespace Marabook.Tests
             t.Equal("trait-union grand-père 2 / grandpère 1", Show(Find(k, "Son grand-père riait. Le grand-père dormait.", "Elle aimait son grandpère.")), "le mot soudé");
             t.Equal("rien", Show(Find(k, "Que dit-il ? Il dit il y a longtemps.", "Peut-être viendra-t-elle. Cela peut être long.")), "l'inversion et « peut-être » ne sont pas des paires");
             t.Equal("rien", Show(Find(k, "Ce jour-là, il vit ce jour là-bas.")), "« -là » n'est pas un mot composé");
+            t.Equal("rien", Show(Find(k, "Il sauta par-dessus le mur, puis par-dessus la haie.", "Il ôta son pardessus.")), "la préposition et le manteau (30/12)");
             var pair = Find(k, "Elle posa son porte-clés. Le porte-clés tinta, un vieux porte-clés.", "Il chercha son porte clés.")[0];
             t.Check(pair.B.Passages[0].Text == "porte clés" && pair.B.Passages[0].Length == 10 && Coherence.Unified(pair, pair.B.Passages[0]) == "porte-clés",
                 "le passage en deux mots couvre les deux mots, et s'unifie d'un seul tenant");

@@ -249,6 +249,12 @@ namespace Marabook.Tests
         {
             Expect(t, DialogueQuote.Before, "rien", null, "la réplique qui reprend après l'incise", "«~Donne-la-moi, dit-elle. Tout de suite.~»");
             Expect(t, DialogueQuote.After, "rien", null, "…à la norme « après » aussi", "«~Donne-la-moi, dit-elle. Tout de suite.~»");
+            // 30/12, sur un roman entier : la virgule aussi fait reprendre la parole, le pronom d'un verbe
+            // pronominal n'est pas la fin de la réplique, l'épigraphe signée n'est pas un dialogue.
+            Expect(t, DialogueQuote.Before, "rien", null, "la parole reprend après une virgule", "«~Messieurs, dit-il à l'équipage, demain on lève l'ancre !~»");
+            Expect(t, DialogueQuote.Before, "rien", null, "« se résigna-t-il » : pas de virgule après « se »", "«~Bien, se résigna-t-il. Je descends au port.~»");
+            Expect(t, DialogueQuote.Before, "rien", null, "une parole citée dans la phrase du narrateur", "Il lança un «~Bonsoir !~» sonore.");
+            Expect(t, DialogueQuote.Before, "rien", null, "une épigraphe et sa signature", "«~La mer rend toujours ce qu'elle prend.~»", "— Odalric Vannier, Les Marées");
             Expect(t, DialogueQuote.Before, "rien", null, "l'impératif n'est pas une incise", "«~Attends, fais-moi une place.~»");
             Expect(t, DialogueQuote.Before, "rien", null, "un dialogue au tiret seul", "— Tu restes ?", "— Non, répondit-elle.", "— Alors adieu.");
             Expect(t, DialogueQuote.Before, "rien", null, "un dialogue au demi-cadratin", "– Tu restes ?", "– Non, répondit-elle.");

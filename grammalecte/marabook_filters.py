@@ -58,7 +58,7 @@ def keep(spell, tokenizer, text, errors):
     tokens = [t for t in tokenizer.genTokens(text) if t["sType"] in ("WORD", "WORDELD", "PUNC")]
     kept = []
     for error in errors:
-        if _is_false_positive(spell, tokens, error):
+        if _is_false_positive(spell, tokens, error) or _is_novel_false_positive(spell, tokens, text, error):
             continue
         kept.append(error)
     return kept
@@ -74,6 +74,92 @@ def _is_false_positive(spell, tokens, error):
     if rule.startswith("g3__infi_de_verbe"):
         return _nominal_participle(spell, tokens, i)
     return False
+
+
+# ------------------------------------------------------------ 3. le roman (30/12/2026)
+#
+# Mesuré sur un roman de 129 000 mots. Chaque filtre ne vise qu'un tour précis ; la faute voisine reste
+# relevée (voir le calibrage en bas du fichier).
+
+# Un adjectif de couleur précisé par un autre mot est invariable : « des volets vert bouteille ».
+_COLORS = {"bleu", "bleue", "rouge", "vert", "verte", "jaune", "noir", "noire", "gris", "grise", "brun", "brune",
+           "blond", "blonde", "rose", "violet", "violette", "blanc", "blanche"}
+# Répétés exprès : onomatopées et tours figés.
+_ECHOES = {"là", "bof", "gna", "bla", "ha", "hé", "ho", "hi", "tss", "mmh", "chut", "non", "oui", "si", "très"}
+
+
+def _is_novel_false_positive(spell, tokens, text, error):
+    rule = error.get("sRuleId", "") or ""
+    start, end = error.get("nStart") or 0, error.get("nEnd") or 0
+    i = _token_at(tokens, start, end)
+    if i is None:
+        return False
+    if rule.startswith("doublon"):
+        # « bof bof », « ha ha ha »
+        words = [w.lower() for w in text[start:end].split()]
+        return bool(words) and words[0] in _ECHOES
+    if rule.startswith("g3__conf_c_est_était"):
+        # « Marthe, qui s'était prostrée » : un participe ou un adjectif suit, c'est bien « s'était ». La vraie
+        # confusion appelle un déterminant ou un adverbe (« s'était un beau jour »).
+        # Sans sujet devant (« S'était fini »), le doute reste.
+        j = i + 2
+        return start > 0 and not text[start].isupper() and _is_word(tokens, j) and _norm(tokens[j]) not in _DETERMINERS \
+            and _norm(tokens[j]).endswith(("é", "ée", "és", "ées", "i", "ie", "is", "ies", "u", "ue", "us", "ues"))
+    if error.get("sType") != "gn":
+        return False
+    # Le mot cité : les « garde-côte » ou « voleur » des passants. Un déterminant hors des guillemets n'accorde
+    # pas ce qu'ils citent — mais « ses « grandes amis » » a son adjectif dedans, et reste relevé.
+    k = start
+    while k > 0 and text[k - 1] in "\u00a0\u202f ":
+        k -= 1
+    if k > 0 and text[k - 1] in "«“":
+        k -= 1
+        while k > 0 and text[k - 1] in "\u00a0\u202f ,":
+            k -= 1
+        nominal = _is_word(tokens, i + 1) and any("N" in r or "A" in r for r in _word_readings(spell, tokens[i + 1])) \
+            and _norm(tokens[i + 1]) not in _PREPOSITIONS and _norm(tokens[i + 1]) not in _COORDINATIONS
+        if i > 0 and not nominal and k > 0 and text[k - 1].isalpha() and _norm_before(text, k) in _DETERMINERS:
+            return True
+    word = _norm(tokens[i])
+    following = _norm(tokens[i + 1]) if _is_word(tokens, i + 1) else ""
+    if word in _COLORS and following and following not in _COORDINATIONS and following not in _PREPOSITIONS \
+            and not following.endswith("ant") \
+            and any("N" in r or "A" in r for r in _word_readings(spell, tokens[i + 1])) \
+            and not any("p" in r for r in _word_readings(spell, tokens[i + 1])):
+        return True
+    # « tous et toutes », « Voisines et voisins » : les deux genres d'un même mot, reliés exprès.
+    for a, b in ((i - 2, i), (i, i + 2)):
+        if a >= 0 and _is_word(tokens, a) and _is_word(tokens, b) and _norm(tokens[a + 1]) in _COORDINATIONS \
+                and _same_word_two_genders(_norm(tokens[a]), _norm(tokens[b])):
+            return True
+    # « La voyant venir », « le sachant » : un pronom devant un participe présent.
+    for j in (i, i + 1):
+        if j > 0 and _is_word(tokens, j) and _norm(tokens[j]).endswith("ant") and _norm(tokens[j - 1]) in ("le", "la", "les", "l") \
+                and any("P" in r for r in _word_readings(spell, tokens[j])):
+            return True
+    # « du putain de sable », « bon sang » : des jurons, pas des groupes nominaux.
+    around = [_norm(tokens[j]) for j in range(max(0, i - 1), min(len(tokens), i + 3)) if _is_word(tokens, j)]
+    if "putain" in around and "de" in around:
+        return True
+    return word == "bon" and following == "sang"
+
+
+def _norm_before(text, k):
+    j = k
+    while j > 0 and text[j - 1].isalpha():
+        j -= 1
+    return text[j:k].lower()
+
+
+def _same_word_two_genders(a, b):
+    if a == b or a[:3] != b[:3]:
+        return False
+    if {a, b} == {"tous", "toutes"}:
+        return True
+    short, long = sorted((a.rstrip("s"), b.rstrip("s")), key=len)
+    return long in (short + "e", short + "ne", short + "le", short + "te") \
+        or (short.endswith("er") and long == short[:-2] + "ère") or (short.endswith("eur") and long[:-3] == short[:-3]) \
+        or (short.endswith("eur") and long == short[:-3] + "rice")
 
 
 # ------------------------------------------------------------ 1. l'accord

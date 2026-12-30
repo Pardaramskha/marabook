@@ -39,6 +39,16 @@ namespace Marabook.Tests
                 Expect(t, bridge, "J'ai envie de mangé une pomme.", "« envie de » n'est pas un nom d'apparence : infinitif attendu", "mangé");
                 Expect(t, bridge, "Il a essayé de mangé.", "« essayé de » : autre règle, intacte", "mangé");
                 Expect(t, bridge, "Les chat mange.", "l'accord ordinaire est toujours relevé", "chat");
+                // — Le roman (30/12) : ce qui se tait, et la faute voisine qui reste.
+                Expect(t, bridge, "Les passants lâchaient des « voleur », « bavard » et autres douceurs.", "le mot cité ne s'accorde pas avec le déterminant d'à côté");
+                Expect(t, bridge, "Elle présenta ses « grande amies » au public.", "un groupe entier entre guillemets : l'accord est toujours relevé", "grande");
+                Expect(t, bridge, "Marthe, qui s'était prostrée au fond de la barque, attendit.", "« s'était prostrée » n'est pas « c'était »");
+                Expect(t, bridge, "Elle portait des chemises rouge cramoisi.", "une couleur composée est invariable");
+                Expect(t, bridge, "Elle portait des chemises rouge.", "une couleur seule s'accorde", "rouge");
+                Expect(t, bridge, "Elle noua les rubans noir tombant sur l'épaule.", "un participe présent ne compose pas une couleur", "noir");
+                Expect(t, bridge, "Il a rapporté du putain de sable mouillé.", "un juron n'est pas un groupe nominal");
+                Expect(t, bridge, "Elle rit, bof bof, sans plus.", "une onomatopée se répète exprès");
+                Expect(t, bridge, "Il mangea mangea sa soupe.", "un vrai doublon est toujours relevé", "mangea mangea");
             }
             finally
             {
