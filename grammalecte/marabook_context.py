@@ -29,6 +29,7 @@
 #   contexte-imperatif        « Écoutes, Marthe » en tête de réplique
 #   contexte-courrait         « courrait », « mourrait » dans un récit au passé
 #   contexte-construction     enjoindre à, intimer à, répugner à, s'efforcer de
+#   contexte-lequel           « la table sur lequel » : le pronom ne s'accorde avec aucun nom
 #                             (« la salle, longue et voûtée, était éclairé »)
 #   contexte-sense-cense      « sensé » devant un infinitif
 #   contexte-ou               « ou » pour « où » après un mot de lieu ou de
@@ -732,6 +733,76 @@ def _constructions(t, errors):
                                  None if t.value(i + 2)[:1].lower() in "aeiouyhéèêâîôû" else "de"))
 
 
+# ------------------------------------------------------------ 1 quinquies. « lequel » et son nom (30/12)
+
+_LEQUEL = {"lequel": ("m", "s"), "laquelle": ("f", "s"), "lesquels": ("m", "p"), "lesquelles": ("f", "p"),
+           "auquel": ("m", "s"), "auxquels": ("m", "p"), "auxquelles": ("f", "p"),
+           "duquel": ("m", "s"), "desquels": ("m", "p"), "desquelles": ("f", "p")}
+_LEQUEL_FORMS = {("", "m", "s"): "lequel", ("", "f", "s"): "laquelle", ("", "m", "p"): "lesquels", ("", "f", "p"): "lesquelles",
+                 ("au", "m", "s"): "auquel", ("au", "f", "s"): "à laquelle", ("au", "m", "p"): "auxquels", ("au", "f", "p"): "auxquelles",
+                 ("du", "m", "s"): "duquel", ("du", "f", "s"): "de laquelle", ("du", "m", "p"): "desquels", ("du", "f", "p"): "desquelles"}
+_STAND_INS = {"celui", "celle", "ceux", "celles", "un", "une", "uns", "unes", "autre", "autres", "chacun", "chacune",
+              "plusieurs", "certains", "certaines", "quelqu", "personne", "tous", "toutes", "eux", "elles", "nous", "vous"}
+
+
+def _relative(t, errors):
+    """« la table sur lequel » : le pronom ne s'accorde avec AUCUN nom de la phrase avant lui. Le nom le plus
+    proche ne suffit pas (« la maison de mon père, dans laquelle… ») : au moindre nom possible, rien."""
+    for i in range(1, len(t)):
+        if not t.is_word(i):
+            continue
+        low = t.value(i).lower()
+        if low not in _LEQUEL:
+            continue
+        gender, number = _LEQUEL[low]
+        a, _ = _sentence_bounds(t, i)
+        if i - a < 2:
+            continue  # « Lequel veux-tu ? » : une question
+        if not (low[:2] in ("au", "du", "de") or (t.is_word(i - 1) and t.low(i - 1) in _PREPS)):
+            continue  # sans préposition : « lequel » interrogatif ou sujet, autre affaire
+        nearest = None
+        possible = False
+        for k in range(i - 1, a - 1, -1):
+            if not t.is_word(k):
+                continue
+            word = t.low(k)
+            readings = t.readings(k)
+            # « la », « sur », « en » ont une lecture de nom (la note, le sur) : des mots-outils ici.
+            if word in _STAND_INS:
+                possible = True
+                break
+            if word in _SING or word in _PLUR or word in _PREPS or word in _CLITICS or word in _COORD or len(word) < 3:
+                continue
+            if not readings or any(tag[:1] == "M" for _, tags, _ in readings for tag in tags):
+                possible = True  # un pronom, un mot inconnu, un nom propre : on ne sait pas
+                break
+            for _, tags, _ in readings:
+                if "N" not in tags:
+                    continue
+                g_ok = gender in tags or "e" in tags or not any(g in tags for g in ("m", "f", "e"))
+                n_ok = number in tags or "i" in tags or not any(x in tags for x in ("s", "p", "i"))
+                if g_ok and n_ok:
+                    possible = True
+                elif nearest is None and not _finite(t, k) and t.low(k) not in _PREPS:
+                    nearest = (k, tags)
+            if possible:
+                break
+        if possible or nearest is None:
+            continue
+        k, tags = nearest
+        # Le nom qui touche la préposition, Grammalecte le voit ; ici, celui qu'un adjectif, une incise ou
+        # un verbe en sépare (ce qu'il a déjà signalé n'est pas doublé, voir find).
+        g = "f" if "f" in tags else "m" if "m" in tags else None
+        n = "p" if "p" in tags else "s" if "s" in tags else None
+        if g is None or n is None:
+            continue
+        base = "au" if low[:2] == "au" else "du" if low[:2] in ("du", "de") else ""
+        fixed = _LEQUEL_FORMS[(base, g, n)]
+        errors.append(_error(t, i, "contexte-lequel",
+                             "« " + t.value(i) + " » ne s'accorde avec aucun nom de la phrase ; il reprend sans doute « "
+                             + t.value(k) + " » : « " + fixed + " ».", fixed))
+
+
 # ------------------------------------------------------------ 2. le mode
 
 def _subject_end(t, i):
@@ -1020,14 +1091,14 @@ def _ou(t, starts, errors):
 RULES = ("contexte-sujet-verbe", "contexte-sujets-coordonnes", "contexte-sujet-inverse", "contexte-mode",
          "contexte-participe-que", "contexte-attribut", "contexte-groupe-nu", "contexte-sense-cense", "contexte-ou",
          "contexte-futur-conditionnel", "contexte-subjonctif-imparfait", "contexte-imperatif", "contexte-courrait",
-         "contexte-construction")
+         "contexte-construction", "contexte-lequel")
 
 # L'option de Grammalecte dont chaque règle dépend : éteinte par l'auteur, la règle se tait aussi.
 _OPTION = {"contexte-sujet-verbe": "conj", "contexte-sujet-inverse": "conj", "contexte-mode": "vmode",
            "contexte-participe-que": "ppas", "contexte-attribut": "ppas", "contexte-sense-cense": "conf",
            "contexte-ou": "conf", "contexte-sujets-coordonnes": "conj", "contexte-groupe-nu": "gn",
            "contexte-futur-conditionnel": "conj", "contexte-subjonctif-imparfait": "vmode", "contexte-imperatif": "imp",
-           "contexte-courrait": "conj", "contexte-construction": "conf"}
+           "contexte-courrait": "conj", "contexte-construction": "conf", "contexte-lequel": "gn"}
 
 
 def find(spell, tokenizer, text, existing, options=None):
@@ -1060,6 +1131,7 @@ def find(spell, tokenizer, text, existing, options=None):
     _imperative(t, starts, errors)
     _double_r(t, errors)
     _constructions(t, errors)
+    _relative(t, errors)
     _sense(t, errors)
     _ou(t, set(starts), errors)
     kept = []
@@ -1260,6 +1332,28 @@ RIGHT = {
         "Il le pria de sortir.",
         "Il la supplia de rester.",
         "Il lui ordonna de se taire.",
+    ],
+    "contexte-lequel": [
+        "La table sur laquelle il écrivait était bancale.",
+        "La maison de mon père, dans laquelle j'ai grandi, est vendue.",
+        "Le fils de la voisine, avec lequel il jouait, partit.",
+        "Lequel veux-tu ?",
+        "Les amis sur lesquels il comptait vinrent.",
+        "Les lettres auxquelles il répondit étaient brèves.",
+        "Le port auquel il pensait était loin.",
+        "La rive du fleuve, le long duquel il marchait, brillait.",
+        "Il ne savait pas laquelle choisir.",
+        "Les raisons pour lesquelles il partit restent obscures.",
+        "Marthe, sans laquelle rien n'était possible, sourit.",
+        "Ceux avec lesquels il vivait se taisaient.",
+        "La chambre et le salon, entre lesquels il hésitait, étaient clairs.",
+        "Une de celles auxquelles il tenait.",
+        "Les mains de l'homme, dans lesquelles brillait une clé, tremblaient.",
+        "Le toit de la grange sous lequel ils dormaient fuyait.",
+        "Il vit deux portes, dont l'une par laquelle il était entré.",
+        "Les gens du village parmi lesquels il vivait l'aimaient.",
+        "La ville près de laquelle il campait dormait.",
+        "C'est la raison pour laquelle il vint.",
     ],
     "contexte-sujet-inverse": [
         "Il vit la barque d'où dépassaient deux avirons.",
@@ -1479,6 +1573,11 @@ WRONG = {
         ("Il les intima de sortir.", "les intima"),
         ("Il répugnait de mentir.", "de"),
         ("Elle s'efforçait à sourire.", "à"),
+    ],
+    "contexte-lequel": [
+        ("La table ronde et basse sur lequel il écrivait était bancale.", "lequel"),
+        ("La lettre, écrite la veille, dans lequel il avouait tout, brûla.", "lequel"),
+        ("Les lettres, très brèves, auxquels il répondit, sont perdues.", "auxquels"),
     ],
     "contexte-sense-cense": [
         ("Ils sont sensés le savoir.", "sensés"),

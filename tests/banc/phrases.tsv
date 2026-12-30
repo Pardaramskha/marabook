@@ -198,6 +198,49 @@ Il voulait entrer en contact avec elle.	rien
 Il voulait rentrer en ville avant la nuit.	rien
 Il rentra en contact avec eux.	locution-entra-en-contact
 Il resta en contact avec eux.	rien
+Elle rentra seine et sauve.	locution-saine-et-sauve
+Elle rentra saine et sauve.	rien
+Ils pêchaient à la seine et sauvaient leurs filets.	rien
+Il rentra sein et sauf.	locution-sain-et-sauf
+Il rentra sain et sauf.	rien
+Il prit les rennes de la maison.	locution-renes
+Il prit les rênes de la maison.	rien
+Les rennes couraient dans la neige.	rien
+Il tenait les rennes de son traîneau.	rien
+Elle nourrissait les rennes du troupeau.	rien
+Il lâcha les rennes d'un coup.	locution-renes
+Il portait un tablier tâché de sang.	locution-tache-de
+Il portait un tablier taché de sang.	rien
+Il avait tâché de comprendre.	rien
+Il tâchait de sourire.	rien
+Une nappe tâchée de vin couvrait la table.	locution-tachee-de
+Une nappe tachée de vin couvrait la table.	rien
+Des doigts tâchés d'encre.	locution-taches
+Des doigts tachés d'encre.	rien
+Une tâche de sang marquait le drap.	locution-tache-de
+Une tache de sang marquait le drap.	rien
+La tâche de chacun était fixée.	rien
+Il avait pour tâche de garder la porte.	rien
+Elle avait des tâches de rousseur.	locution-taches-de
+Elle avait des taches de rousseur.	rien
+Les tâches de la journée l'attendaient.	rien
+On le prit en flagrant délis.	locution-en-flagrant-delit
+On le prit en flagrant délit.	rien
+Peut être viendra-t-il demain.	locution-peut-etre
+Peut-être viendra-t-il demain.	rien
+Cela peut être long.	rien
+Il peut être fier de lui.	rien
+Il veillait à son bien être.	locution-bien-etre
+Il veillait à son bien-être.	rien
+Il voulait bien être de la fête.	rien
+Ce bien, être seul à l'avoir lui plaisait.	rien
+Son mal être se voyait.	locution-mal-etre
+Son mal-être se voyait.	rien
+Il pouvait mal être compris.	rien
+Pour ça part, elle se taisait.	locution-sa-part
+Pour sa part, elle se taisait.	rien
+C'est pour ça, part vite.	rien
+Il fit sa part du travail.	rien
 Ils se retrouvèrent nez-à-nez devant la boulangerie.	locution-nez-a-nez
 Ils se retrouvèrent nez à nez devant la boulangerie.	rien
 Le brouillard se levait petit-à-petit sur la vallée.	locution-petit-a-petit
@@ -581,6 +624,9 @@ Il l'enjoignit de se taire.	contexte-construction	enjoindre à quelqu'un
 Il lui enjoignit de se taire.	rien
 Il répugnait de mentir.	contexte-construction	répugner à
 Il lui répugnait de mentir.	rien
+La lettre, écrite la veille, dans lequel il avouait tout, brûla.	contexte-lequel	aucun nom masculin avant lui
+La table sur laquelle il écrivait était bancale.	rien
+Le fils de la voisine, avec lequel il jouait, partit.	rien	un nom plus loin s'accorde
 La preuve qu'il m'a vu est là.	rien	« que » ne reprend pas « la preuve »
 La salle, longue et voûtée, était éclairé.	contexte-attribut	l'attribut va avec « la salle »
 La salle, longue et voûtée, était éclairée.	rien

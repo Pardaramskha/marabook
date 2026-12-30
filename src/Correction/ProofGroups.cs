@@ -176,7 +176,7 @@ namespace Marabook.Correction
             { "contexte-mode", "Mode après la conjonction" }, { "contexte-participe-que", "Participe et « que » placé devant" },
             { "contexte-attribut", "Attribut loin de son nom" }, { "contexte-sujets-coordonnes", "Deux sujets, verbe au singulier" }, { "contexte-groupe-nu", "Accord d'un groupe sans déterminant" },
             { "contexte-futur-conditionnel", "Futur pour conditionnel" }, { "contexte-subjonctif-imparfait", "Subjonctif imparfait sans accent" }, { "contexte-imperatif", "Impératif en -es" },
-            { "contexte-courrait", "« Courrait » ou « courait »" }, { "contexte-construction", "Construction du verbe" }, { "contexte-sense-cense", "« Sensé » ou « censé »" }, { "contexte-ou", "« Ou » ou « où »" }
+            { "contexte-courrait", "« Courrait » ou « courait »" }, { "contexte-construction", "Construction du verbe" }, { "contexte-lequel", "« Lequel » et son nom" }, { "contexte-sense-cense", "« Sensé » ou « censé »" }, { "contexte-ou", "« Ou » ou « où »" }
         };
 
         /// <summary>Le nom d'une règle pour l'auteur (celui du panneau), ou null si elle n'en a pas.</summary>

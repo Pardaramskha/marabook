@@ -61,6 +61,8 @@ namespace Marabook.Tests
                 Expect(t, bridge, "Il savait qu'il mourrait bientôt.", "…le futur dans le passé, rien");
                 Expect(t, bridge, "Il l'enjoignit de se taire.", "enjoindre à quelqu'un", "contexte-construction:l'enjoignit");
                 Expect(t, bridge, "Il lui répugnait de mentir.", "…« il lui répugne de » est juste");
+                Expect(t, bridge, "La lettre, écrite la veille, dans lequel il avouait tout, brûla.", "« lequel » sans nom masculin devant lui", "contexte-lequel:lequel");
+                Expect(t, bridge, "La maison de mon père, dans laquelle j'ai grandi, est vendue.", "…un nom plus loin s'accorde : rien");
                 // Les deux accords existent, le sujet est ailleurs : rien.
                 Expect(t, bridge, "La plupart des lampes s'allumaient.", "« la plupart des » : les deux accords existent");
                 Expect(t, bridge, "Une foule de gens attendait.", "« une foule de gens attendait »");
