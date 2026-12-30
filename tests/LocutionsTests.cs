@@ -21,6 +21,7 @@ namespace Marabook.Tests
             Hyphens(t);
             YesNo(t);
             Checker(t);
+            Vocatives(t);
             OneFaultOneAlert(t);
             Speed(t);
         }
@@ -254,6 +255,39 @@ namespace Marabook.Tests
                 document.Paragraphs.Add(paragraph);
             }
             return document;
+        }
+
+        /// <summary>La virgule d'apostrophe (30/12) : vingt phrases justes d'abord, puis les fautives.</summary>
+        private static void Vocatives(Harness t)
+        {
+            var names = RepetitionChecker.NameSet(new[] { "Marthe", "Odalric Vannier", "la Capitainerie" });
+            var right = new[]
+            {
+                "— Désolée, Marthe.", "— C'est pas Marthe qui l'a dit.", "— Merci Marthe pour le pain.", "— Regarde Marthe !", "— Écoute Odalric, il a raison.",
+                "— Pardon, Odalric, je sors.", "— Allez, ma grande !", "Désolée Marthe sortit sans un mot.", "Il dit merci Marthe.", "— Bonjour madame.",
+                "— Merci Fulbert.", "— J'ai vu Marthe.", "— Dis-le à Odalric.", "— Bien sûr que Marthe viendra.", "— Tiens, voilà Odalric.",
+                "— Allez mon garçon de course au port.", "— Merci, Odalric Vannier.", "— Marthe, pardon.", "— Non Marthe ne viendra pas.", "— Bonsoir à Marthe."
+            };
+            var wrongRight = 0;
+            foreach (var text in right)
+                if (SmallSigns.Find(text, names).Exists(delegate(Finding f) { return f.RuleId == SmallSigns.RuleVocative; })) { wrongRight++; t.Check(false, "phrase juste relevée : " + text); }
+            t.Equal(0, wrongRight, "vingt phrases justes : aucune virgule d'apostrophe réclamée");
+            t.Equal("— Désolée, Marthe.", FixSigns("— Désolée Marthe.", names), "après un mot de politesse, devant la fin de la réplique");
+            t.Equal("— Pardon, Odalric, je sors.", FixSigns("— Pardon Odalric, je sors.", names), "…devant une virgule");
+            t.Equal("— Allez, ma grande !", FixSigns("— Allez ma grande !", names), "« ma grande » : une apostrophe sans nom propre");
+            t.Equal("« Merci, Odalric Vannier ! » dit-elle.", FixSigns("« Merci Odalric Vannier ! » dit-elle.", names), "entre guillemets, un nom en deux mots");
+            t.Equal("— Oui, merci, Marthe.", FixSigns("— Oui, merci Marthe.", names), "après une virgule");
+            t.Equal("— Au revoir, Marthe.", FixSigns("— Au revoir Marthe.", names), "« au revoir »");
+            t.Equal("— Désolée Marthe.", FixSigns("— Désolée Marthe.", null), "sans les noms du projet, rien");
+            t.Equal("Virgule avant le nom de la personne à qui l'on parle", Locutions.RuleLabel(SmallSigns.RuleVocative), "la règle a un nom");
+        }
+
+        private static string FixSigns(string text, ICollection<string> names)
+        {
+            var findings = SmallSigns.Find(text, names);
+            for (var i = findings.Count - 1; i >= 0; i--)
+                text = text.Substring(0, findings[i].Start) + findings[i].Suggestions[0] + text.Substring(findings[i].Start + findings[i].Length);
+            return text;
         }
 
         private static void Checker(Harness t)

@@ -330,7 +330,91 @@ namespace Marabook.Correction
         public const string RuleCestCe = "signe-cest-ce-que";
         public const string RuleYesNo = "signe-virgule-oui-non";
 
-        public static readonly string[] Rules = { RuleEuphonic, RuleDoubled, RuleHyphen, RuleCestCe, RuleYesNo };
+        public const string RuleVocative = "signe-virgule-apostrophe";
+
+        public static readonly string[] Rules = { RuleEuphonic, RuleDoubled, RuleHyphen, RuleCestCe, RuleYesNo, RuleVocative };
+
+        // Les mots qui interpellent sans rien régir : après eux, un nom est une apostrophe (30/12). Les verbes
+        // qui prennent un complément (« Regarde Marthe ! », « Écoute Odalric ») n'y sont pas.
+        private static readonly HashSet<string> Callers = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "désolé", "désolée", "désolés", "désolées", "pardon", "merci", "bonjour", "bonsoir", "salut", "allez", "allons", "tiens", "tenez",
+            "voyons", "adieu", "bravo", "courage", "vite", "doucement", "enfin", "entendu", "d'accord", "hé", "oh", "ah", "eh", "dis", "dites",
+            "viens", "venez", "oui", "non", "si", "bien", "bon", "alors", "silence", "attention", "revoir", "nuit", "sûr", "plaît", "excuse-moi", "excusez-moi"
+        };
+
+        // « ma grande », « mon vieux » : une apostrophe sans nom propre.
+        private static readonly HashSet<string> Endearments = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "grande", "grand", "vieux", "vieille", "ami", "amie", "amis", "chéri", "chérie", "petit", "petite", "petits", "fils", "fille", "garçon",
+            "cher", "chère", "belle", "beau", "frère", "sœur", "gars", "pote", "cœur", "amour", "ange", "enfant", "enfants", "bonhomme", "lapin", "puce"
+        };
+
+
+        private static int WordEnd(string text, int at)
+        {
+            while (at < text.Length && (char.IsLetter(text[at]) || ((text[at] == '-' || text[at] == '\'' || text[at] == '\u2019') && at + 1 < text.Length && char.IsLetter(text[at + 1])))) at++;
+            return at;
+        }
+
+        /// <summary>LA VIRGULE D'APOSTROPHE (30/12) : « Désolée Marthe. », « Allez ma grande ! », « Pardon Odalric, je
+        /// sors. » En dialogue seulement ; après un mot qui interpelle, lui-même en tête de phrase ou après une
+        /// virgule ; devant un nom du projet (fiches, dictionnaire) ou « mon vieux », « ma grande » ; et ce nom
+        /// suivi d'une ponctuation ou de la fin. « C'est pas Marthe qui l'a dit » ne remplit aucune de ces
+        /// conditions. names : les clés pliées de RepetitionChecker.NameSet.</summary>
+        public static void Vocatives(string text, ICollection<string> names, List<Finding> findings)
+        {
+            if (string.IsNullOrEmpty(text) || text.IndexOf(' ') < 0) return;
+            var line = Typography.IsDialogueLine(text);
+            var depth = 0;
+            for (var i = 0; i < text.Length; i++)
+            {
+                var c = text[i];
+                if (c == '«' || c == '\u201C') { depth++; continue; }
+                if (c == '»' || c == '\u201D') { if (depth > 0) depth--; continue; }
+                if (!char.IsLetter(c) || (i > 0 && (char.IsLetter(text[i - 1]) || text[i - 1] == '-' || text[i - 1] == '\'' || text[i - 1] == '\u2019'))) continue;
+                if (!line && depth == 0) { i = WordEnd(text, i) - 1; continue; }
+                // Le mot qui interpelle ouvre la phrase, ou suit une virgule.
+                var before = i - 1;
+                while (before >= 0 && IsSpace(text[before])) before--;
+                var opens = before < 0 || ".!?…,—–-«\u201C:".IndexOf(text[before]) >= 0;
+                var end = WordEnd(text, i);
+                var word = text.Substring(i, end - i).ToLowerInvariant().Replace('\u2019', '\'');
+                if (!Callers.Contains(word)) { i = end - 1; continue; }
+                // « au revoir », « bonne nuit », « bien sûr », « s'il te plaît » : le dernier mot porte la règle.
+                if (!opens && !(word == "revoir" || word == "nuit" || word == "sûr" || word == "plaît")) { i = end - 1; continue; }
+                if (end >= text.Length || !IsSpace(text[end]) || end + 1 >= text.Length) { i = end - 1; continue; }
+                var target = end + 1;
+                var after = -1;
+                var lower = WordEnd(text, target) > target ? text.Substring(target, WordEnd(text, target) - target).ToLowerInvariant() : "";
+                if ((lower == "mon" || lower == "ma" || lower == "mes") && target + lower.Length < text.Length && IsSpace(text[target + lower.Length]))
+                {
+                    var noun = target + lower.Length + 1;
+                    var nounEnd = WordEnd(text, noun);
+                    if (nounEnd > noun && Endearments.Contains(text.Substring(noun, nounEnd - noun).ToLowerInvariant())) after = nounEnd;
+                }
+                else if (names != null && char.IsUpper(text[target]))
+                {
+                    // Un nom du projet, en un ou plusieurs mots (« Odalric Vannier »).
+                    var at = target;
+                    while (at < text.Length && char.IsUpper(text[at]))
+                    {
+                        var nameEnd = WordEnd(text, at);
+                        if (!names.Contains(FrenchTokenizer.Fold(text.Substring(at, nameEnd - at)))) { after = -1; break; }
+                        after = nameEnd;
+                        if (nameEnd < text.Length && IsSpace(text[nameEnd]) && nameEnd + 1 < text.Length && char.IsUpper(text[nameEnd + 1])) at = nameEnd + 1;
+                        else break;
+                    }
+                }
+                if (after < 0) { i = end - 1; continue; }
+                var next = after;
+                while (next < text.Length && IsSpace(text[next])) next++;
+                if (next < text.Length && ",.!?…»\u201D;".IndexOf(text[next]) < 0) { i = end - 1; continue; }
+                findings.Add(Make(RuleVocative, end, 1, ", ", "Virgule avant « " + text.Substring(target, after - target) + " »",
+                    "Le nom de la personne à qui l'on parle se détache par une virgule : « Désolée, Marthe. »"));
+                i = after - 1;
+            }
+        }
 
         public static string Label(string rule)
         {
@@ -341,6 +425,7 @@ namespace Marabook.Correction
                 case RuleHyphen: return "Trait d'union de l'inversion ou de l'impératif";
                 case RuleCestCe: return "« C'est-ce que »";
                 case RuleYesNo: return "Virgule après « oui » ou « non »";
+                case RuleVocative: return "Virgule avant le nom de la personne à qui l'on parle";
                 default: return null;
             }
         }
@@ -474,10 +559,14 @@ namespace Marabook.Correction
             return "-T-";
         }
 
-        public static List<Finding> Find(string text)
+        public static List<Finding> Find(string text) { return Find(text, null); }
+
+        /// <summary>names : les noms propres du projet (clés pliées), pour la virgule d'apostrophe ; null = aucun.</summary>
+        public static List<Finding> Find(string text, ICollection<string> names)
         {
             var findings = new List<Finding>();
             if (string.IsNullOrEmpty(text)) return findings;
+            Vocatives(text, names, findings);
             var hasHyphen = text.IndexOf('-') >= 0;
             const string euphonic = "Entre un verbe fini par une voyelle et « il », « elle » ou « on », le « t » s'écrit entre deux traits d'union : « demanda-t-elle ». Après un verbe fini par t ou d, il n'y en a pas : « fit-il ».";
 
@@ -596,6 +685,10 @@ namespace Marabook.Correction
         /// <summary>La liste des locutions. Par défaut, celle livrée (dict/locutions-fr.tsv).</summary>
         public Locutions List;
 
+        /// <summary>Les noms propres du projet (clés pliées, RepetitionChecker.NameSet) : la virgule d'apostrophe
+        /// en a besoin. Lus à chaque paragraphe vérifié.</summary>
+        public Func<ICollection<string>> Names;
+
         public string Id { get { return CheckerId; } }
         public string Label { get { return "Locutions et petits signes"; } }
         public FindingCategory Category { get { return FindingCategory.Grammar; } }
@@ -610,7 +703,7 @@ namespace Marabook.Correction
         {
             var text = PivotEdit.FlatText(paragraph);
             var findings = (List ?? Locutions.Default).Find(text);
-            var signs = SmallSigns.Find(text);
+            var signs = SmallSigns.Find(text, Names != null ? Names() : null);
             // Une locution et un petit signe sur le même passage : la locution parle.
             foreach (var sign in signs)
             {
