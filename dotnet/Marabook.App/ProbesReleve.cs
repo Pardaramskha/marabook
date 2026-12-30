@@ -124,8 +124,10 @@ namespace Marabook.App
                 shell.Binder.SelectItem(book.Id, true);
                 for (var i = 0; i < 3; i++) await Settle();
                 var compose = shell.BookViewForProbe.ComposeText;
-                foreach (var text in texts) { points.AddRange(PrintCheck.RunText(text, project, compose)); await Settle(); }
+                var pageCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var text in texts) { points.AddRange(PrintCheck.RunText(text, project, compose, pageCounts)); await Settle(); }
                 points.AddRange(PrintCheck.ScanLegal(book, texts));
+                points.AddRange(PrintCheck.ScanBook(book, project, texts, pageCounts));
             }
             catch (Exception error) { missing.Add("Le contrôle avant impression a échoué : " + error.GetType().Name + "."); }
             var print = new StringBuilder("niveau\tcontrole\tecrit\tpage_dans_l_ecrit\tconstat\tconseil\tdeja_ecarte\n");
