@@ -289,6 +289,7 @@ namespace Marabook.App
         /// ici : la sonde attend sa condition avec ProbeUntil.</summary>
         private static async Task Settle()
         {
+            if (Restful) await Task.Delay(120);
             var started = System.Diagnostics.Stopwatch.GetTimestamp();
             _settles++;
             // La garde ne passe pas par Task.Delay : sous Windows, la minuterie du système arrondit toute
@@ -324,9 +325,18 @@ namespace Marabook.App
         /// Aussi le Settle() des essais de modules, écrits contre ce délai.</summary>
         internal static async Task Rest()
         {
-            await Task.Delay(120);
+            if (!Restful) await Task.Delay(120);
             await Settle();
         }
+
+        /// <summary>Les cibles qui mesurent une durée (frappe dans un gros écrit, image du globe animé) : leurs
+        /// seuils ont été réglés quand chaque Settle() valait 120 ms de temps mort, et toute leur préparation
+        /// (ouverture d'un écrit de 250 pages, pagination, capture du jour) finissait pendant ces temps morts.
+        /// Sans eux, on mesure la préparation : macOS Intel passait de 20 à 75 ms par frappe, macOS arm64 de
+        /// quelques millisecondes à 180 par image (essais à blanc du 30/12). Elles gardent donc l'ancien repos.
+        /// tools/sonde.ps1 les joue seules, pour la même raison.</summary>
+        internal static readonly HashSet<string> MeasuringTargets = new HashSet<string> { "dette", "cartes" };
+        internal static bool Restful;
 
         private static MainWindow _frameSource;
 

@@ -141,6 +141,8 @@ namespace Marabook.App
                 int settlesBefore = _settles, checksBefore = _checks;
                 var waitedBefore = SettleSeconds;
                 // Une exception dans une cible est UN échec : les cibles suivantes se jouent quand même.
+                // Une cible qui MESURE une durée garde partout le repos d'avant le lot S (voir Probes.Restful).
+                Restful = MeasuringTargets.Contains(target.Key);
                 try { await target.Run(shell); }
                 catch (Exception error)
                 {
