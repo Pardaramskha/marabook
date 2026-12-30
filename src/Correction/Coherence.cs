@@ -1,0 +1,484 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace Marabook.Correction
+{
+    /// <summary>Un écrit tel que la cohérence le lit : ses paragraphes, à plat.</summary>
+    public sealed class CoherenceText
+    {
+        public string Id = "";
+        public string Title = "";
+        public IList<string> Paragraphs = new List<string>();
+    }
+
+    /// <summary>Un passage d'une graphie.</summary>
+    public sealed class CoherencePassage
+    {
+        public string ItemId = "";
+        public string ItemTitle = "";
+        public int Paragraph, Start, Length;
+        public string Text = "";
+        public string Excerpt = "";
+        public int ExcerptStart;
+    }
+
+    /// <summary>Une graphie d'une paire : sa forme, ses passages.</summary>
+    public sealed class CoherenceForm
+    {
+        public string Form = "";
+        public List<CoherencePassage> Passages = new List<CoherencePassage>();
+        public int Count { get { return Passages.Count; } }
+        /// <summary>Une fiche du projet porte ce nom : elle fait autorité.</summary>
+        public bool HasSheet;
+    }
+
+    /// <summary>Deux graphies d'un même mot dans le livre.</summary>
+    public sealed class CoherencePair
+    {
+        public string Family = "";
+        public CoherenceForm A, B; // A : la graphie courante (ou celle de la fiche)
+        /// <summary>Faux quand les deux graphies sont presque aussi fréquentes et qu'aucune fiche ne tranche :
+        /// pas de sens imposé, « Voir les passages ».</summary>
+        public bool Directed;
+        public string Key = "";
+    }
+
+    /// <summary>LA COHÉRENCE DU LIVRE (2.2.0, lot 6) : le livre comparé à lui-même. Quatre familles —
+    /// capitale (« la Capitainerie » / « la capitainerie »), trait d'union (« porte-clés » / « porte clés »),
+    /// accent (« Almérine » / « Almerine »), nom voisin (« Tassegrain » / « Tasegrain »). Jamais d'ondulé
+    /// dans le texte : des paires, leurs comptes, leurs passages.
+    ///
+    /// Ce qui n'est PAS une incohérence et ne se montre pas : les mots tout en capitales, les titres, les
+    /// débuts de phrase, de réplique ou de citation ; les vraies paires de la langue (« sur » et « sûr ») ;
+    /// le nom de peuple et son adjectif ; le singulier et le pluriel, le masculin et le féminin, les formes
+    /// d'un même verbe ; deux vrais prénoms proches quand chacun est fréquent ou a sa fiche ; « Capitaine
+    /// Marthe » (un titre devant un nom) à côté du « capitaine ».</summary>
+    public static class Coherence
+    {
+        public const string FamilyCapital = "capitale", FamilyHyphen = "trait-union", FamilyAccent = "accent", FamilyName = "nom-voisin";
+
+        public static string FamilyLabel(string family)
+        {
+            switch (family)
+            {
+                case FamilyCapital: return "Capitale";
+                case FamilyHyphen: return "Trait d'union";
+                case FamilyAccent: return "Accent";
+                case FamilyName: return "Nom voisin";
+                default: return family;
+            }
+        }
+
+        /// <summary>Ce que le moteur demande au dictionnaire. Sans lui (null), il fait sans.</summary>
+        public sealed class Knowledge
+        {
+            /// <summary>Le dictionnaire accepte-t-il cette forme ?</summary>
+            public Func<string, bool> Known;
+            /// <summary>Les noms des fiches du projet.</summary>
+            public ICollection<string> Sheets;
+            /// <summary>Les paires que l'auteur a choisi de garder (CoherencePair.Key).</summary>
+            public ICollection<string> Kept;
+        }
+
+        private sealed class Occurrence
+        {
+            public CoherenceText Text;
+            public int Paragraph, Start, Length;
+            public bool Head;       // début de phrase, de réplique, de citation
+            public bool BeforeName; // suivi d'un mot à capitale : « Capitaine Marthe »
+            public bool Determined; // après un déterminant ou une préposition : « la Capitainerie », « vers la Brume »
+            public bool Title;      // dans un titre
+        }
+
+        private sealed class Word
+        {
+            public string Form = "";
+            public List<Occurrence> All = new List<Occurrence>();
+            public int Inside; // hors début de phrase, hors titre
+        }
+
+        // Les vraies paires de la langue, aux accents près, quand le dictionnaire manque pour le dire.
+        private static readonly HashSet<string> TruePairs = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "sur", "fut", "a", "ou", "la", "du", "des", "cote", "tache", "mur", "pecheur", "peche", "pres", "mais", "ca", "eut", "cru", "du", "foret", "jeune", "matin",
+            "boite", "sale", "roder", "haler", "colon", "notre", "votre", "chasse", "pate", "bailler", "tacher", "pecher", "marche", "passe", "arrive", "ferme", "porte",
+            "reste", "entre", "donne", "parle", "regarde", "aime", "trouve", "pense", "leve", "eleve", "releve", "acheve", "creve", "mene", "pese", "seme", "gene"
+        };
+
+        // Les graphies que l'orthographe de 1990 a doublées : les deux sont au dictionnaire, et c'est bien
+        // une incohérence d'en mêler deux dans un livre.
+        private static readonly HashSet<string> Variants = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "evenement", "evenements", "evenementiel", "reglementaire", "reglementaires", "reglementation", "allegement", "cremerie", "secheresse", "celeri",
+            "allegrement", "empietement", "assechement", "abregement"
+        };
+
+        private static readonly HashSet<string> Enclitics = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "il", "elle", "on", "je", "tu", "nous", "vous", "ils", "elles", "ce", "moi", "toi", "le", "la", "les", "lui", "leur", "y", "en", "t", "là", "ci", "même", "mêmes", "être"
+        };
+
+        private static readonly string[] Demonyms = { "ais", "aise", "aises", "ois", "oise", "oises", "ien", "iens", "ienne", "iennes", "éen", "éens", "éenne", "éennes", "and", "ands", "ande", "andes" };
+
+        private static bool IsWordChar(char c) { return char.IsLetter(c) || c == '-'; }
+
+        public static string Bare(string word)
+        {
+            var decomposed = word.ToLowerInvariant().Normalize(NormalizationForm.FormD);
+            var bare = new StringBuilder();
+            foreach (var c in decomposed)
+                if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) bare.Append(c);
+            return bare.ToString();
+        }
+
+        private static bool AllCaps(string word)
+        {
+            var letters = 0;
+            foreach (var c in word)
+                if (char.IsLetter(c)) { letters++; if (!char.IsUpper(c)) return false; }
+            return letters > 1;
+        }
+
+        private static bool Capitalized(string word)
+        {
+            if (word.Length < 2 || !char.IsUpper(word[0])) return false;
+            for (var i = 1; i < word.Length; i++) if (char.IsUpper(word[i])) return false;
+            return true;
+        }
+
+        /// <summary>Un paragraphe court et sans ponctuation de fin : un titre.</summary>
+        private static bool LooksLikeTitle(string text)
+        {
+            var trimmed = text.TrimEnd();
+            if (trimmed.Length == 0 || trimmed.Length > 70) return false;
+            var last = trimmed[trimmed.Length - 1];
+            return char.IsLetterOrDigit(last);
+        }
+
+        private static readonly HashSet<string> Determiners = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "le", "la", "les", "un", "une", "des", "du", "de", "au", "aux", "ce", "cet", "cette", "ces", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses",
+            "notre", "nos", "votre", "vos", "leur", "leurs", "à", "en", "chez", "vers", "par", "pour", "avec", "sur", "sous", "dans", "devant", "derrière", "contre", "sans"
+        };
+
+        /// <summary>Le mot vient-il après un déterminant, une préposition ou une élision (« l'Ordre ») ?</summary>
+        private static bool AfterDeterminer(string text, int start)
+        {
+            if (start <= 0) return false;
+            if (text[start - 1] == '\'' || text[start - 1] == '\u2019') return true;
+            var end = start - 1;
+            if (text[end] != ' ' && text[end] != '\u00A0') return false;
+            var from = end;
+            while (from > 0 && char.IsLetter(text[from - 1])) from--;
+            return from < end && Determiners.Contains(text.Substring(from, end - from).ToLowerInvariant());
+        }
+
+        private static bool StartsHere(string text, int start)
+        {
+            var at = start - 1;
+            while (at >= 0 && char.IsWhiteSpace(text[at])) at--;
+            if (at < 0) return true;
+            // Une réplique, une citation, une parenthèse s'ouvre ici : la capitale ne dit rien.
+            if (text[at] == '«' || text[at] == '"' || text[at] == '“' || text[at] == '—' || text[at] == '–' || text[at] == '(') return true;
+            if (text[at] == '-' && (at == 0 || char.IsWhiteSpace(text[at - 1]))) return true;
+            var before = text[at];
+            return before == '.' || before == '!' || before == '?' || before == '…' || before == ':' || before == '»' || before == '”';
+        }
+
+        /// <summary>Les paires du livre, les plus fréquentes d'abord.</summary>
+        public static List<CoherencePair> Find(IList<CoherenceText> texts, Knowledge knowledge)
+        {
+            knowledge = knowledge ?? new Knowledge();
+            var words = new Dictionary<string, Word>(StringComparer.Ordinal);
+            foreach (var text in texts)
+                for (var p = 0; p < text.Paragraphs.Count; p++)
+                    Read(text, p, text.Paragraphs[p] ?? "", words, null, null);
+            // Les suites de deux mots, pour le trait d'union (« porte clés ») : seules celles qu'un mot à
+            // trait d'union du livre appelle sont relevées, en une seconde lecture.
+            var wanted = new HashSet<string>(StringComparer.Ordinal);
+            var byLower = new Dictionary<string, List<Word>>(StringComparer.Ordinal);
+            foreach (var word in words.Values)
+            {
+                var cut = word.Form.IndexOf('-');
+                if (cut > 0 && cut == word.Form.LastIndexOf('-'))
+                    wanted.Add(word.Form.Substring(0, cut).ToLowerInvariant() + " " + word.Form.Substring(cut + 1).ToLowerInvariant());
+                List<Word> same;
+                var lowerForm = word.Form.ToLowerInvariant();
+                if (!byLower.TryGetValue(lowerForm, out same)) byLower[lowerForm] = same = new List<Word>();
+                same.Add(word);
+            }
+            var bigrams = new Dictionary<string, Word>(StringComparer.Ordinal);
+            if (wanted.Count > 0)
+                foreach (var text in texts)
+                    for (var p = 0; p < text.Paragraphs.Count; p++)
+                        Read(text, p, text.Paragraphs[p] ?? "", null, bigrams, wanted);
+
+            var sheets = new HashSet<string>(StringComparer.Ordinal);
+            if (knowledge.Sheets != null)
+                foreach (var name in knowledge.Sheets)
+                    if (!string.IsNullOrEmpty(name))
+                    {
+                        sheets.Add(name);
+                        // « Almérine Vaubert » : chaque mot du nom compte.
+                        foreach (var part in name.Split(' ', '\u00A0')) if (part.Length > 1) sheets.Add(part);
+                    }
+            var pairs = new List<CoherencePair>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            // ---- par forme nue : capitale et accent
+            var byBare = new Dictionary<string, List<Word>>(StringComparer.Ordinal);
+            foreach (var word in words.Values)
+            {
+                if (word.Form.Length < 3 || AllCaps(word.Form) || word.Form.IndexOf('-') >= 0) continue;
+                var bare = Bare(word.Form);
+                List<Word> list;
+                if (!byBare.TryGetValue(bare, out list)) byBare[bare] = list = new List<Word>();
+                list.Add(word);
+            }
+            foreach (var entry in byBare)
+            {
+                var forms = entry.Value;
+                if (forms.Count < 2) continue;
+                for (var i = 0; i < forms.Count; i++)
+                    for (var j = i + 1; j < forms.Count; j++)
+                    {
+                        var x = forms[i];
+                        var y = forms[j];
+                        var sameLetters = string.Equals(x.Form, y.Form, StringComparison.OrdinalIgnoreCase);
+                        if (sameLetters) AddCapital(x, y, knowledge, sheets, pairs, seen);
+                        // Aux accents près, à casse égale : la capitale est l'affaire de l'autre famille.
+                        else if (char.IsUpper(x.Form[0]) == char.IsUpper(y.Form[0]))
+                            AddAccent(entry.Key, x, y, words, knowledge, sheets, pairs, seen);
+                    }
+            }
+
+            // ---- trait d'union
+            foreach (var word in words.Values)
+            {
+                var cut = word.Form.IndexOf('-');
+                if (cut <= 0 || cut != word.Form.LastIndexOf('-') || AllCaps(word.Form)) continue;
+                var left = word.Form.Substring(0, cut);
+                var right = word.Form.Substring(cut + 1);
+                if (left.Length < 2 || right.Length < 2) continue;
+                if (Enclitics.Contains(right.ToLowerInvariant()) || Enclitics.Contains(left.ToLowerInvariant())) continue;
+                if (word.Form.Equals("peut-être", StringComparison.OrdinalIgnoreCase)) continue;
+                Word spaced;
+                if (bigrams.TryGetValue(left.ToLowerInvariant() + " " + right.ToLowerInvariant(), out spaced))
+                    AddPair(FamilyHyphen, word, spaced, word.All, spaced.All, sheets, pairs, seen);
+                List<Word> joined;
+                if (byLower.TryGetValue((left + right).ToLowerInvariant(), out joined))
+                    foreach (var other in joined)
+                        AddPair(FamilyHyphen, word, other, word.All, other.All, sheets, pairs, seen);
+            }
+
+            // ---- noms voisins
+            var names = new List<Word>();
+            foreach (var word in words.Values)
+            {
+                if (!Capitalized(word.Form) || word.Inside == 0 || word.Form.Length < 5 || word.Form.IndexOf('-') >= 0) continue;
+                var known = knowledge.Known != null && (knowledge.Known(word.Form.ToLowerInvariant()));
+                if (known && !sheets.Contains(word.Form)) continue; // un mot de la langue avec une capitale : pas un nom
+                names.Add(word);
+            }
+            for (var i = 0; i < names.Count; i++)
+                for (var j = i + 1; j < names.Count; j++)
+                {
+                    var x = names[i];
+                    var y = names[j];
+                    if (Bare(x.Form) == Bare(y.Form)) continue; // famille « accent »
+                    if (!BookProof.Near(x.Form, y.Form)) continue;
+                    if (Inflected(x.Form, y.Form)) continue;
+                    var xSheet = sheets.Contains(x.Form);
+                    var ySheet = sheets.Contains(y.Form);
+                    if (xSheet && ySheet) continue; // deux fiches : deux personnes
+                    var low = Math.Min(x.All.Count, y.All.Count);
+                    var high = Math.Max(x.All.Count, y.All.Count);
+                    // Deux vrais prénoms proches : chacun est fréquent.
+                    if (!xSheet && !ySheet && low >= 3 && low * 3 > high) continue;
+                    if ((xSheet || ySheet) && low >= 5) continue;
+                    AddPair(FamilyName, x, y, x.All, y.All, sheets, pairs, seen);
+                }
+
+            pairs.RemoveAll(delegate(CoherencePair pair) { return knowledge.Kept != null && knowledge.Kept.Contains(pair.Key); });
+            pairs.Sort(delegate(CoherencePair a, CoherencePair b)
+            {
+                var x = a.A.Count + a.B.Count;
+                var y = b.A.Count + b.B.Count;
+                if (x != y) return y.CompareTo(x);
+                return string.Compare(a.A.Form, b.A.Form, StringComparison.CurrentCultureIgnoreCase);
+            });
+            return pairs;
+        }
+
+        private static void Read(CoherenceText text, int paragraph, string flat, Dictionary<string, Word> words, Dictionary<string, Word> bigrams, HashSet<string> wanted)
+        {
+            var title = LooksLikeTitle(flat);
+            Occurrence previous = null;
+            string previousForm = null;
+            var previousEnd = -1;
+            var at = 0;
+            while (at < flat.Length)
+            {
+                if (!char.IsLetter(flat[at])) { at++; continue; }
+                var end = at;
+                while (end < flat.Length && IsWordChar(flat[end])) end++;
+                while (end > at && flat[end - 1] == '-') end--;
+                // L'élision ne fait pas partie du mot : « d'Almérine », « l'île ».
+                var start = at;
+                if (end < flat.Length && (flat[end] == '\'' || flat[end] == '\u2019') && end - at <= 2 && end + 1 < flat.Length && char.IsLetter(flat[end + 1]))
+                {
+                    at = end + 1;
+                    previous = null;
+                    continue;
+                }
+                var form = flat.Substring(start, end - start);
+                var occurrence = new Occurrence { Text = text, Paragraph = paragraph, Start = start, Length = form.Length, Title = title, Head = StartsHere(flat, start), Determined = AfterDeterminer(flat, start) };
+                // Suivi d'un mot à capitale, après une seule espace : un titre devant un nom.
+                var next = end;
+                if (next < flat.Length && (flat[next] == ' ' || flat[next] == '\u00A0') && next + 1 < flat.Length && char.IsUpper(flat[next + 1])) occurrence.BeforeName = true;
+                if (words != null)
+                {
+                    Word word;
+                    if (!words.TryGetValue(form, out word)) words[form] = word = new Word { Form = form };
+                    word.All.Add(occurrence);
+                    if (!occurrence.Head && !title) word.Inside++;
+                }
+                // La suite de deux mots séparés par une seule espace.
+                if (bigrams != null && previous != null && previousEnd + 1 == start && (flat[previousEnd] == ' ' || flat[previousEnd] == '\u00A0')
+                    && previousForm.IndexOf('-') < 0 && form.IndexOf('-') < 0)
+                {
+                    var key = previousForm.ToLowerInvariant() + " " + form.ToLowerInvariant();
+                    if (wanted.Contains(key))
+                    {
+                        Word pair;
+                        if (!bigrams.TryGetValue(key, out pair)) bigrams[key] = pair = new Word { Form = previousForm + " " + form };
+                        pair.All.Add(new Occurrence { Text = text, Paragraph = paragraph, Start = previous.Start, Length = end - previous.Start, Title = title, Head = previous.Head });
+                        if (!previous.Head && !title) pair.Inside++;
+                    }
+                }
+                previous = occurrence;
+                previousForm = form;
+                previousEnd = end;
+                at = end;
+            }
+        }
+
+        /// <summary>« la Capitainerie » / « la capitainerie » : la même forme, avec et sans capitale, toutes
+        /// deux vues à l'intérieur d'une phrase.</summary>
+        private static void AddCapital(Word x, Word y, Knowledge knowledge, HashSet<string> sheets, List<CoherencePair> pairs, HashSet<string> seen)
+        {
+            var upper = char.IsUpper(x.Form[0]) ? x : y;
+            var lower = char.IsUpper(x.Form[0]) ? y : x;
+            if (!Capitalized(upper.Form) || char.IsUpper(lower.Form[0])) return;
+            // Le nom de peuple et son adjectif.
+            foreach (var suffix in Demonyms)
+                if (lower.Form.EndsWith(suffix, StringComparison.Ordinal)) return;
+            var capitals = new List<Occurrence>();
+            foreach (var occurrence in upper.All)
+                // Dans une phrase et dans un groupe nominal : « la Capitainerie ». Une apostrophe au personnage
+                // (« Oui, Capitaine. ») ou un titre devant un nom (« Capitaine Marthe ») ne compte pas.
+                if (!occurrence.Head && !occurrence.Title && !occurrence.BeforeName && occurrence.Determined) capitals.Add(occurrence);
+            var smalls = new List<Occurrence>();
+            foreach (var occurrence in lower.All)
+                if (!occurrence.Title && occurrence.Determined) smalls.Add(occurrence);
+            if (capitals.Count == 0 || smalls.Count == 0) return;
+            AddPair(FamilyCapital, upper, lower, capitals, smalls, sheets, pairs, seen);
+        }
+
+        private static void AddAccent(string bare, Word x, Word y, Dictionary<string, Word> words, Knowledge knowledge, HashSet<string> sheets, List<CoherencePair> pairs, HashSet<string> seen)
+        {
+            if (!string.Equals(Bare(x.Form), Bare(y.Form), StringComparison.Ordinal)) return;
+            if (!Variants.Contains(bare))
+            {
+                if (TruePairs.Contains(bare)) return;
+                var xKnown = knowledge.Known != null && knowledge.Known(x.Form.ToLowerInvariant());
+                var yKnown = knowledge.Known != null && knowledge.Known(y.Form.ToLowerInvariant());
+                // Deux mots de la langue : « sur » et « sûr », « fut » et « fût ».
+                if (xKnown && yKnown) return;
+                if (knowledge.Known == null && x.Form.Length < 5) return;
+            }
+            var xs = Inside(x);
+            var ys = Inside(y);
+            if (xs.Count == 0 || ys.Count == 0) return;
+            // Un mot sans capitale emmène ses débuts de phrase (« Évènement rare ! ») : ils s'unifient avec lui.
+            Heads(x, words, xs);
+            Heads(y, words, ys);
+            AddPair(FamilyAccent, x, y, xs, ys, sheets, pairs, seen);
+        }
+
+        private static void Heads(Word word, Dictionary<string, Word> words, List<Occurrence> into)
+        {
+            if (!char.IsLower(word.Form[0])) return;
+            Word capital;
+            if (!words.TryGetValue(char.ToUpperInvariant(word.Form[0]) + word.Form.Substring(1), out capital)) return;
+            foreach (var occurrence in capital.All)
+                if (occurrence.Head && !occurrence.Title) into.Add(occurrence);
+        }
+
+        private static List<Occurrence> Inside(Word word)
+        {
+            var list = new List<Occurrence>();
+            foreach (var occurrence in word.All)
+                if (!occurrence.Title && (!occurrence.Head || char.IsUpper(word.Form[0]) == false || word.Inside > 0)) list.Add(occurrence);
+            return list;
+        }
+
+        /// <summary>Singulier et pluriel, masculin et féminin : la même fin à un « s », un « e », un « x » près.</summary>
+        private static bool Inflected(string a, string b)
+        {
+            var x = a.ToLowerInvariant();
+            var y = b.ToLowerInvariant();
+            if (x.Length > y.Length) { var swap = x; x = y; y = swap; }
+            if (!y.StartsWith(x, StringComparison.Ordinal)) return false;
+            var tail = y.Substring(x.Length);
+            return tail == "s" || tail == "e" || tail == "es" || tail == "x";
+        }
+
+        private static void AddPair(string family, Word x, Word y, List<Occurrence> xs, List<Occurrence> ys, HashSet<string> sheets, List<CoherencePair> pairs, HashSet<string> seen)
+        {
+            if (xs.Count == 0 || ys.Count == 0) return;
+            var key = KeyOf(family, x.Form, y.Form);
+            if (!seen.Add(key)) return;
+            var a = new CoherenceForm { Form = x.Form, HasSheet = sheets.Contains(x.Form) };
+            var b = new CoherenceForm { Form = y.Form, HasSheet = sheets.Contains(y.Form) };
+            foreach (var occurrence in xs) a.Passages.Add(PassageOf(occurrence));
+            foreach (var occurrence in ys) b.Passages.Add(PassageOf(occurrence));
+            // La graphie d'une fiche l'emporte sur le nombre.
+            var first = a.HasSheet != b.HasSheet ? (a.HasSheet ? a : b) : (a.Count >= b.Count ? a : b);
+            var second = ReferenceEquals(first, a) ? b : a;
+            var directed = first.HasSheet != second.HasSheet || second.Count * 2 <= first.Count;
+            pairs.Add(new CoherencePair { Family = family, A = first, B = second, Directed = directed, Key = key });
+        }
+
+        /// <summary>La clé d'une paire, stable d'une analyse à l'autre : c'est elle que « Garder les deux »
+        /// enregistre dans le projet.</summary>
+        public static string KeyOf(string family, string a, string b)
+        {
+            return string.CompareOrdinal(a, b) <= 0 ? family + ":" + a + "|" + b : family + ":" + b + "|" + a;
+        }
+
+        private static CoherencePassage PassageOf(Occurrence occurrence)
+        {
+            var flat = occurrence.Text.Paragraphs[occurrence.Paragraph] ?? "";
+            int at;
+            var excerpt = BookProof.Sentence(flat, occurrence.Start, occurrence.Length, out at);
+            return new CoherencePassage
+            {
+                ItemId = occurrence.Text.Id, ItemTitle = occurrence.Text.Title, Paragraph = occurrence.Paragraph, Start = occurrence.Start, Length = occurrence.Length,
+                Text = flat.Substring(occurrence.Start, occurrence.Length), Excerpt = excerpt, ExcerptStart = at
+            };
+        }
+
+        /// <summary>Ce que devient un passage de la graphie à remplacer : la graphie courante, la capitale de
+        /// début de phrase gardée.</summary>
+        public static string Unified(CoherencePair pair, CoherencePassage passage)
+        {
+            var target = pair.A.Form;
+            if (pair.Family == FamilyCapital) return target;
+            if (passage.Text.Length > 0 && char.IsUpper(passage.Text[0]) && char.IsLower(target[0])) return char.ToUpperInvariant(target[0]) + target.Substring(1);
+            return target;
+        }
+    }
+}

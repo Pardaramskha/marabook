@@ -176,6 +176,10 @@ namespace Marabook.Model
         // règle » du menu d'un signalement grammatical — batch 29) : des
         // sRuleId de Grammalecte, filtrés par le pilote après cache.
         public List<string> IgnoredRules = new List<string>();
+        // LES PAIRES GARDÉES de la cohérence du livre (2.2.0, lot 6) : « Garder les deux » — deux graphies que
+        // l'auteur veut toutes les deux (Coherence.KeyOf). Champ FACULTATIF du .plot (clé « coherenceKept »,
+        // sans changement de version) : un ancien Marabook l'ignore et ne plante pas.
+        public List<string> CoherenceKept = new List<string>();
         // Le PROFIL DE CORRECTION du projet (2.2.0, lot 1) : ce que Marabook relève ici, et à quel niveau.
         // Null = le projet suit celui de l'application. Champ FACULTATIF du .plot (clé « proofProfile », sans
         // changement de version) : un Marabook d'avant ouvre le projet et l'ignore.

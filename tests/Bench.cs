@@ -546,6 +546,24 @@ namespace Marabook.Tests
                     + ", " + file.Unknown + " mots inconnus différents" + Delta(before, key + "inconnus", file.Unknown, ""));
                 foreach (var error in chain.TakeErrors())
                     output.WriteLine("      exception : " + SafeId(error.Type) + ", règle " + RuleLabel(error.Checker, chain.CheckerIds) + ", ligne " + error.Line);
+                // La cohérence du livre (lot 6) : le texte comparé à lui-même. Des comptes de paires, par famille.
+                var engine = SpellDictionary.Default;
+                var pairs = Coherence.Find(new List<CoherenceText> { new CoherenceText { Id = "banc", Title = "banc", Paragraphs = file.Lines } }, new Coherence.Knowledge
+                {
+                    Known = engine == null ? (Func<string, bool>)null : delegate(string word) { return engine.Accepts(word); }
+                });
+                var families = new SortedDictionary<string, int>(StringComparer.Ordinal);
+                foreach (var pair in pairs)
+                {
+                    int n;
+                    families.TryGetValue(pair.Family, out n);
+                    families[pair.Family] = n + 1;
+                }
+                var detail = new List<string>();
+                foreach (var family in families) detail.Add(family.Key + " " + family.Value);
+                numbers[key + "paires"] = pairs.Count;
+                output.WriteLine("      cohérence : " + pairs.Count + " paires" + Delta(before, key + "paires", pairs.Count, "")
+                    + (detail.Count > 0 ? " (" + string.Join(", ", detail.ToArray()) + ")" : ""));
             }
 
             // ---- les fautes connues

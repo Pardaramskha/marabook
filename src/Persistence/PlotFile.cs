@@ -1112,6 +1112,9 @@ namespace Marabook.Persistence
             if (epoch != null) manifest["epoch"] = epoch; // v46
             if (project.IgnoredRules.Count > 0)
                 manifest["ignoredRules"] = new List<object>(project.IgnoredRules.ToArray());
+            // Les paires gardées de la cohérence (2.2.0) : écrites seulement s'il y en a.
+            if (project.CoherenceKept.Count > 0)
+                manifest["coherenceKept"] = new List<object>(project.CoherenceKept.ToArray());
             // Le profil de correction (2.2.0) : écrit seulement si le projet a le sien.
             if (project.ProofProfile != null) manifest["proofProfile"] = project.ProofProfile.ToJson();
             // Les natures libres pour les Marabook d'avant le schéma (1.1.0) : celles
@@ -1923,6 +1926,10 @@ namespace Marabook.Persistence
                 // Lecture tolérante (2.2.0) : un profil abîmé ou d'une version plus récente garde ce qui se lit ;
                 // ce qui n'est pas un objet vaut « pas de profil » — le projet suit alors l'application.
                 project.ProofProfile = Marabook.Correction.ProofProfile.FromJson(Json.Field(manifest, "proofProfile"));
+                var coherenceKept = Json.AsList(Json.Field(manifest, "coherenceKept"));
+                if (coherenceKept != null)
+                    foreach (var entry in coherenceKept)
+                        if (entry is string && !project.CoherenceKept.Contains((string)entry)) project.CoherenceKept.Add((string)entry);
                 var ignoredRules = Json.AsList(Json.Field(manifest, "ignoredRules"));
                 if (ignoredRules != null)
                     foreach (var entry in ignoredRules)
