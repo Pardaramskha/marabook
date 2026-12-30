@@ -22,7 +22,12 @@ namespace Marabook.App
             host.IgnoredRules = _project != null ? new List<string>(_project.IgnoredRules) : new List<string>();
             host.GlobalIgnored = new List<string>(Settings.AppSettings.ProofIgnored);
             if (Settings.AppSettings.StyleEnabled && Settings.AppSettings.StyleRepetitions)
-                host.Add(new RepetitionChecker { Radius = Settings.AppSettings.RepetitionRadius, Lemma = _lemma });
+            {
+                // Sur le fil de l'analyse, les noms sont une COPIE prise ici.
+                var repetitions = new RepetitionChecker { Lemma = _lemma };
+                ConfigureRepetitions(repetitions, ProjectNames());
+                host.Add(repetitions);
+            }
             if (Settings.AppSettings.StyleEnabled && Settings.AppSettings.StyleDialogue)
                 host.Add(new DialogueChecker { Lemma = _lemma });
             if (profile.DialogueOn)
@@ -66,6 +71,38 @@ namespace Marabook.App
             }
             return host;
         }
+
+        /// <summary>Les réglages des répétitions (30/12) : le rayon et les mots courants du profil de correction,
+        /// les noms propres du projet. fixedNames : une copie, pour l'analyse hors du fil de l'interface ; null
+        /// = relus à chaque passe (une fiche renommée, un mot enseigné comptent aussitôt).</summary>
+        private void ConfigureRepetitions(RepetitionChecker checker, HashSet<string> fixedNames)
+        {
+            checker.Radius = Settings.AppSettings.RepetitionRadius;
+            checker.Common = RepetitionChecker.CommonSet(Settings.AppSettings.EffectiveCorrection.CommonWords);
+            if (fixedNames != null) checker.Names = delegate { return fixedNames; };
+            else checker.Names = delegate { return ProjectNames(); };
+        }
+
+        /// <summary>Les noms propres du projet : les titres des fiches (hors corbeille) et les mots à capitale
+        /// de son dictionnaire. Gardés tant que ni les fiches ni le dictionnaire ne changent.</summary>
+        private HashSet<string> ProjectNames()
+        {
+            if (_project == null) return new HashSet<string>();
+            var names = new List<string>();
+            foreach (var item in _project.AllItems())
+                if (item.Kind == ItemKind.Sheet && !string.IsNullOrWhiteSpace(item.Title) && !item.IsDescendantOf(_project.Trash)) names.Add(item.Title);
+            foreach (var entry in _project.Lexicon)
+                if (!string.IsNullOrEmpty(entry.Word)) names.Add(entry.Word);
+            var stamp = string.Join("\n", names.ToArray());
+            if (_projectNames == null || stamp != _projectNamesStamp)
+            {
+                _projectNames = RepetitionChecker.NameSet(names);
+                _projectNamesStamp = stamp;
+            }
+            return _projectNames;
+        }
+        private HashSet<string> _projectNames;
+        private string _projectNamesStamp;
 
         /// <summary>La phrase qui dit la panne des règles de contexte (panneau des relevés, page Correction).</summary>
         internal static string ContextIssueText(string issue)

@@ -17,10 +17,47 @@ namespace Marabook.Correction
     /// lemmatisation (cheval/chevaux) attend le .dic.</summary>
     public class RepetitionChecker : IChecker
     {
-        /// <summary>Le rayon en MOTS. Défaut 100 : sur un roman, 200 traque
-        /// si large qu'il noie l'utile ; 100 signale ce qu'une oreille de
-        /// relecteur entend, et le réglage reste ouvert à la hausse.</summary>
-        public int Radius = 100;
+        /// <summary>Le rayon en MOTS DU TEXTE, tous comptés (30/12/2026, Rémi) : mots-outils et mots
+        /// courts compris — « 40 mots plus haut » se compte sur la page. Avant, seuls les mots retenus
+        /// avançaient le compteur (un sur deux environ) : un rayon de 100 en couvrait plus de 200, et un
+        /// roman recevait une alerte tous les seize mots. Défaut 40.</summary>
+        public int Radius = ProofProfile.DefaultRadius;
+
+        /// <summary>Les mots très courants que l'auteur ne veut pas voir signalés (« plus », « tout »,
+        /// « bien »…), clés PLIÉES (FrenchTokenizer.Fold). Vide = tout est signalé. La liste vit dans le
+        /// profil de correction, modifiable (ProofProfile.CommonWords).</summary>
+        public ICollection<string> Common;
+
+        /// <summary>Les noms propres du projet — noms des fiches, noms propres du dictionnaire du projet —,
+        /// clés pliées (voir NameSet). Un mot à capitale qui en fait partie n'est pas une répétition : un
+        /// personnage se nomme autant de fois qu'il le faut. Lu à chaque passe.</summary>
+        public Func<ICollection<string>> Names;
+
+        /// <summary>Les clés pliées des noms propres : chaque mot à capitale des titres de fiches et des
+        /// entrées du dictionnaire (« Odalric Vannier » donne « odalric » et « vannier »).</summary>
+        public static HashSet<string> NameSet(IEnumerable<string> names)
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            if (names == null) return set;
+            foreach (var name in names)
+            {
+                if (string.IsNullOrEmpty(name)) continue;
+                foreach (var token in FrenchTokenizer.Tokenize(name))
+                    if (token.Kind == TokenKind.Word && token.CoreSurface.Length > 0 && char.IsUpper(token.CoreSurface[0]))
+                        set.Add(token.Folded);
+            }
+            return set;
+        }
+
+        /// <summary>Les clés pliées d'une liste de mots courants.</summary>
+        public static HashSet<string> CommonSet(IEnumerable<string> words)
+        {
+            var set = new HashSet<string>(StringComparer.Ordinal);
+            if (words != null)
+                foreach (var word in words)
+                    if (!string.IsNullOrEmpty(word)) set.Add(FrenchTokenizer.Fold(word.Trim()));
+            return set;
+        }
 
         /// <summary>Jamais de signalement sous N lettres (clé pliée) —
         /// « va », « eu » : le bruit pur.</summary>
@@ -52,6 +89,7 @@ namespace Marabook.Correction
             var lastSurface = new Dictionary<string, string>();
             var lastPlace = new Dictionary<string, int[]>(); // paragraphe, début, longueur de l'occurrence précédente (29/09)
             var wordIndex = 0;
+            var names = Names != null ? Names() : null;
 
             for (var p = 0; p < document.Paragraphs.Count; p++)
             {
@@ -60,16 +98,19 @@ namespace Marabook.Correction
                 foreach (var token in tokens)
                 {
                     if (token.Kind != TokenKind.Word) continue;
+                    wordIndex++; // tous les mots comptent dans la distance, retenus ou non
                     var folded = token.Folded;
                     if (folded.Length < MinLength || FrenchStopWords.Contains(folded))
                         continue;
+                    if (Common != null && Common.Contains(folded)) continue;
+                    if (names != null && token.CoreSurface.Length > 0 && char.IsUpper(token.CoreSurface[0]) && names.Contains(folded)) continue;
                     // La clé : la racine quand on la connaît (cheval et
                     // chevaux ne font qu'un), la forme pliée sinon.
                     var root = Lemma == null ? null : Lemma(token.CoreSurface);
                     var key = string.IsNullOrEmpty(root) ? folded : FrenchTokenizer.Fold(root);
                     if (FrenchStopWords.Contains(key)) continue;
+                    if (Common != null && Common.Contains(key)) continue;
 
-                    wordIndex++;
                     int previous;
                     if (lastSeen.TryGetValue(key, out previous)
                         && wordIndex - previous <= Radius)

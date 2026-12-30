@@ -59,6 +59,7 @@ namespace Marabook.App
         internal CheckBox OwnForProbe { get { return _own; } }
         internal string ScopeForProbe { get { return _scope.Text; } }
         internal ProofProfile ProfileForProbe { get { return Profile; } }
+        internal void SetCommonWordsForProbe(string text) { Apply(delegate(ProofProfile p) { p.CommonWords = ProofProfile.ParseCommonWords(text); }); Refresh(); }
         internal void SetLevelForProbe(ProofFamily family, ProofLevel level) { Apply(delegate(ProofProfile p) { p.SetLevel(family, level); }); Refresh(); }
         internal void SetQuoteForProbe(DialogueQuote quote) { Apply(delegate(ProofProfile p) { p.Quote = quote; }); Refresh(); }
         internal void ChooseForProbe(string id) { Choose(id); }
@@ -409,9 +410,9 @@ namespace Marabook.App
         {
             _detail.Children.Clear();
             var style = Profile.StyleOn;
-            _detail.Children.Add(Sub("Répétitions", "Un mot qui revient trop vite après son dernier emploi (cheval et chevaux comptent pour un). On regarde en arrière sur ce nombre de mots :", ProofProfile.SubRepetitions, style));
+            _detail.Children.Add(Sub("Répétitions", "Un mot qui revient trop vite après son dernier emploi (cheval et chevaux comptent pour un). On regarde en arrière sur ce nombre de mots, tous comptés :", ProofProfile.SubRepetitions, style));
             var radius = new TextBox { Text = Profile.RepetitionRadius.ToString(), Width = 70, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(28, 0, 0, 4), IsEnabled = style, Tag = "correction-radius" };
-            ToolTip.SetTip(radius, "Entre 20 et 500 mots — 100 convient au roman");
+            ToolTip.SetTip(radius, "Entre 20 et 500 mots du texte, petits mots compris — 40 convient au roman");
             radius.LostFocus += delegate
             {
                 int value;
@@ -421,6 +422,32 @@ namespace Marabook.App
                 Apply(delegate(ProofProfile p) { p.RepetitionRadius = value; });
             };
             _detail.Children.Add(radius);
+            _detail.Children.Add(new TextBlock
+            {
+                Text = "Les noms des fiches et les noms propres du dictionnaire du projet ne sont jamais signalés. Ces mots très courants non plus (videz la liste pour tout signaler) :",
+                Foreground = Chrome.SoftText, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 500, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(28, 2, 0, 2)
+            });
+            var common = new TextBox
+            {
+                Text = string.Join(", ", Profile.CommonWords.ToArray()),
+                TextWrapping = TextWrapping.Wrap, MinHeight = 44, Margin = new Thickness(28, 0, 0, 2),
+                IsEnabled = style && !Profile.IsOff(ProofProfile.SubRepetitions), Tag = "correction-common-words"
+            };
+            ToolTip.SetTip(common, "Les mots que les répétitions laissent passer, séparés par des virgules");
+            common.LostFocus += delegate
+            {
+                var list = ProofProfile.ParseCommonWords(common.Text);
+                if (string.Join(",", list.ToArray()) == string.Join(",", Profile.CommonWords.ToArray())) return;
+                Apply(delegate(ProofProfile p) { p.CommonWords = list; });
+            };
+            _detail.Children.Add(common);
+            var restore = Buttons.Text("Liste d'origine", "Remettre la liste des mots courants livrée avec Marabook", Buttons.Bar, Buttons.Look.Outline);
+            restore.Tag = "correction-common-reset";
+            restore.HorizontalAlignment = HorizontalAlignment.Left;
+            restore.Margin = new Thickness(28, 0, 0, 6);
+            restore.IsEnabled = common.IsEnabled && string.Join(",", Profile.CommonWords.ToArray()) != string.Join(",", ProofProfile.DefaultCommonWords);
+            restore.Click += delegate { Apply(delegate(ProofProfile p) { p.CommonWords = new List<string>(ProofProfile.DefaultCommonWords); }); };
+            _detail.Children.Add(restore);
             _detail.Children.Add(Sub("Adverbes en -ment", "Les mots comme « rapidement » ou « vraiment » : souvent, un verbe plus précis fait mieux.", ProofProfile.SubAdverbs, style));
             _detail.Children.Add(Sub("Verbes ternes", "Les verbes passe-partout qu'un verbe plus imagé peut remplacer. Leurs infinitifs, séparés par des virgules :", ProofProfile.SubDullVerbs, style));
             var verbs = new TextBox

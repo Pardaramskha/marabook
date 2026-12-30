@@ -205,7 +205,7 @@ namespace Marabook.App
             // 50 000 mots (mesure C5) : le fil UI suffit largement.
             // Options du correcteur (batch 33) : le style (répétitions) ne
             // s'allume plus qu'à la demande.
-            _repetitionChecker.Radius = Settings.AppSettings.RepetitionRadius;
+            ConfigureRepetitions(_repetitionChecker, null);
             if (Settings.AppSettings.StyleEnabled && Settings.AppSettings.StyleRepetitions)
                 _checkHost.Add(_repetitionChecker);
             if (Settings.AppSettings.StyleEnabled && Settings.AppSettings.StyleDialogue)
@@ -1297,7 +1297,7 @@ namespace Marabook.App
                 SetCheckerPresent(_spellChecker, Settings.AppSettings.SpellEnabled);
                 SetCheckerPresent(_familiarChecker, Settings.AppSettings.FamiliarEnabled);
             }
-            _repetitionChecker.Radius = Settings.AppSettings.RepetitionRadius;
+            ConfigureRepetitions(_repetitionChecker, null);
             SetCheckerPresent(_repetitionChecker,
                 Settings.AppSettings.StyleEnabled && Settings.AppSettings.StyleRepetitions);
             SetCheckerPresent(_dialogueChecker,

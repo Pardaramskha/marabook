@@ -55,7 +55,47 @@ namespace Marabook.Correction
         public InclusiveWriting Inclusive = InclusiveWriting.MiddleDot;
         public Accents1990 Accents = Accents1990.Both;
         public List<string> Off = new List<string>();
-        public int RepetitionRadius = 100;
+        /// <summary>Le rayon des répétitions, en mots du texte TOUS comptés (30/12/2026). Avant, il se comptait
+        /// en mots retenus (un sur deux environ) et valait 100 d'office : voir ConvertRadius.</summary>
+        public const int DefaultRadius = 40;
+        public int RepetitionRadius = DefaultRadius;
+
+        /// <summary>Les mots très courants que les répétitions ne signalent pas d'office. L'auteur modifie la
+        /// liste, ou la vide pour tout signaler.</summary>
+        public static readonly string[] DefaultCommonWords =
+        {
+            "plus", "tout", "tous", "toute", "toutes", "bien", "fait", "même", "mêmes", "alors", "très", "encore", "autre", "autres",
+            "chose", "choses", "peu", "puis", "moins", "aussi", "trop", "ici", "tant", "autant", "jamais", "deux", "fois"
+        };
+        public List<string> CommonWords = new List<string>(DefaultCommonWords);
+
+        /// <summary>Un rayon enregistré dans l'ANCIENNE unité (mots retenus) rendu dans la nouvelle : × 2,1,
+        /// arrondi à la dizaine. L'ancien défaut de 100 n'était pas un choix : il passe au nouveau défaut.</summary>
+        public static int ConvertRadius(int old)
+        {
+            if (old == 100) return DefaultRadius;
+            return ClampRadius((int)Math.Round(old * 2.1 / 10.0, MidpointRounding.AwayFromZero) * 10);
+        }
+
+        /// <summary>L'inverse, pour la clé qu'un Marabook d'avant la 2.2 relit dans les réglages.</summary>
+        public static int LegacyRadius(int radius)
+        {
+            if (radius == DefaultRadius) return 100;
+            var old = (int)Math.Round(radius / 2.1, MidpointRounding.AwayFromZero);
+            return old < 20 ? 20 : old > 500 ? 500 : old;
+        }
+
+        public static List<string> ParseCommonWords(string text)
+        {
+            var words = new List<string>();
+            if (string.IsNullOrEmpty(text)) return words;
+            foreach (var raw in text.Split(new[] { ',', ';', '\n', '\r', '\t', ' ', '\u00A0' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var word = raw.Trim().ToLowerInvariant();
+                if (word.Length > 0 && !words.Contains(word)) words.Add(word);
+            }
+            return words;
+        }
         public List<string> DullVerbs = new List<string>(Grammalecte.StyleChecker.DefaultDullVerbs);
         /// <summary>Les réglages fins de Grammalecte : seulement les écarts aux défauts de Marabook.</summary>
         public Dictionary<string, bool> GrammarOptions = new Dictionary<string, bool>();
@@ -332,7 +372,7 @@ namespace Marabook.Correction
             profile.SetOff(SubAdverbs, !adverbs);
             profile.SetOff(SubDullVerbs, !dullVerbs);
             profile.SetOff(SubDialogueVerbs, !dialogueVerbs);
-            profile.RepetitionRadius = ClampRadius(radius);
+            profile.RepetitionRadius = ConvertRadius(radius); // les réglages d'avant la 2.2 : l'ancienne unité
             if (dullVerbList != null && dullVerbList.Count > 0) profile.DullVerbs = new List<string>(dullVerbList);
             if (grammarOptions != null)
                 foreach (var pair in grammarOptions) profile.GrammarOptions[pair.Key] = pair.Value;
@@ -353,7 +393,8 @@ namespace Marabook.Correction
             var copy = new ProofProfile
             {
                 Id = Id, Name = Name, Quote = Quote, Inclusive = Inclusive, Accents = Accents,
-                RepetitionRadius = RepetitionRadius, Off = new List<string>(Off), DullVerbs = new List<string>(DullVerbs)
+                RepetitionRadius = RepetitionRadius, Off = new List<string>(Off), DullVerbs = new List<string>(DullVerbs),
+                CommonWords = new List<string>(CommonWords)
             };
             foreach (var pair in Levels) copy.Levels[pair.Key] = pair.Value;
             foreach (var pair in GrammarOptions) copy.GrammarOptions[pair.Key] = pair.Value;
@@ -387,7 +428,9 @@ namespace Marabook.Correction
             var off = new List<string>(Off);
             off.Sort(StringComparer.Ordinal);
             json["coupes"] = new List<object>(off.ToArray());
-            json["rayon"] = RepetitionRadius;
+            // « rayonMots » : le rayon en mots du texte. L'ancienne clé « rayon » (mots retenus) n'est plus écrite.
+            json["rayonMots"] = RepetitionRadius;
+            json["motsCourants"] = new List<object>(CommonWords.ToArray());
             json["verbesTernes"] = new List<object>(DullVerbs.ToArray());
             var options = new Dictionary<string, object>();
             var names = new List<string>(GrammarOptions.Keys);
@@ -434,7 +477,18 @@ namespace Marabook.Correction
                 if (off != null)
                     foreach (var entry in off)
                         if (entry is string && !profile.Off.Contains((string)entry)) profile.Off.Add((string)entry);
-                profile.RepetitionRadius = ClampRadius(Json.AsInt(Json.Field(json, "rayon"), 100));
+                profile.RepetitionRadius = Json.Field(json, "rayonMots") != null
+                    ? ClampRadius(Json.AsInt(Json.Field(json, "rayonMots"), DefaultRadius))
+                    : ConvertRadius(Json.AsInt(Json.Field(json, "rayon"), 100));
+                // Absente : la liste d'office. Présente, même vide : le choix de l'auteur.
+                var common = Json.AsList(Json.Field(json, "motsCourants"));
+                if (common != null)
+                {
+                    profile.CommonWords = new List<string>();
+                    foreach (var entry in common)
+                        if (entry is string && ((string)entry).Trim().Length > 0 && !profile.CommonWords.Contains(((string)entry).Trim().ToLowerInvariant()))
+                            profile.CommonWords.Add(((string)entry).Trim().ToLowerInvariant());
+                }
                 var verbs = Json.AsList(Json.Field(json, "verbesTernes"));
                 if (verbs != null)
                 {

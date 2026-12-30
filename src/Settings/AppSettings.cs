@@ -1013,9 +1013,9 @@ namespace Marabook.Settings
                 if (dullVerbs.Count > 0) DullVerbs = dullVerbs;
                 Typography = Correction.TypographyOptions.FromJson(Json.AsObject(Json.Field(root, "typography")));
                 StyleDialogue = Json.AsBool(Json.Field(root, "styleDialogue"), true);
-                RepetitionRadius = (int)Json.AsDouble(Json.Field(root, "repetitionRadius"), 100);
-                if (RepetitionRadius < 20) RepetitionRadius = 20;
-                if (RepetitionRadius > 500) RepetitionRadius = 500;
+                // La clé d'avant la 2.2, dans l'ancienne unité (mots retenus) : convertie. Le profil de
+                // correction, s'il est enregistré, l'emporte plus bas.
+                RepetitionRadius = Correction.ProofProfile.ConvertRadius((int)Json.AsDouble(Json.Field(root, "repetitionRadius"), 100));
                 TypographyLiveEnabled = Json.AsBool(Json.Field(root, "typographyLiveEnabled"), true);
                 AutoCapitalize = Json.AsBool(Json.Field(root, "autoCapitalize"), true);
                 var live = Json.AsObject(Json.Field(root, "typographyLive"));
@@ -1255,7 +1255,7 @@ namespace Marabook.Settings
                 root["dullVerbs"] = new List<object>(correction.DullVerbs.ToArray());
                 root["typography"] = Typography.ToJson();
                 root["styleDialogue"] = !correction.IsOff(Correction.ProofProfile.SubDialogueVerbs);
-                root["repetitionRadius"] = correction.RepetitionRadius;
+                root["repetitionRadius"] = Correction.ProofProfile.LegacyRadius(correction.RepetitionRadius);
                 root["typographyLiveEnabled"] = TypographyLiveEnabled;
                 root["autoCapitalize"] = AutoCapitalize;
                 root["typographyLive"] = TypographyLive.ToJson();
