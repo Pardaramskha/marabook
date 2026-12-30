@@ -473,6 +473,11 @@ La lettre que tu m'as envoyée est arrivée.	rien
 La lettre que personne n'a encore ouvert attendait.	contexte-participe-que	sans pronom entre les deux
 La lettre que personne n'a encore ouverte attendait.	rien
 Une quinzaine de marins avaient pris le large.	rien	les deux accords existent
+La patience et le calme lui donnait du courage.	contexte-sujets-coordonnes	deux sujets reliés par « et »
+La patience et le calme lui donnaient du courage.	rien
+Un mot et la foule se taisait.	rien	« un mot et » n'est pas un sujet
+Il attendait, paupières fermés.	contexte-groupe-nu	un nom sans déterminant et son adjectif
+Il attendait, paupières fermées.	rien
 La preuve qu'il m'a vu est là.	rien	« que » ne reprend pas « la preuve »
 La salle, longue et voûtée, était éclairé.	contexte-attribut	l'attribut va avec « la salle »
 La salle, longue et voûtée, était éclairée.	rien

@@ -39,6 +39,16 @@ namespace Marabook.Tests
                 Expect(t, bridge, "Il fallait parler de la lettre que personne n'a encore ouvert.", "…l'antécédent complète un infinitif", "contexte-participe-que:ouvert");
                 Expect(t, bridge, "Il fallait parler de la lettre que personne n'a encore ouverte.", "…et accordé, rien");
                 Expect(t, bridge, "Une quinzaine de marins avaient pris le large.", "« une quinzaine de » : les deux accords existent");
+                Expect(t, bridge, "Depuis huit jours qu'il avait résolu de partir, il ne dormait plus.", "…un « que » de temps n'a pas d'antécédent");
+                // Deux sujets reliés par « et », et le groupe sans déterminant (30/12).
+                Expect(t, bridge, "La patience et le calme lui donnait du courage.", "deux sujets, verbe au singulier", "contexte-sujets-coordonnes:donnait");
+                Expect(t, bridge, "Marthe et Odalric s'en souviendrait-il ?", "…le verbe et son pronom inversé", "contexte-sujets-coordonnes:souviendrait-il");
+                Expect(t, bridge, "La patience et le calme lui donnaient du courage.", "…au pluriel, rien");
+                Expect(t, bridge, "Un mot et la foule se taisait.", "…« un mot et » n'est pas un sujet");
+                Expect(t, bridge, "Le Rouge et le Noir reste un grand roman.", "…un titre garde son singulier");
+                Expect(t, bridge, "Il attendait, paupières fermés.", "un nom sans déterminant et son adjectif", "contexte-groupe-nu:fermés");
+                Expect(t, bridge, "Il attendait, paupières fermées.", "…accordé, rien");
+                Expect(t, bridge, "La maison, du haut en bas, est placardée d'affiches.", "…« est » n'est pas un nom");
                 // Les deux accords existent, le sujet est ailleurs : rien.
                 Expect(t, bridge, "La plupart des lampes s'allumaient.", "« la plupart des » : les deux accords existent");
                 Expect(t, bridge, "Une foule de gens attendait.", "« une foule de gens attendait »");
