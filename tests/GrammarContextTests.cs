@@ -63,6 +63,19 @@ namespace Marabook.Tests
                 Expect(t, bridge, "Il lui répugnait de mentir.", "…« il lui répugne de » est juste");
                 Expect(t, bridge, "La lettre, écrite la veille, dans lequel il avouait tout, brûla.", "« lequel » sans nom masculin devant lui", "contexte-lequel:lequel");
                 Expect(t, bridge, "La maison de mon père, dans laquelle j'ai grandi, est vendue.", "…un nom plus loin s'accorde : rien");
+                // Le dernier lot avant gel (30/12).
+                Expect(t, bridge, "Il avait l'air d'un enfant prit en flagrant délit.", "« prit » pour le participe", "contexte-pris:prit");
+                Expect(t, bridge, "Le garde le prit en flagrant délit.", "…le passé simple et son complément : rien");
+                Expect(t, bridge, "Il avait neuf-cent ans.", "« cent » multiplié devant un nom", "contexte-cents:neuf-cent");
+                Expect(t, bridge, "Il ouvrit le livre à la page deux cent.", "…un rang : rien");
+                Expect(t, bridge, "Il mourrait d'envie de la revoir.", "« mourrait d'envie », seul dans sa phrase", "contexte-courrait:mourrait");
+                Expect(t, bridge, "Sans elle, il mourrait de faim.", "…un vrai conditionnel : rien");
+                Expect(t, bridge, "— Écoutes, après tout, ce n'est pas si grave.", "« Écoutes » sans nom propre derrière", "contexte-imperatif:Écoutes");
+                Expect(t, bridge, "— J'aurai jamais cru ça de lui.", "le futur avec une négation sans « ne »", "contexte-futur-conditionnel:aurai");
+                Expect(t, bridge, "J'aurai pas fini avant demain.", "…un vrai futur : rien");
+                Expect(t, bridge, "Il l'intima au silence.", "intimer quelque chose à quelqu'un", "contexte-construction:l'intima au");
+                Expect(t, bridge, "Il l'enjoignit à se taire.", "enjoindre à quelqu'un de", "contexte-construction:l'enjoignit à");
+                Expect(t, bridge, "Il la réduisit au silence.", "…« réduire au silence » : rien");
                 // Les deux accords existent, le sujet est ailleurs : rien.
                 Expect(t, bridge, "La plupart des lampes s'allumaient.", "« la plupart des » : les deux accords existent");
                 Expect(t, bridge, "Une foule de gens attendait.", "« une foule de gens attendait »");
