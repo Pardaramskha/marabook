@@ -180,6 +180,9 @@ namespace Marabook.Model
         // l'auteur veut toutes les deux (Coherence.KeyOf). Champ FACULTATIF du .plot (clé « coherenceKept »,
         // sans changement de version) : un ancien Marabook l'ignore et ne plante pas.
         public List<string> CoherenceKept = new List<string>();
+        // LE GLOSSAIRE DU LIVRE (2.2.0, 30/12) : « détente, pas gâchette ». Champ FACULTATIF du .plot (clé
+        // « glossary »), écrit seulement s'il a des entrées : un ancien Marabook l'ignore et ne plante pas.
+        public List<GlossaryEntry> Glossary = new List<GlossaryEntry>();
         // LE CARNET DE CORRECTIONS (2.2.0, lot 7) : les relevés des relecteurs et les alertes du correcteur que
         // l'auteur a traitées, avec leur état. Champ FACULTATIF du .plot (clé « notebook »).
         public List<NotebookEntry> Notebook = new List<NotebookEntry>();

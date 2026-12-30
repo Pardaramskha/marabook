@@ -285,7 +285,8 @@ namespace Marabook.Tests
                 "— Désolée, Marthe.", "— C'est pas Marthe qui l'a dit.", "— Merci Marthe pour le pain.", "— Regarde Marthe !", "— Écoute Odalric, il a raison.",
                 "— Pardon, Odalric, je sors.", "— Allez, ma grande !", "Désolée Marthe sortit sans un mot.", "Il dit merci Marthe.", "— Bonjour madame.",
                 "— Merci Fulbert.", "— J'ai vu Marthe.", "— Dis-le à Odalric.", "— Bien sûr que Marthe viendra.", "— Tiens, voilà Odalric.",
-                "— Allez mon garçon de course au port.", "— Merci, Odalric Vannier.", "— Marthe, pardon.", "— Non Marthe ne viendra pas.", "— Bonsoir à Marthe."
+                "— Allez mon garçon de course au port.", "— Merci, Odalric Vannier.", "— Marthe, pardon.", "— Non Marthe ne viendra pas.", "— Bonsoir à Marthe.",
+                "— Si Marthe, Odalric ou un autre vient, préviens-moi.", "— Tu n'as pas envie de revoir Marthe, je me trompe ?", "— Il fait nuit Marthe, rentre."
             };
             var wrongRight = 0;
             foreach (var text in right)

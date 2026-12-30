@@ -213,7 +213,7 @@ namespace Marabook.Correction
         {
             var rule = finding.RuleId ?? "";
             return rule.StartsWith("locution-", StringComparison.Ordinal) || rule.StartsWith("signe-", StringComparison.Ordinal)
-                || rule.StartsWith("dialogue-", StringComparison.Ordinal);
+                || rule.StartsWith("dialogue-", StringComparison.Ordinal) || rule == Glossary.Rule;
         }
 
         /// <summary>La passe d'un vérificateur LOCAL sous cache : seuls les

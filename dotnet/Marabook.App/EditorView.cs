@@ -111,6 +111,8 @@ namespace Marabook.App
         // Les dialogues à la norme de la maison (2.2.0, lot 3) : guillemets, dernière réplique, deux-points.
         // Les locutions et les petits signes (2.2.0, lot 4) : dict/locutions-fr.tsv, lu une fois.
         private readonly Correction.LocutionChecker _locutionChecker = new Correction.LocutionChecker();
+        // Le glossaire du livre (30/12) : présent quand la cohérence est allumée ; sans entrée, il ne dit rien.
+        private readonly Correction.GlossaryChecker _glossaryChecker = new Correction.GlossaryChecker();
         private readonly Correction.DialogueProofChecker _dialogueProof = new Correction.DialogueProofChecker
         {
             Typography = delegate { return Settings.AppSettings.Typography; }
@@ -214,6 +216,8 @@ namespace Marabook.App
             if (Settings.AppSettings.EffectiveCorrection.DialogueOn) _checkHost.Add(_dialogueProof);
             _locutionChecker.Names = delegate { return ProjectNames(); }; // la virgule d'apostrophe (30/12)
             if (Settings.AppSettings.EffectiveCorrection.LocutionsOn) _checkHost.Add(_locutionChecker);
+            _glossaryChecker.Entries = delegate { return _project != null ? _project.Glossary : null; };
+            if (Settings.AppSettings.EffectiveCorrection.CoherenceOn) _checkHost.Add(_glossaryChecker);
             // L'orthographe (batch 27) : moteur Hunspell maison sur le
             // dictionnaire embarqué — absent du disque, le vérificateur se
             // retire sans bruit. Les suggestions sont servies À LA DEMANDE.
@@ -1306,6 +1310,7 @@ namespace Marabook.App
             _dialogueProof.Norm = profile.Quote;
             SetCheckerPresent(_dialogueProof, profile.DialogueOn);
             SetCheckerPresent(_locutionChecker, profile.LocutionsOn);
+            SetCheckerPresent(_glossaryChecker, profile.CoherenceOn);
             _composed.LiveTypography = Settings.AppSettings.TypographyLiveEnabled
                 ? Settings.AppSettings.TypographyLive : null;
             _composed.AutoCapitalize = Settings.AppSettings.AutoCapitalize; // (24/10)

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Marabook.Correction;
+using Marabook.Model;
 
 namespace Marabook.Tests
 {
@@ -17,6 +18,125 @@ namespace Marabook.Tests
             Names(t);
             Direction(t);
             Kept(t);
+            Harmony(t);
+            GlossaryRules(t);
+        }
+
+        private static string Fixed(string text, params GlossaryEntry[] entries)
+        {
+            var findings = Glossary.Find(text, entries);
+            findings.Sort(delegate(Finding x, Finding y) { return y.Start.CompareTo(x.Start); });
+            foreach (var finding in findings) text = text.Substring(0, finding.Start) + finding.Suggestions[0] + text.Substring(finding.End);
+            return text;
+        }
+
+        /// <summary>Le glossaire du livre (30/12) : « détente, pas gâchette ».</summary>
+        private static void GlossaryRules(Harness t)
+        {
+            string error;
+            var entry = Glossary.Parse("détente, pas gâchette", out error);
+            t.Check(entry != null && entry.Right == "détente" && entry.Wrong == "gâchette" && error == null, "« détente, pas gâchette » se lit");
+            var quoted = Glossary.Parse("« détente », pas « gâchette ».", out error);
+            t.Check(quoted != null && quoted.Right == "détente" && quoted.Wrong == "gâchette", "…avec ses guillemets aussi");
+            var arrow = Glossary.Parse("gâchette → détente", out error);
+            t.Check(arrow != null && arrow.Right == "détente" && arrow.Wrong == "gâchette", "…et à la flèche");
+            t.Check(Glossary.Parse("détente", out error) == null && error != null, "un seul mot : refusé, et dit pourquoi");
+            t.Check(Glossary.Parse("détente, pas détente", out error) == null && error != null, "deux fois le même mot : refusé");
+            t.Check(Glossary.Parse("", out error) == null && Glossary.Parse(null, out error) == null, "une ligne vide : refusée");
+            if (entry == null) return;
+
+            // Ce qui ne doit rien donner.
+            var right = new[]
+            {
+                "Il pressa la détente.", "La détente était dure.", "Un moment de détente.", "Il n'y avait pas de gâchis.", "Elle gâcha tout.", "Le gâcheur de plâtre jura.",
+                "Il lâcha prise.", "Les détentes étaient dures.", "La porte grinça.", "Il visa, puis tira.", "Rien ne pressait.", "Le gâchis était complet.",
+                "Elle regarda l'arme.", "Le canon fumait encore.", "Il rechargea.", "Marthe baissa le fusil.", "Odalric ne dit rien.", "La culasse claqua.", "Il épaula.", "Le coup partit."
+            };
+            foreach (var sentence in right) t.Equal(0, Glossary.Find(sentence, new[] { entry }).Count, "glossaire, rien à dire : " + sentence);
+            t.Equal("Il pressa la détente.", Fixed("Il pressa la gâchette.", entry), "le mot écarté devient le mot voulu");
+            t.Equal("Les détentes étaient dures.", Fixed("Les gâchettes étaient dures.", entry), "…le pluriel suit");
+            t.Equal("Détente dure, pensa-t-il. DÉTENTE !", Fixed("Gâchette dure, pensa-t-il. GÂCHETTE !", entry), "…la capitale et les capitales aussi");
+            var found = Glossary.Find("Il pressa la gâchette.", new[] { entry });
+            t.Check(found.Count == 1 && found[0].RuleId == Glossary.Rule && ProofProfile.FamilyOf(found[0]) == ProofFamily.Coherence && ProofGroups.IsExact(found[0])
+                && Locutions.RuleLabel(found[0].RuleId) == "Glossaire du livre", "une règle « coherence-glossaire », de la famille Cohérence, que « Corriger les N » sait appliquer");
+            var two = new GlossaryEntry { Right = "au travers", Wrong = "à travers" };
+            t.Equal("Il passa au travers du bois.", Fixed("Il passa à travers du bois.", two), "une entrée en plusieurs mots");
+            var capital = new GlossaryEntry { Right = "Guerre", Wrong = "guerre" };
+            t.Equal("Il maudit la Guerre. La Guerre dura.", Fixed("Il maudit la guerre. La Guerre dura.", capital), "« Guerre, pas guerre » : la capitale seule compte");
+            var checker = new GlossaryChecker { Entries = delegate { return new List<GlossaryEntry> { entry }; } };
+            var paragraph = new TextParagraph();
+            paragraph.Runs.Add(new TextRun { Text = "Il pressa la gâchette." });
+            t.Equal(1, checker.CheckParagraph(paragraph, null).Count, "le vérificateur relève le mot écarté");
+            t.Equal(0, new GlossaryChecker().CheckParagraph(paragraph, null).Count, "sans glossaire, rien");
+
+            // Le glossaire l'emporte sur la cohérence : la fiche et le nombre s'effacent.
+            var k = Knowledge("Capitainerie");
+            var texts = new[] { "On le conduisit à la Capitainerie. Il attendit devant la Capitainerie.", "Le soir, la Capitainerie ferma.", "Il repassa devant la capitainerie." };
+            t.Equal("capitale Capitainerie 3 / capitainerie 1", Show(Find(k, texts)), "sans glossaire : la fiche et le nombre");
+            k.Glossary = new List<GlossaryEntry> { new GlossaryEntry { Right = "capitainerie", Wrong = "Capitainerie" } };
+            t.Equal("capitale capitainerie 1 / Capitainerie 3", Show(Find(k, texts)), "avec « capitainerie, pas Capitainerie » : le glossaire l'emporte");
+        }
+
+        /// <summary>L'harmonisation (30/12) : orthographe de 1990 par famille, noms en plusieurs mots, nom à
+        /// la fois lieu et peuple. Les phrases justes d'abord.</summary>
+        private static void Harmony(Harness t)
+        {
+            var k = Knowledge();
+            // ---- 1990 : ce qui ne doit rien donner
+            var right = new[]
+            {
+                "Il était sûr de lui. Le chat dormait sur le mur.", "Le fruit était mûr. Il longea le mur.", "Il a dû partir. Il revint du port.",
+                "Il fit un pas. Bien qu'il fît nuit, il sortit.", "Il fut surpris. Fût-il roi, il paierait.", "Elle eut peur. Qu'il eût tort ne changeait rien.",
+                "Le jeune homme observait le jeûne.", "Il croit en elle. L'herbe croît vite.", "Il a cru bien faire. La rivière a crû.",
+                "Il boite un peu. Elle ouvrit la boîte.", "La chose était faite. Il monta jusqu'au faîte du toit.", "Il vint tard. Il fallut qu'il vînt.",
+                "Il entraîne ses chiens. Elle entraînait les siens.", "Il entraine ses chiens. Elle entrainait les siens.",
+                "Le maître parla. La maîtresse aussi.", "Il goûta le vin. Le coût était élevé.", "Elle connaît la route. Il paraît que oui.",
+                "L'île était loin. La chaîne tenait bon.", "Le dîner fut servi. Il brûlait de parler.", "La voûte était haute. La flûte se tut."
+            };
+            foreach (var paragraph in right)
+                t.Equal("rien", Show(Find(k, paragraph)), "1990, rien à dire : " + paragraph);
+            // ---- 1990 : une famille, un groupe
+            var family = Find(k, "Il fallait entraîner les chiens. Elle les entraînait chaque matin.", "L'entraînement dura. Il voulait entrainer les siens.", "Elle connaît la route. Il marchait avec entrain.");
+            t.Equal("orthographe-1990 entraînait, entraînement, entraîner 3 / entrainer 1", Show(family), "« entraîner » et « entrainer » : la famille en un groupe");
+            t.Check(family.Count == 1 && family[0].Key == "orthographe-1990:entrain" && Coherence.FamilyLabel(family[0].Family) == "Orthographe de 1990", "…sous une clé stable et un nom lisible");
+            t.Check(family.Count == 1 && Coherence.Unified(family[0], family[0].B.Passages[0]) == "entraîner", "…chaque passage sait ce qu'il devient");
+            var both = Find(k, "Il fallait entraîner les chiens. Entrainer un chien prend du temps.", "Elle les entrainait. Il les entraînait aussi.");
+            t.Check(both.Count == 1 && both[0].A.Count + both[0].B.Count == 4, "deux mots de la famille mêlés : un seul groupe, quatre passages — " + Show(both));
+            if (both.Count == 1)
+            {
+                var reverse = new CoherencePair { Family = both[0].Family, A = both[0].B, B = both[0].A, Directed = true, Key = both[0].Key };
+                var seen = new List<string>();
+                foreach (var passage in both[0].B.Passages) seen.Add(passage.Text + ">" + Coherence.Unified(both[0], passage));
+                foreach (var passage in reverse.B.Passages) seen.Add(passage.Text + ">" + Coherence.Unified(reverse, passage));
+                seen.Sort(StringComparer.Ordinal);
+                t.Equal("Entrainer>Entraîner, entrainait>entraînait, entraînait>entrainait, entraîner>entrainer", string.Join(", ", seen.ToArray()),
+                    "…dans un sens comme dans l'autre, la capitale de début de phrase gardée");
+            }
+            t.Equal("rien", Show(Coherence.Find(new List<CoherenceText> { new CoherenceText { Id = "a", Title = "t", Paragraphs = new[] { "Il fallait entraîner les chiens.", "Il voulait entrainer les siens." } } },
+                new Coherence.Knowledge { Known = k.Known, Kept = new HashSet<string> { "orthographe-1990:entrain" } })), "une famille gardée ne revient pas");
+            t.Equal("orthographe-1990 goût 2 / gout 1 ; orthographe-1990 maître 2 / maitre 1",
+                Show(Find(k, "Le maître avait du goût. Le maître parla.", "Un maitre sans gout, pensa-t-il. Quel goût étrange.")), "deux familles, deux groupes");
+
+            // ---- les noms en plusieurs mots
+            t.Equal("rien", Show(Find(k, "Il se souvenait de la guerre des Brumes. La guerre des Brumes avait tout pris.")), "un nom en plusieurs mots écrit d'une seule façon");
+            t.Equal("rien", Show(Find(k, "Guerre des Brumes ou non, il partirait. Il parlait de la guerre des Brumes.")), "…et son début de phrase");
+            var named = Find(k, "Il se souvenait de la guerre des Brumes.", "Après la Guerre des Brumes, tout changea. Il parlait de la guerre des Brumes.", "La guerre fut longue.");
+            t.Equal("capitale guerre des Brumes 2 / Guerre des Brumes 1 (sans sens)", Show(named), "« la guerre des Brumes » et « la Guerre des Brumes » : un groupe, le nom entier");
+            var typed = Find(k, "Il traversa le pont d\u2019Orlan.", "Il revit le Pont d\u2019Orlan. Il aimait le pont d\u2019Orlan.");
+            t.Check(typed.Count == 1 && Coherence.Unified(new CoherencePair { Family = typed[0].Family, A = typed[0].B, B = typed[0].A }, typed[0].A.Passages[0]) == "Pont d\u2019Orlan",
+                "…unifié, l'apostrophe de l'auteur reste — " + Show(typed));
+            t.Equal("capitale Guerre 2 / guerre 1 ; capitale Guerre des Brumes 1 / guerre des Brumes 1",
+                Show(Find(Knowledge("Guerre des Brumes"), "Il parlait de la guerre des Brumes. Après la Guerre des Brumes, tout changea.", "La Guerre dura. Il maudit la Guerre.", "Il haïssait la guerre.")),
+                "la fiche du nom entier fait autorité ; le mot seul garde sa paire, sans les passages du nom");
+
+            // ---- lieu et peuple
+            var place = Knowledge("Orlan");
+            t.Equal("capitale Orlan 2 / orlan 1", Show(Find(place, "Il arriva à Orlan. Il repartit vers Orlan.", "Il revint vers orlan. Plein d'entrain, il chanta.")),
+                "le lieu seul : la fiche l'emporte");
+            t.Equal("capitale Orlan 2 / orlan 1 (sans sens)", Show(Find(place, "Il arriva à Orlan. Il repartit vers Orlan.", "Un marchand orlan le salua. Il répondit en orlan.")),
+                "l'adjectif et la langue : la capitale de la fiche ne s'impose pas");
+            t.Equal("capitale Orlan 2 / orlan 1 (sans sens)", Show(Find(place, "Il arriva à Orlan. Les Orlans se méfiaient. Il repartit vers Orlan.", "Il répondit en orlan.")),
+                "les habitants : pas davantage");
         }
 
         private static Coherence.Knowledge Knowledge(params string[] sheets)

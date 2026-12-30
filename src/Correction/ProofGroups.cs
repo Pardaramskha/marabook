@@ -279,7 +279,7 @@ namespace Marabook.Correction
             if (finding == null || finding.Suggestions == null || finding.Suggestions.Count != 1) return false;
             var rule = finding.RuleId ?? "";
             return rule.StartsWith("dialogue-", StringComparison.Ordinal) || rule.StartsWith("locution-", StringComparison.Ordinal)
-                || rule.StartsWith("signe-", StringComparison.Ordinal);
+                || rule.StartsWith("signe-", StringComparison.Ordinal) || rule == Glossary.Rule;
         }
 
         /// <summary>« Corriger les N » s'offre-t-il ? Oui si tous les passages reçoivent la même correction, ou

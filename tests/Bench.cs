@@ -1073,7 +1073,7 @@ namespace Marabook.Tests
             DialogueProof.RuleOpen, DialogueProof.RuleStray, DialogueProof.RuleNested, DialogueProof.RuleLast,
             DialogueProof.RuleComma, DialogueProof.RuleColon, DialogueProof.RuleCapital, DialogueProof.RulePoint, DialogueProof.RuleEarly,
             // Les petits signes (lot 4).
-            SmallSigns.RuleEuphonic, SmallSigns.RuleDoubled, SmallSigns.RuleHyphen, SmallSigns.RuleCestCe, SmallSigns.RuleYesNo, SmallSigns.RuleVocative,
+            SmallSigns.RuleEuphonic, SmallSigns.RuleDoubled, SmallSigns.RuleHyphen, SmallSigns.RuleCestCe, SmallSigns.RuleYesNo, SmallSigns.RuleVocative, Glossary.Rule,
             // La grammaire en contexte (lot 8).
             "contexte-sujet-verbe", "contexte-sujet-inverse", "contexte-mode", "contexte-participe-que", "contexte-attribut", "contexte-sense-cense", "contexte-ou", "contexte-sujets-coordonnes", "contexte-groupe-nu", "contexte-futur-conditionnel", "contexte-subjonctif-imparfait", "contexte-imperatif", "contexte-courrait", "contexte-construction", "contexte-lequel"
         };

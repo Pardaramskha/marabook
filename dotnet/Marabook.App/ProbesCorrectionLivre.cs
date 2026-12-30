@@ -358,6 +358,23 @@ namespace Marabook.App
                 finally { try { System.IO.File.Delete(plot); } catch (Exception) { } }
                 Check(page.Dismissed().Any(delegate(DismissedEntry e) { return e.Label.Contains("Almerine") && e.Scope == DismissedEntry.ScopeProject; }), "la paire gardée se retrouve dans les Écartés, d'où elle se rétablit");
 
+                // ---- le glossaire du livre (30/12) : « soir, pas nuit » relève le mot écarté dans tout le livre
+                shell.ShowCorrection(CorrectionPage.TabCoherence);
+                await BookSettled(page, 25000);
+                Check(!page.AddGlossary("soir") && page.StatusForProbe.Contains("pas"), "glossaire : une ligne illisible est refusée, et la page dit comment l'écrire");
+                Check(page.AddGlossary("soir, pas nuit") && project.Glossary.Count == 1, "glossaire : « soir, pas nuit » entre au projet");
+                await BookSettled(page, 25000);
+                var glossed = page.AlertsForProbe == null ? 0 : page.AlertsForProbe.Count(delegate(BookAlert a) { return a.Finding.RuleId == Glossary.Rule; });
+                Check(glossed >= 10, "…et « nuit » est relevé dans tout le livre (" + glossed + " passages), sous la règle du glossaire");
+                Check(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(page).OfType<Avalonia.Controls.Control>().Any(delegate(Avalonia.Controls.Control c) { return "glossary-row".Equals(c.Tag); })
+                    && Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(page).OfType<Avalonia.Controls.TextBox>().Any(delegate(Avalonia.Controls.TextBox b) { return "glossary-input".Equals(b.Tag); }), "…l'onglet « Cohérence » montre l'entrée et la ligne d'ajout");
+                Shot(shell, "correction-glossaire");
+                Check(!page.AddGlossary("matin, pas nuit") && project.Glossary.Count == 1, "…un mot déjà écarté ne s'écarte pas deux fois");
+                page.RemoveGlossary(project.Glossary[0]);
+                await BookSettled(page, 25000);
+                glossed = page.AlertsForProbe == null ? 0 : page.AlertsForProbe.Count(delegate(BookAlert a) { return a.Finding.RuleId == Glossary.Rule; });
+                Check(project.Glossary.Count == 0 && glossed == 0, "…retirée, plus rien n'est relevé");
+
                 // ---- les écartés, et un livre sans rien
                 shell.ShowCorrection(CorrectionPage.TabDismissed);
                 await Settle();
@@ -379,6 +396,7 @@ namespace Marabook.App
                 project.Lexicon.AddRange(lexiconBefore);
                 project.CoherenceKept.Clear();
                 project.CoherenceKept.AddRange(keptBefore);
+                project.Glossary.Clear();
                 if (folder != null) writings.Children.Remove(folder);
                 shell.Binder.Rebuild();
                 shell.SetRightPanelForProbe(railBefore);

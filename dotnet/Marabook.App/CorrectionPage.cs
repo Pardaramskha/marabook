@@ -344,6 +344,8 @@ namespace Marabook.App
             {
                 text.Append("|p:").Append(string.Join(",", _project.ProofIgnored.ToArray()));
                 text.Append("|r:").Append(string.Join(",", _project.IgnoredRules.ToArray()));
+                text.Append("|G:");
+                foreach (var entry in _project.Glossary) text.Append(entry.Right).Append('>').Append(entry.Wrong).Append(',');
                 text.Append("|l:");
                 foreach (var entry in _project.Lexicon) text.Append(entry.Word).Append(',');
             }
@@ -422,7 +424,8 @@ namespace Marabook.App
             {
                 Known = engine == null ? (Func<string, bool>)null : delegate(string word) { return engine.Accepts(word); },
                 Sheets = SheetNames != null ? SheetNames() : new List<string>(),
-                Kept = new HashSet<string>(_project.CoherenceKept, StringComparer.Ordinal)
+                Kept = new HashSet<string>(_project.CoherenceKept, StringComparer.Ordinal),
+                Glossary = new List<GlossaryEntry>(_project.Glossary)
             };
             var host = BuildHost();
             var styles = StyleSheetOf != null ? StyleSheetOf() : null;
@@ -962,6 +965,7 @@ namespace Marabook.App
                 _rows.Children.Add(Empty("Rallumez « " + ProofProfile.FamilyLabel(ProofFamily.Coherence) + " » dans les réglages de correction pour comparer le livre à lui-même."));
                 return;
             }
+            _rows.Children.Add(GlossaryBlock());
             if (Waiting()) return;
             _lead.Text = _pairs.Count == 0
                 ? "Le livre s'écrit partout de la même façon : aucune graphie ne s'y contredit."
@@ -1147,6 +1151,83 @@ namespace Marabook.App
             _status.Text = _lastEditLabel + " : " + Plural(total, "passage unifié", "passages unifiés") + " dans " + Plural(record.Count, "écrit", "écrits") + ".";
             Analyze();
             return total;
+        }
+
+        // ---- le glossaire du livre (30/12)
+
+        /// <summary>Le glossaire, en tête de l'onglet : ses entrées, et la ligne pour en ajouter une.</summary>
+        private Control GlossaryBlock()
+        {
+            var block = new StackPanel { Tag = "glossary", Margin = new Thickness(18, 12, 18, 12) };
+            block.Children.Add(new TextBlock { Text = Glossary.RuleTitle, Foreground = Chrome.Ink, FontWeight = FontWeight.SemiBold });
+            block.Children.Add(new TextBlock
+            {
+                Text = "Vos choix de mots pour ce livre. Le mot écarté est relevé partout dans le texte, et votre choix l'emporte sur les paires ci-dessous.",
+                Foreground = Chrome.SoftText, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6)
+            });
+            if (_project != null)
+                foreach (var entry in _project.Glossary)
+                {
+                    var kept = entry;
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4), Tag = "glossary-row" };
+                    row.Children.Add(new TextBlock { Text = Glossary.Show(entry), Foreground = Chrome.Ink, VerticalAlignment = VerticalAlignment.Center, MinWidth = 260 });
+                    var remove = Buttons.Text("Retirer", "Retirer cette entrée du glossaire : « " + entry.Wrong + " » ne sera plus relevé", Buttons.Compact, Buttons.Look.Outline);
+                    remove.Tag = "glossary-remove";
+                    remove.Margin = new Thickness(8, 0, 0, 0);
+                    remove.Click += delegate { RemoveGlossary(kept); };
+                    row.Children.Add(remove);
+                    block.Children.Add(row);
+                }
+            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            var box = new TextBox { Watermark = "détente, pas gâchette", Width = 260, Tag = "glossary-input", VerticalAlignment = VerticalAlignment.Center };
+            Avalonia.Automation.AutomationProperties.SetName(box, "Nouvelle entrée du glossaire : le mot voulu, pas le mot écarté");
+            ToolTip.SetTip(box, "Le mot voulu, puis le mot écarté : « détente, pas gâchette »");
+            var add = Buttons.Text("Ajouter", "Ajouter ce choix au glossaire du livre", Buttons.Compact, Buttons.Look.Outline);
+            add.Tag = "glossary-add";
+            add.Margin = new Thickness(8, 0, 0, 0);
+            add.Click += delegate { AddGlossary(box.Text); };
+            box.KeyDown += delegate(object sender, Avalonia.Input.KeyEventArgs e)
+            {
+                if (e.Key != Avalonia.Input.Key.Enter) return;
+                e.Handled = true;
+                AddGlossary(box.Text);
+            };
+            line.Children.Add(box);
+            line.Children.Add(add);
+            block.Children.Add(line);
+            return block;
+        }
+
+        /// <summary>Ajoute « le mot voulu, pas le mot écarté » au glossaire du projet et relit le livre. Rend
+        /// faux, et dit pourquoi dans la ligne d'état, quand la ligne ne se lit pas.</summary>
+        internal bool AddGlossary(string line)
+        {
+            if (_project == null) return false;
+            string error;
+            var entry = Glossary.Parse(line, out error);
+            if (entry == null) { _status.Text = error; return false; }
+            foreach (var known in _project.Glossary)
+                if (string.Equals(known.Wrong, entry.Wrong, StringComparison.OrdinalIgnoreCase) && !string.Equals(known.Wrong, known.Right, StringComparison.OrdinalIgnoreCase))
+                {
+                    _status.Text = "« " + known.Wrong + " » est déjà au glossaire : " + Glossary.Show(known) + ".";
+                    return false;
+                }
+            _project.Glossary.Add(entry);
+            GlossaryChanged("Glossaire : " + Glossary.Show(entry) + ". Le livre est relu.");
+            return true;
+        }
+
+        internal void RemoveGlossary(GlossaryEntry entry)
+        {
+            if (_project == null || !_project.Glossary.Remove(entry)) return;
+            GlossaryChanged("« " + entry.Wrong + " » n'est plus écarté par le glossaire. Le livre est relu.");
+        }
+
+        private void GlossaryChanged(string status)
+        {
+            if (Restored != null) Restored(true, false);
+            Analyze();
+            _status.Text = status;
         }
 
         /// <summary>« Garder les deux » : la paire s'enregistre dans le projet et ne revient plus.</summary>
