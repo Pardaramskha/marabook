@@ -32,6 +32,8 @@
 #                                "aSuggestions": ["..", ...]}, ...]}
 # En cas d'échec d'analyse d'UNE requête :
 #   {"id": <entier>, "error": "<message>"}
+# Les règles de contexte de Marabook (2.2.0, marabook_context.py) arrivent dans la même liste :
+# sRuleId « contexte-… », sType « contexte » (ou « contexte_style » : relevé de style).
 # Toute ligne inanalysable côté Marabook vaut « grammaire indisponible »,
 # jamais une tentative de rattrapage.
 #
@@ -80,6 +82,9 @@ sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8-sig")
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", newline="\n")
 
 import grammalecte
+
+
+_context_warned = False
 
 
 def load_personal(spell, entries):
@@ -153,8 +158,19 @@ def main():
             text = request.get("text", "")
             options = request.get("options") or None
             errors = []
-            for error in marabook_filters.keep(spell, tokenizer, text,
-                                               list(engine.parse(text, "FR", dOptions=options))):
+            found = marabook_filters.keep(spell, tokenizer, text,
+                                          list(engine.parse(text, "FR", dOptions=options)))
+            # La grammaire en contexte (2.2.0, lot 8), sous garde : module absent ou abîmé, règle
+            # qui plante — la grammaire d'origine répond comme avant.
+            try:
+                import marabook_context
+                found = found + marabook_context.find(spell, tokenizer, text, found, options)
+            except Exception as exception:
+                global _context_warned
+                if not _context_warned:
+                    _context_warned = True
+                    print("grammaire en contexte ignorée : " + str(exception), file=sys.stderr, flush=True)
+            for error in found:
                 errors.append({
                     "nStart": error.get("nStart"),
                     "nEnd": error.get("nEnd"),

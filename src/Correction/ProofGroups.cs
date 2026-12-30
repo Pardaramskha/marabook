@@ -170,7 +170,11 @@ namespace Marabook.Correction
         private static readonly Dictionary<string, string> HomeTitles = new Dictionary<string, string>
         {
             { "repetition", "Répétition" }, { "style-adverb", "Adverbe en -ment" }, { "style-dull-verb", "Verbe terne" },
-            { "style-dialogue", "Verbe de dialogue répété" }, { "familiar", "Familier" }, { "neologism", "Néologisme" }
+            { "style-dialogue", "Verbe de dialogue répété" }, { "familiar", "Familier" }, { "neologism", "Néologisme" },
+            // La grammaire en contexte (2.2.0, lot 8) — les noms de marabook_context.py.
+            { "contexte-sujet-verbe", "Verbe et sujet séparés par un complément" }, { "contexte-sujet-inverse", "Verbe et sujet placé après lui" },
+            { "contexte-mode", "Mode après la conjonction" }, { "contexte-participe-que", "Participe et « que » placé devant" },
+            { "contexte-attribut", "Attribut loin de son nom" }, { "contexte-sense-cense", "« Sensé » ou « censé »" }, { "contexte-ou", "« Ou » ou « où »" }
         };
 
         /// <summary>Le nom d'une règle pour l'auteur (celui du panneau), ou null si elle n'en a pas.</summary>

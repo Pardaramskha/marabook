@@ -452,3 +452,28 @@ C'est ce que je voulais vous dire.	rien
 — Oui, je viendrai demain.	rien
 — Non merci.	rien	« non merci » se passe de virgule
 — Si tu viens, apporte du pain.	rien	« si » ouvre une condition
+# La grammaire en contexte (lot 8) : ce que Grammalecte laisse passer.
+Les lampes du vieux port s'allumait une à une.	contexte-sujet-verbe	le sujet est « les lampes », pas « le port »
+Les lampes du vieux port s'allumaient une à une.	rien
+Le bruit des vagues couvraient sa voix.	contexte-sujet-verbe	le sujet est « le bruit »
+Le bruit des vagues couvrait sa voix.	rien
+Une foule de gens attendaient sur le quai.	rien	les deux accords existent
+Il vit la barque d'où dépassait deux avirons.	contexte-sujet-inverse	le sujet suit le verbe
+Il vit la barque d'où dépassaient deux avirons.	rien
+Au fond brillait deux lampes.	contexte-sujet-inverse	complément en tête, sujet après le verbe
+Au fond brillaient deux lampes.	rien
+Sans que personne le voit, il sortit.	contexte-mode	« sans que » demande le subjonctif
+Sans que personne le voie, il sortit.	rien
+Je sais bien qu'il le voit.	rien	« je sais bien que » n'est pas « bien que »
+La lettre que tu m'as envoyé est arrivée.	contexte-participe-que	le participe s'accorde avec « la lettre »
+La lettre que tu m'as envoyée est arrivée.	rien
+La preuve qu'il m'a vu est là.	rien	« que » ne reprend pas « la preuve »
+La salle, longue et voûtée, était éclairé.	contexte-attribut	l'attribut va avec « la salle »
+La salle, longue et voûtée, était éclairée.	rien
+La salle du château était éclairé.	contexte-attribut	un complément entre le nom et l'attribut
+La salle du château était éclairée.	rien
+Ils sont sensés le savoir.	contexte-sense-cense	« censés » devant un infinitif
+Ils sont censés le savoir.	rien
+Là ou il allait, on le suivait.	contexte-ou	« où » pour le lieu
+Là où il allait, on le suivait.	rien
+Il lit le soir ou il dort.	rien	« ou » coordonne deux propositions

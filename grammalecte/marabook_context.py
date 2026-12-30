@@ -1,0 +1,1014 @@
+#!/usr/bin/env python3
+# Marabook — la grammaire en contexte (2.2.0, lot 8).
+#
+# Des accords que Grammalecte laisse passer, attrapés avec prudence. Chaque
+# règle part de l'ANALYSE des mots (le dictionnaire morphologique de
+# Grammalecte, déjà chargé par le pont), jamais d'un motif de lettres ; elle
+# refuse de se prononcer dès qu'une lecture juste existe ; son message nomme
+# le sujet qu'elle suppose ; elle ne propose jamais plus d'une correction.
+#
+# Les règles, et ce qu'elles ajoutent à Grammalecte (mesuré le 30/12/2026 :
+# il relève déjà « Les lampes de l'estuaire s'allumait », « bien qu'il est »,
+# « la grille qu'il n'avait jamais franchi », « sensé venir », « au moment
+# ou ») :
+#   contexte-sujet-verbe      sujet et verbe séparés par un complément que
+#                             Grammalecte ne franchit pas (« du », « des »,
+#                             deux compléments, un pronom devant le verbe)
+#   contexte-sujet-inverse    sujet placé après le verbe (« d'où dépassait
+#                             deux avirons », « Au fond brillait deux lampes »)
+#   contexte-mode             « bien que », « sans que », « avant que »… suivis
+#                             de l'indicatif quand un pronom sépare le sujet du
+#                             verbe ; « après que » suivi du subjonctif
+#   contexte-participe-que    participe avec « que » placé devant, un pronom
+#                             entre le sujet et l'auxiliaire
+#   contexte-attribut         adjectif ou participe attribut, loin de son nom
+#                             (« la salle, longue et voûtée, était éclairé »)
+#   contexte-sense-cense      « sensé » devant un infinitif
+#   contexte-ou               « ou » pour « où » après un mot de lieu ou de
+#                             temps ; « où » pour « ou » dans une locution
+#
+# Une erreur que Grammalecte signale déjà au même endroit n'est pas doublée.
+# « Après que » suivi du subjonctif passe en STYLE dans un dialogue (sType
+# « contexte_style ») — le parler des personnages —, y compris quand c'est
+# Grammalecte qui l'a relevé.
+#
+# Ce module peut manquer ou être abîmé : le pont l'appelle sous garde, et la
+# grammaire d'origine marche alors comme avant.
+
+import re
+
+_conj = None
+
+
+def _conjugator():
+    global _conj
+    if _conj is None:
+        import grammalecte.fr.conj as conj
+        _conj = conj
+    return _conj
+
+
+# ------------------------------------------------------------ les mots
+
+_SING = {"le": "m", "la": "f", "l": None, "un": "m", "une": "f", "ce": "m", "cet": "m", "cette": "f",
+         "mon": None, "ma": "f", "ton": None, "ta": "f", "son": None, "sa": "f", "notre": None, "votre": None,
+         "leur": None, "chaque": None}
+_PLUR = {"les", "des", "ces", "mes", "tes", "ses", "nos", "vos", "leurs", "plusieurs", "quelques",
+         "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze",
+         "vingt", "trente", "cent", "mille"}
+_PREPS = {"de", "d", "du", "des", "à", "au", "aux", "en", "sur", "sous", "dans", "sans", "pour", "contre",
+          "vers", "chez", "par", "devant", "derrière", "près", "depuis"}
+_CONTRACT_SING = {"du": "m", "au": "m"}
+_CONTRACT_PLUR = {"des", "aux"}
+_CLITICS = {"ne", "n", "se", "s", "me", "m", "te", "t", "le", "la", "l", "les", "lui", "leur", "y", "en", "nous", "vous"}
+_SUBJECT_PRONOUNS = {"je": "1s", "j": "1s", "tu": "2s", "il": "3s", "elle": "3s", "on": "3s",
+                     "nous": "1p", "vous": "2p", "ils": "3p", "elles": "3p"}
+_INDEFINITE = {"personne", "nul", "chacun", "rien", "tout", "cela", "ça", "quiconque"}
+# Un nom qui accepte les deux accords, ou qui n'est pas le vrai sujet.
+_COLLECTIVES = {"plupart", "foule", "majorité", "minorité", "nombre", "quantité", "multitude", "dizaine", "douzaine",
+                "vingtaine", "trentaine", "centaine", "millier", "milliers", "tas", "série", "groupe", "troupe",
+                "poignée", "partie", "moitié", "tiers", "quart", "quarts", "reste", "ensemble", "couple", "paire",
+                "bande", "file", "nuée", "masse", "totalité", "armée", "flot", "cortège", "équipe", "famille",
+                "genre", "type", "sorte", "espèce", "infinité", "kyrielle", "ribambelle", "flopée", "tripotée",
+                "peuple", "monde", "assemblée", "troupeau", "essaim", "horde", "meute", "rangée", "pile", "lot",
+                "compagnie", "volée", "nuage", "poignées", "bataillon", "régiment", "escouade", "légion", "cohorte",
+                "bouquet", "collection", "suite", "succession", "chaîne", "ligne", "rang", "tribu", "clan", "race",
+                "un", "une", "chacun", "chacune", "aucun", "aucune", "certains", "certaines", "beaucoup", "peu"}
+_COPULAS = {"être", "sembler", "paraître", "rester", "demeurer", "devenir"}
+_ADVERBS = {"très", "bien", "si", "trop", "assez", "peu", "fort", "encore", "déjà", "toujours", "jamais", "pas",
+            "plus", "presque", "entièrement", "tout", "aussi", "longtemps", "souvent", "vraiment", "enfin",
+            "alors", "donc", "ainsi", "seulement", "même", "point", "guère", "tant", "moins", "soudain", "vite"}
+_SUBJUNCTIVE_CONJ = {("bien", "que"), ("avant", "que"), ("sans", "que"), ("pour", "que"), ("afin", "que"),
+                     ("quoique",)}
+_INDICATIVE = {"Ip", "Iq", "Is", "If", "K"}
+_SUBJUNCTIVE = {"Sp", "Sq"}
+_TENSES = ("Ip", "Iq", "Is", "If", "K", "Sp", "Sq")
+# Participes qui ne s'accordent pas avec « que » : un infinitif suit ou se sous-entend, ou le
+# complément dit une mesure.
+_NO_AGREEMENT = {"fait", "laissé", "pu", "dû", "voulu", "fallu", "su", "cru", "pensé", "dit", "espéré", "souhaité",
+                 "prévu", "permis", "osé", "désiré", "coûté", "valu", "pesé", "mesuré", "duré", "vécu", "couru",
+                 "dormi", "marché", "régné", "semblé", "paru", "été", "eu"}
+# Noms qu'un « que » complète sans les reprendre (« la preuve qu'il m'a vu »).
+_COMPLETIVE_NOUNS = {"preuve", "fait", "idée", "impression", "sentiment", "certitude", "crainte", "peur", "espoir",
+                     "nouvelle", "conviction", "pensée", "signe", "fois", "façon", "manière", "sensation", "illusion",
+                     "raison", "condition", "mesure", "hypothèse", "promesse", "assurance", "rumeur", "bruit",
+                     "chance", "risque", "moment", "instant", "jour", "temps", "point"}
+_SAYING = {"prévenir", "avertir", "informer", "persuader", "convaincre", "assurer", "aviser", "rassurer", "dire",
+           "répondre", "annoncer", "jurer", "promettre", "écrire", "rappeler", "expliquer", "apprendre"}
+_OU_ANCHORS = {"là", "partout", "endroit", "moment", "instant", "époque", "cas", "mesure"}
+# « le jour ou il vient » peut coordonner deux propositions : ces mots ne tranchent qu'en tête de phrase.
+_OU_TIME = {"jour", "soir", "matin", "nuit", "année", "heure"}
+_OU_FIXED = [("tôt", "tard"), ("plus", "moins"), ("oui", "non"), ("peu", "prou"), ("vrai", "faux"), ("pile", "face")]
+_END = {".", "!", "?", "…", ";", ":"}
+_OPENERS = {"—", "–", "-", "«", "“", "\"", "(", "»", "”"}
+_COORD = {"et", "ou", "ni", "comme", "ainsi", "mais", "puis", "car", "donc", "or"}
+
+
+class _Text:
+    def __init__(self, spell, tokenizer, text):
+        self.spell = spell
+        self.text = text
+        self.tokens = [t for t in tokenizer.genTokens(text) if t["sType"] != "SPACE"]
+        self._readings = {}
+
+    def __len__(self):
+        return len(self.tokens)
+
+    def kind(self, i):
+        return self.tokens[i]["sType"] if 0 <= i < len(self.tokens) else None
+
+    def value(self, i):
+        return self.tokens[i]["sValue"] if 0 <= i < len(self.tokens) else ""
+
+    def low(self, i):
+        "le mot en minuscules, sans son apostrophe"
+        return self.value(i).rstrip("'’").lower()
+
+    def is_word(self, i):
+        return self.kind(i) in ("WORD", "WORDELD")
+
+    def is_punct(self, i, values=None):
+        if self.kind(i) != "PUNC":
+            return False
+        return values is None or self.value(i) in values
+
+    def readings(self, i):
+        "les analyses d'un mot, chacune en (lemme, [étiquettes], drapeaux du verbe)"
+        if not self.is_word(i):
+            return []
+        if i in self._readings:
+            return self._readings[i]
+        value = self.low(i) if self.kind(i) == "WORDELD" else self.value(i)
+        morphs = self.spell.getMorph(value)
+        if not morphs and value[:1].isupper() and (i == 0 or self.is_punct(i - 1)):
+            morphs = self.spell.getMorph(value.lower())
+        result = []
+        for morph in morphs:
+            pieces = morph.split("/")
+            lemma = pieces[0].lstrip(">")
+            # « p;É » : ce qui suit le point-virgule est une note du lexique, pas une étiquette
+            tags = [p.split(";")[0] for p in (pieces[1] if len(pieces) > 1 else "").split(":") if p]
+            flags = tags[0] if tags and tags[0][:1] == "V" else ""
+            result.append((lemma, [t[:2] if t[:1] == "V" and len(t) > 2 else t for t in tags], flags))
+        self._readings[i] = result
+        return result
+
+    def has(self, i, tag):
+        return any(tag in tags for _, tags, _ in self.readings(i))
+
+    def capitalized(self, i):
+        value = self.value(i)
+        return value[:1].isupper() and value[1:2].islower()
+
+
+def _is_verb_tags(tags):
+    return bool(tags) and tags[0][:1] == "V"
+
+
+def _finite(t, i):
+    """Les lectures conjuguées d'un mot qui n'est QUE verbe conjugué (ou un auxiliaire courant) :
+    [(lemme, temps, personnes, drapeaux)], sinon []."""
+    readings = t.readings(i)
+    if not readings:
+        return []
+    low = t.low(i)
+    auxiliary = low in ("est", "a", "as", "ont", "sont", "ai", "avons", "avez", "fut", "fût", "eut", "eût", "soit", "ait", "es", "suis")
+    result = []
+    for lemma, tags, flags in readings:
+        if not _is_verb_tags(tags):
+            if auxiliary:
+                continue
+            return []
+        tenses = [x for x in tags if x in _TENSES]
+        persons = [x for x in tags if re.fullmatch(r"[123][sp]!?", x)]
+        if not tenses:
+            if auxiliary:
+                continue
+            return []  # infinitif, participe, impératif : pas un verbe conjugué sûr
+        if "E" in tags and not auxiliary:
+            return []
+        result.append((lemma, tenses, [p.rstrip("!") for p in persons], flags))
+    if auxiliary:
+        result = [r for r in result if r[0] in ("être", "avoir")]
+    return result
+
+
+def _persons(finite):
+    return set(p for _, _, persons, _ in finite for p in persons)
+
+
+def _conjugate(finite, who):
+    "la forme du même verbe, au même temps, à une autre personne — ou None"
+    try:
+        lemma, tenses, _, _ = finite[0]
+        form = _conjugator().getConj(lemma, ":" + tenses[0], ":" + who)
+        return form or None
+    except Exception:
+        return None
+
+
+def _noun(t, i, number):
+    """Le mot peut-il être un nom au nombre donné ('s' ou 'p') ? Rend ses genres possibles, ou None."""
+    genders = set()
+    found = False
+    for _, tags, _ in t.readings(i):
+        if "N" not in tags:
+            continue
+        if number not in tags and "i" not in tags:
+            continue
+        found = True
+        for g in ("m", "f", "e"):
+            if g in tags:
+                genders.add(g)
+    return genders if found else None
+
+
+def _adjective(t, i):
+    return any("A" in tags for _, tags, _ in t.readings(i)) and not _finite(t, i)
+
+
+def _group(t, i, need_det):
+    """Un groupe nominal à partir de i : déterminant, adjectifs, nom, adjectifs.
+    Rend (fin exclue, tête, nombre, genres, i du déterminant) ou None."""
+    start = i
+    number = None
+    gender = None
+    low = t.low(i)
+    if t.is_word(i) and low in _PLUR and (low != "des" or True):
+        number = "p"
+        i += 1
+    elif t.is_word(i) and low in _SING:
+        number = "s"
+        gender = _SING[low]
+        i += 1
+    elif need_det:
+        return None
+    else:
+        number = "s"  # « de naufrage », « de vieille femme » : sans déterminant
+        if t.is_word(i) and _noun(t, i, "p") is not None and _noun(t, i, "s") is None:
+            number = "p"
+    # jusqu'à deux adjectifs devant le nom
+    head = None
+    for _ in range(3):
+        if not t.is_word(i) or not t.readings(i):
+            return None
+        genders = _noun(t, i, number)
+        following = t.is_word(i + 1) and _noun(t, i + 1, number) is not None and t.low(i + 1) not in _PREPS
+        if genders is not None and not (_adjective(t, i) and following):
+            head = i
+            break
+        if not _adjective(t, i):
+            return None
+        i += 1
+    if head is None:
+        return None
+    genders = _noun(t, head, number)
+    if gender is not None:
+        genders = {gender} if (gender in genders or "e" in genders or not genders) else set()
+    i = head + 1
+    # un adjectif après le nom, s'il n'est que cela
+    if t.is_word(i) and _adjective(t, i) and not t.has(i, "N") and not t.has(i, "G") and t.low(i) not in _PREPS:
+        i += 1
+    return (i, head, number, genders, start)
+
+
+def _complements(t, i, limit=3):
+    "saute des compléments du nom (« de l'estuaire », « des pêcheurs du village ») ; rend (fin, combien)"
+    count = 0
+    while count < limit:
+        low = t.low(i)
+        if not t.is_word(i) or low not in _PREPS:
+            break
+        if low in _CONTRACT_PLUR or low in _CONTRACT_SING:
+            # « du port », « des vagues » : la préposition porte l'article
+            j = i + 1
+            number = "p" if low in _CONTRACT_PLUR else "s"
+            scan = j
+            head = None
+            for _ in range(3):
+                if not t.is_word(scan) or not t.readings(scan):
+                    break
+                following = t.is_word(scan + 1) and _noun(t, scan + 1, number) is not None
+                if _noun(t, scan, number) is not None and not (_adjective(t, scan) and following):
+                    head = scan
+                    break
+                if not _adjective(t, scan):
+                    break
+                scan += 1
+            if head is None:
+                break
+            end = head + 1
+            if t.is_word(end) and _adjective(t, end) and not t.has(end, "N") and not t.has(end, "G"):
+                end += 1
+            i = end
+        else:
+            j = i + 1
+            if t.is_word(j) and t.capitalized(j) and not t.readings(j):
+                i = j + 1  # « de Marthe »
+            else:
+                group = _group(t, j, False)
+                if group is None:
+                    break
+                i = group[0]
+        count += 1
+    return i, count
+
+
+def _clitics(t, i):
+    while t.is_word(i) and t.low(i) in _CLITICS and not (t.low(i) in ("nous", "vous") and _finite(t, i)):
+        i += 1
+    return i
+
+
+def _sentence_starts(t):
+    "les rangs où commence une phrase (après un point, ou en tête), ouvrants sautés"
+    starts = []
+    at = 0
+    n = len(t)
+    while at < n:
+        while at < n and t.is_punct(at) and t.value(at) in _OPENERS:
+            at += 1
+        if at < n:
+            starts.append(at)
+        while at < n and not (t.is_punct(at) and t.value(at) in _END):
+            at += 1
+        at += 1
+    return starts
+
+
+def _span(t, i, j):
+    return t.text[t.tokens[i]["nStart"]:t.tokens[j]["nEnd"]]
+
+
+def _error(t, i, rule, message, suggestion=None, j=None, style=False):
+    token = t.tokens[i]
+    last = t.tokens[j if j is not None else i]
+    return {"nStart": token["nStart"], "nEnd": last["nEnd"], "sRuleId": rule,
+            "sType": "contexte_style" if style else "contexte", "sMessage": message,
+            "aSuggestions": [suggestion] if suggestion else []}
+
+
+def _in_dialogue(text, position):
+    stripped = text.lstrip()
+    if stripped[:1] in ("—", "–") or stripped[:2] == "- ":
+        return True
+    before = text[:position]
+    return before.count("«") > before.count("»") or before.count("“") > before.count("”")
+
+
+def _middle_dot_near(t, i):
+    token = t.tokens[i]
+    around = t.text[max(0, token["nStart"] - 1):token["nEnd"] + 2]
+    return "·" in around or "•" in around
+
+
+# ------------------------------------------------------------ 1. sujet et verbe
+
+def _subject_verb(t, start, errors):
+    group = _group(t, start, True)
+    if group is None:
+        return
+    end, head, number, genders, _ = group
+    if t.capitalized(head) or t.low(head) in _COLLECTIVES:
+        return
+    after, count = _complements(t, end)
+    if count == 0:
+        return
+    verb = _clitics(t, after)
+    finite = _finite(t, verb)
+    if not finite:
+        return
+    persons = _persons(finite)
+    wrong = (number == "p" and "3p" not in persons and "3s" in persons) or (number == "s" and "3s" not in persons and "3p" in persons)
+    if not wrong:
+        return
+    # Rien d'autre que le groupe et ses compléments entre le déterminant et le verbe : ni virgule,
+    # ni « et », ni « qui ».
+    for k in range(start, verb):
+        if not t.is_word(k) or t.low(k) in _COORD or t.low(k) in ("qui", "que", "qu", "dont", "où"):
+            return
+    # Un verbe sans complément d'objet suivi d'un groupe à son nombre : le sujet est peut-être après.
+    transitive = any("t" in flags[2:6] for _, _, _, flags in finite)
+    following = _group(t, verb + 1, True)
+    if following is not None and following[2] == ("p" if "3p" in persons else "s") and not transitive:
+        return
+    who = "3p" if number == "p" else "3s"
+    suggestion = _conjugate(finite, who)
+    subject = _span(t, start, head)
+    errors.append(_error(t, verb, "contexte-sujet-verbe",
+                         "Le sujet semble être « " + subject + " » (" + ("pluriel" if number == "p" else "singulier")
+                         + "), et non le complément qui le suit : le verbe s'accorde avec lui.", suggestion))
+
+
+def _inverted_subject(t, verb, errors, reason):
+    "à partir d'un verbe sans sujet devant lui : un groupe au pluriel le suit-il ?"
+    finite = _finite(t, verb)
+    if not finite:
+        return
+    persons = _persons(finite)
+    if "3p" in persons or "3s" not in persons:
+        return
+    if any(lemma in ("falloir", "pleuvoir", "neiger") for lemma, _, _, _ in finite):
+        return
+    group = _group(t, verb + 1, True)
+    if group is None or group[2] != "p":
+        return
+    end = group[0]
+    after, _ = _complements(t, end)
+    # Un autre groupe au singulier avant la fin : le vrai sujet est peut-être plus loin.
+    k = after
+    while k < len(t) and not t.is_punct(k):
+        if t.low(k) in _SING and t.low(k) != "l":
+            return
+        if t.low(k) in _COORD or _finite(t, k):
+            break
+        k += 1
+    suggestion = _conjugate(finite, "3p")
+    errors.append(_error(t, verb, "contexte-sujet-inverse",
+                         "Le sujet semble être « " + _span(t, verb + 1, group[1]) + " », placé après le verbe" + reason
+                         + " : le verbe s'accorde avec lui.", suggestion))
+
+
+def _inversions(t, starts, errors):
+    for i in range(len(t)):
+        if t.is_word(i) and t.low(i) == "où":
+            verb = _clitics(t, i + 1)
+            _inverted_subject(t, verb, errors, " (après « où »)")
+    for start in starts:
+        # « Au fond brillait deux lampes » : un complément de lieu en tête, puis le verbe.
+        if not t.is_word(start) or t.low(start) not in _PREPS or t.low(start) in ("de", "d", "des", "du"):
+            continue
+        after, count = _complements(t, start, 2)
+        if count == 0:
+            continue
+        verb = _clitics(t, after)
+        _inverted_subject(t, verb, errors, " (complément en tête de phrase)")
+
+
+# ------------------------------------------------------------ 2. le mode
+
+def _subject_end(t, i):
+    "passe un sujet simple à partir de i ; rend le rang qui le suit, ou None"
+    low = t.low(i)
+    if not t.is_word(i):
+        return None
+    if low in _SUBJECT_PRONOUNS or low in _INDEFINITE:
+        return i + 1
+    if t.capitalized(i) and not t.readings(i):
+        return i + 1
+    group = _group(t, i, True)
+    if group is None:
+        return None
+    return group[0]
+
+
+def _mood(t, errors):
+    n = len(t)
+    for i in range(n):
+        if not t.is_word(i):
+            continue
+        low = t.low(i)
+        nxt = t.low(i + 1) if t.is_word(i + 1) else ""
+        conj = None
+        after = None
+        if (low, nxt if nxt != "qu" else "que") in _SUBJUNCTIVE_CONJ:
+            # « je sais bien que », « si bien que », « aussi bien que » : « bien que » ne vaut qu'en tête
+            # de proposition.
+            if low == "bien" and not (i == 0 or t.is_punct(i - 1) or t.low(i - 1) in ("et", "mais", "car", "or")):
+                continue
+            conj, after = low + " que", i + 2
+        elif low in ("quoique", "quoiqu"):
+            conj, after = "quoique", i + 1
+        elif low == "après" and nxt in ("que", "qu"):
+            conj, after = "après que", i + 2
+        if conj is None:
+            continue
+        subject = after
+        if t.low(subject) in ("ne", "n"):
+            subject += 1
+        end = _subject_end(t, subject)
+        if end is None:
+            continue
+        verb = _clitics(t, end)
+        finite = _finite(t, verb)
+        if not finite:
+            continue
+        tenses = set(x for _, ts, _, _ in finite for x in ts)
+        who = sorted(_persons(finite))
+        if conj == "après que":
+            if tenses and tenses <= _SUBJUNCTIVE:
+                dialogue = _in_dialogue(t.text, t.tokens[verb]["nStart"])
+                errors.append(_error(t, verb, "contexte-mode",
+                                     "« Après que » demande l'indicatif : l'action a déjà eu lieu.", None, None, dialogue))
+            continue
+        if tenses and tenses <= _INDICATIVE:
+            suggestion = None
+            try:
+                lemma = finite[0][0]
+                person = "3s" if "3s" in who else (who[0] if who else "3s")
+                suggestion = _conjugator().getConj(lemma, ":Sp", ":" + person) or None
+            except Exception:
+                suggestion = None
+            errors.append(_error(t, verb, "contexte-mode", "« " + conj.capitalize() + " » demande le subjonctif.", suggestion))
+
+
+# ------------------------------------------------------------ 3. le participe et « que »
+
+def _agreed(t, i, genders, number):
+    "la forme du même adjectif ou participe accordée au genre et au nombre voulus, ou None"
+    value = t.value(i)
+    stems = {value}
+    for ending in ("es", "e", "s"):
+        if value.endswith(ending) and len(value) > len(ending) + 1:
+            stems.add(value[:-len(ending)])
+    lemmas = set(lemma for lemma, tags, _ in t.readings(i) if "A" in tags or "Q" in tags)
+    gender = "f" if genders == {"f"} else "m" if genders == {"m"} else None
+    if gender is None:
+        return None
+    for stem in sorted(stems, key=len):
+        for ending in ("", "e", "s", "es", "le", "les", "ne", "nes", "se", "ses"):
+            candidate = stem + ending
+            if candidate == value:
+                continue
+            for morph in t.spell.getMorph(candidate):
+                pieces = morph.split("/")
+                tags = [p.split(";")[0] for p in (pieces[1] if len(pieces) > 1 else "").split(":") if p]
+                if pieces[0].lstrip(">") not in lemmas or not ("A" in tags or "Q" in tags):
+                    continue
+                if (gender in tags or "e" in tags) and (number in tags or "i" in tags):
+                    return candidate
+    return None
+
+
+def _disagrees(t, i, genders, number, participle=False):
+    """Le mot est-il un adjectif ou un participe dont AUCUNE lecture ne s'accorde avec ce genre et
+    ce nombre ? Faux au moindre doute. participle : le mot suit un auxiliaire — sa lecture de nom
+    (« un envoyé ») ne compte pas."""
+    readings = t.readings(i)
+    if not readings or not genders or len(genders) != 1 or "e" in genders:
+        return False
+    gender = next(iter(genders))
+    seen = False
+    for _, tags, _ in readings:
+        if not ("A" in tags or "Q" in tags):
+            if participle and "N" in tags:
+                continue
+            return False  # nom, adverbe, verbe conjugué : on ne sait pas
+        seen = True
+        g_ok = gender in tags or "e" in tags or not any(g in tags for g in ("m", "f", "e"))
+        n_ok = number in tags or "i" in tags or not any(x in tags for x in ("s", "p", "i"))
+        if g_ok and n_ok:
+            return False
+    return seen
+
+
+def _participle_que(t, errors):
+    n = len(t)
+    for q in range(1, n):
+        if not t.is_word(q) or t.low(q) not in ("que", "qu"):
+            continue
+        # l'antécédent : le groupe nominal qui s'achève juste avant « que »
+        found = None
+        for start in range(max(0, q - 4), q):
+            group = _group(t, start, True)
+            if group is not None and group[0] == q:
+                found = group
+                break
+        if found is None:
+            continue
+        _, head, number, genders, det = found
+        if t.low(head) in _COMPLETIVE_NOUNS or t.capitalized(head):
+            continue
+        if det > 0 and t.is_word(det - 1):
+            before = t.low(det - 1)
+            if before in _PREPS or before in _COORD:
+                continue
+            if any(lemma in _SAYING for lemma, _, _ in t.readings(det - 1)):
+                continue
+        end = _subject_end(t, q + 1)
+        if end is None:
+            continue
+        i = end
+        if t.low(i) in ("ne", "n"):
+            i += 1
+        clitic = i
+        while t.is_word(i) and t.low(i) in ("me", "m", "te", "t", "nous", "vous", "lui", "leur") and not _finite(t, i):
+            i += 1
+        if i == clitic:
+            continue  # sans pronom entre les deux, Grammalecte le voit déjà
+        if not any(lemma == "avoir" for lemma, _, _, _ in _finite(t, i)):
+            continue
+        i += 1
+        while t.is_word(i) and t.low(i) in _ADVERBS:
+            i += 1
+        if not t.is_word(i) or t.low(i) in _NO_AGREEMENT or not t.has(i, "Q"):
+            continue
+        if t.is_word(i + 1) and t.has(i + 1, "Y"):
+            continue  # « qu'il m'a vu faire »
+        if _middle_dot_near(t, i) or not _disagrees(t, i, genders, number, True):
+            continue
+        errors.append(_error(t, i, "contexte-participe-que",
+                             "Avec « avoir », le participe s'accorde avec « " + _span(t, det, head)
+                             + " », repris par « que » et placé devant lui.", _agreed(t, i, genders, number)))
+
+
+# ------------------------------------------------------------ 4. l'attribut détaché
+
+def _attribute(t, start, errors):
+    group = _group(t, start, True)
+    if group is None:
+        return
+    end, head, number, genders, _ = group
+    if t.capitalized(head) or t.low(head) in _COLLECTIVES or not genders or len(genders) != 1 or "e" in genders:
+        return
+    i, count = _complements(t, end)
+    incise = False
+    if t.is_punct(i, {","}):
+        j = i + 1
+        while j < len(t) and j - i <= 14 and not t.is_punct(j):
+            if _finite(t, j) or t.low(j) in ("qui", "que", "qu", "dont", "où"):
+                return
+            j += 1
+        if not t.is_punct(j, {","}) or j == i + 1:
+            return
+        incise = True
+        i = j + 1
+    if count == 0 and not incise:
+        return  # nom et attribut voisins : Grammalecte le voit
+    for k in range(start, i):
+        if t.is_word(k) and t.low(k) in ("et", "ou", "ni") and k < end + 1 and not incise:
+            return
+    verb = i
+    if t.low(verb) in ("ne", "n"):
+        verb += 1
+    finite = _finite(t, verb)
+    if not finite or not any(lemma in _COPULAS for lemma, _, _, _ in finite):
+        return
+    persons = _persons(finite)
+    if (number == "p" and "3p" not in persons) or (number == "s" and "3s" not in persons):
+        return  # le verbe ne suit pas ce nom : ce n'est pas son sujet
+    a = verb + 1
+    while t.is_word(a) and t.low(a) in _ADVERBS:
+        a += 1
+    if not t.is_word(a) or _middle_dot_near(t, a):
+        return
+    if t.is_word(a + 1) and _noun(t, a + 1, "s") is not None and not t.has(a + 1, "G"):
+        return  # « était grand temps » : l'adjectif va au nom qui suit
+    # Après le verbe d'état, un mot qui est aussi un nom (« désert ») se juge sur sa lecture d'adjectif.
+    if not _disagrees(t, a, genders, number, True):
+        return
+    errors.append(_error(t, a, "contexte-attribut",
+                         "Cet attribut semble se rapporter à « " + _span(t, start, head) + " » ("
+                         + ("féminin" if genders == {"f"} else "masculin") + " " + ("pluriel" if number == "p" else "singulier")
+                         + "), dont il est séparé.", _agreed(t, a, genders, number)))
+
+
+# ------------------------------------------------------------ 5. sensé, censé ; ou, où
+
+def _sense(t, errors):
+    for i in range(len(t)):
+        if not t.is_word(i) or t.low(i) not in ("sensé", "sensée", "sensés", "sensées"):
+            continue
+        j = i + 1
+        skipped = 0
+        while t.is_word(j) and (t.low(j) in _CLITICS or t.low(j) in ("pas", "plus", "jamais", "rien")):
+            j += 1
+            skipped += 1
+        if skipped == 0:
+            continue  # « sensé venir » : Grammalecte le voit
+        if not t.is_word(j) or not t.has(j, "Y"):
+            continue
+        value = t.value(i)
+        errors.append(_error(t, i, "contexte-sense-cense",
+                             "« Censé » (supposé) devant un infinitif ; « sensé » veut dire raisonnable.",
+                             ("C" if value[0] == "S" else "c") + value[1:]))
+
+
+def _ou(t, starts, errors):
+    n = len(t)
+    for i in range(1, n):
+        if not t.is_word(i):
+            continue
+        low = t.low(i)
+        time_start = low == "ou" and t.low(i - 1) in _OU_TIME and i >= 2 and (i - 2) in starts
+        if low == "ou" and t.is_word(i - 1) and (t.low(i - 1) in _OU_ANCHORS or time_start):
+            # « le jour ou elle partit » : un sujet et son verbe suivent
+            j = i + 1
+            if t.low(j) == "l" and t.low(j + 1) == "on":
+                j += 1
+            if not t.is_word(j) or t.low(j) not in _SUBJECT_PRONOUNS:
+                continue
+            verb = _clitics(t, j + 1)
+            if not _finite(t, verb):
+                continue
+            anchor = t.low(i - 1)
+            if anchor not in ("là", "partout") and not (i >= 2 and t.is_word(i - 2) and t.low(i - 2) in ("le", "l", "au", "du", "un", "une", "la", "cette", "ce", "cet", "à")):
+                continue
+            if i >= 2 and t.low(i - 2) in ("un", "une") and t.low(j) == "l":
+                continue  # « un jour ou l'autre »
+            errors.append(_error(t, i, "contexte-ou", "« Où », avec un accent, pour le lieu et le temps : « "
+                                 + t.value(i - 1) + " où… ».", "où"))
+        elif low == "où" and t.is_word(i - 1) and t.is_word(i + 1):
+            pair = (t.low(i - 1), t.low(i + 1))
+            if pair in _OU_FIXED:
+                errors.append(_error(t, i, "contexte-ou", "« Ou », sans accent, entre deux termes : « "
+                                     + pair[0] + " ou " + pair[1] + " ».", "ou"))
+
+
+# ------------------------------------------------------------ l'entrée
+
+RULES = ("contexte-sujet-verbe", "contexte-sujet-inverse", "contexte-mode", "contexte-participe-que",
+         "contexte-attribut", "contexte-sense-cense", "contexte-ou")
+
+# L'option de Grammalecte dont chaque règle dépend : éteinte par l'auteur, la règle se tait aussi.
+_OPTION = {"contexte-sujet-verbe": "conj", "contexte-sujet-inverse": "conj", "contexte-mode": "vmode",
+           "contexte-participe-que": "ppas", "contexte-attribut": "ppas", "contexte-sense-cense": "conf",
+           "contexte-ou": "conf"}
+
+
+def find(spell, tokenizer, text, existing, options=None):
+    """Les erreurs de contexte d'un paragraphe, moins celles que Grammalecte a déjà signalées au
+    même endroit. existing : ses erreurs (retouchées en place pour « après que » en dialogue).
+    options : le jeu d'options de Grammalecte de la requête."""
+    for error in existing:
+        rule = error.get("sRuleId", "") or ""
+        if "vmode_après" in rule and _in_dialogue(text, error.get("nStart") or 0):
+            error["sType"] = "contexte_style"
+    if len(text) < 8:
+        return []
+    t = _Text(spell, tokenizer, text)
+    starts = _sentence_starts(t)
+    errors = []
+    for start in starts:
+        _subject_verb(t, start, errors)
+        _attribute(t, start, errors)
+    _inversions(t, starts, errors)
+    _mood(t, errors)
+    _participle_que(t, errors)
+    _sense(t, errors)
+    _ou(t, set(starts), errors)
+    kept = []
+    taken = [(e.get("nStart"), e.get("nEnd")) for e in existing if (e.get("sRuleId") or "").startswith("g")]
+    for error in errors:
+        if options and not options.get(_OPTION[error["sRuleId"]], True):
+            continue
+        if any(s is not None and error["nStart"] < e and s < error["nEnd"] for s, e in taken):
+            continue
+        taken.append((error["nStart"], error["nEnd"]))
+        kept.append(error)
+    return kept
+
+
+# ------------------------------------------------------------ calibrage
+
+# Vingt phrases JUSTES par règle, écrites avant elle : aucune ne doit être relevée.
+RIGHT = {
+    "contexte-sujet-verbe": [
+        "Les lampes du vieux port s'allumaient une à une.",
+        "Le bruit des vagues couvrait sa voix.",
+        "La plupart des lampes s'allumaient.",
+        "Une foule de gens attendait.",
+        "Une foule de gens attendaient.",
+        "Le reste des hommes dormaient.",
+        "Ce genre de choses arrivent.",
+        "Les trois quarts de la ville dormait.",
+        "Le chien et les chats du voisin dormaient.",
+        "Les chats et le chien du voisin dormaient.",
+        "Le père des enfants, comme ses frères, travaillaient dur.",
+        "Les soirs d'été, la ville dormait.",
+        "Les jours de pluie il restait chez lui.",
+        "Le soir des noces arrivèrent les invités.",
+        "Les Misérables de Victor Hugo reste un grand roman.",
+        "Les enfants du boulanger ne dormaient pas.",
+        "La voix des marins montait du quai.",
+        "Le gardien des phares attendait la relève.",
+        "Les barques des pêcheurs du village rentraient au port.",
+        "Une compagnie d'oiseaux tourbillonnaient dans le ciel.",
+        "Le marchand de légumes porte ses cageots.",
+        "Les hommes de la côte ont toujours craint la mer.",
+    ],
+    "contexte-sujet-inverse": [
+        "Il vit la barque d'où dépassaient deux avirons.",
+        "C'était la maison où vivaient deux vieillards.",
+        "C'était la maison où il gardait ses livres.",
+        "La pièce où dormait l'enfant donnait sur la cour.",
+        "Au fond brillaient deux lampes.",
+        "Dans la cour jouaient des enfants.",
+        "Sur la table traînait une lettre.",
+        "Sur la table pose deux verres, dit-elle.",
+        "Dans la cour, range les vélos.",
+        "Où allait-il avec ces paquets ?",
+        "Où mettait-on les clés ?",
+        "Le village où il passait ses étés avait changé.",
+        "L'endroit où dormait ces nuits-là le vieux gardien était froid.",
+        "Au loin passait un train.",
+        "Dans le port entrait une barque.",
+        "Sur le quai attendaient plusieurs marins.",
+        "Là où finissent les dunes commence la lande.",
+        "De la cave montait une odeur de moisi.",
+        "Il savait où trouver ces livres.",
+        "À la fenêtre pendaient deux rideaux.",
+    ],
+    "contexte-mode": [
+        "Bien qu'il soit tard, il sortit.",
+        "Bien qu'elle le sache, elle se tait.",
+        "Avant que le jour se lève, il partit.",
+        "Avant qu'il ne le voie, elle sortit.",
+        "Sans que personne le voie, il sortit.",
+        "Sans qu'elle le sache, il la suivait.",
+        "Pour qu'il lui dise la vérité, elle insista.",
+        "Afin que tout le monde le sache, il le cria.",
+        "Quoiqu'il en soit, elle resta.",
+        "Après qu'il fut parti, elle pleura.",
+        "Après qu'elle lui eut parlé, il se tut.",
+        "Après que la pluie a cessé, ils sortent.",
+        "Bien que fatigué, il continua.",
+        "Sans que rien ne bouge, la nuit passa.",
+        "Avant que Marthe ne le lui dise, il savait.",
+        "Il partit bien avant que le soleil se couche.",
+        "Je sais bien qu'il le voit.",
+        "Il travaille si bien qu'on le remarque.",
+        "Vous voyez bien que personne ne le croit.",
+        "Bien qu'il lui parle peu, elle l'écoute.",
+        "Sans que cela le gêne, il resta.",
+        "Après qu'ils se furent tus, elle parla.",
+        "Pour que nous le sachions, il écrivit.",
+    ],
+    "contexte-participe-que": [
+        "La lettre que tu m'as envoyée est arrivée.",
+        "Les fleurs que Marthe nous a données sont fanées.",
+        "La preuve qu'il m'a vu est là.",
+        "La peur qu'il lui a faite était grande.",
+        "L'histoire qu'il m'a fait croire était fausse.",
+        "Les efforts qu'il nous a fallu étaient immenses.",
+        "La somme que cela m'a coûté est énorme.",
+        "Il prévint la reine qu'il lui avait écrit.",
+        "Il dit à la femme qu'il lui avait pardonné.",
+        "Le livre qu'il m'a prêté est long.",
+        "La maison qu'il nous a laissé voir était vide.",
+        "Les heures qu'il m'a volées ne reviendront pas.",
+        "Le fils de la femme qu'il nous a présenté riait.",
+        "La chance qu'il m'a donné tort est mince.",
+        "La lettre qu'il lui a écrite est longue.",
+        "Les clés qu'elle m'a rendues étaient rouillées.",
+        "Le jour qu'il m'a parlé, il pleuvait.",
+        "La chambre que vous nous avez montrée est claire.",
+        "L'idée qu'il nous a menti me blesse.",
+        "Les années qu'il lui a fallu pour revenir ont passé.",
+    ],
+    "contexte-attribut": [
+        "La salle, longue et voûtée, était éclairée.",
+        "La salle du château était éclairée.",
+        "Les murs de la chambre étaient peints en bleu.",
+        "La porte, au fond du couloir, restait fermée.",
+        "La plupart des salles étaient éclairées.",
+        "Le chef des troupes était fatigué.",
+        "La mer du Nord était grise.",
+        "Le bruit des vagues était assourdissant.",
+        "La femme du boulanger était grand temps de partir, pensa-t-il.",
+        "Le fils de la voisine était parti.",
+        "Les lettres de son père étaient restées là.",
+        "La lumière du matin semblait pâle.",
+        "Le toit de la maison paraissait neuf.",
+        "La fille du pêcheur devint institutrice.",
+        "Les eaux de la rivière étaient hautes.",
+        "La cour, pavée de galets, était vide.",
+        "Le quai, désert à cette heure, semblait immense.",
+        "Les barques, tirées sur le sable, étaient sèches.",
+        "L'ombre des arbres était fraîche.",
+        "La voix du vieil homme était lasse.",
+    ],
+    "contexte-sense-cense": [
+        "Il était censé venir.",
+        "Elle est censée le savoir.",
+        "Ils sont censés ne rien dire.",
+        "C'est un homme sensé.",
+        "Elle donna une réponse très sensée.",
+        "Rien de sensé ne sortit de là.",
+        "Un garçon sensé ne le ferait pas.",
+        "Elle n'est pas censée y aller.",
+        "Des gens sensés en auraient ri.",
+        "Il parla en homme sensé, le regard clair.",
+        "Nul n'est censé ignorer la loi.",
+        "Sa conduite, peu sensée, le perdit.",
+        "Elle se montra sensée et le dit.",
+        "Vous étiez censés vous taire.",
+        "Une décision sensée, la seule.",
+        "Il est sensé, lui.",
+        "Elle était censée lui écrire.",
+        "On le disait sensé ; on se trompait.",
+        "Ils étaient censés en parler.",
+        "Rester serait plus sensé.",
+    ],
+    "contexte-ou": [
+        "Le jour où elle partit, il pleuvait.",
+        "Là où il allait, on le suivait.",
+        "Un jour ou l'autre, il reviendra.",
+        "Il viendra tôt ou tard.",
+        "C'est plus ou moins vrai.",
+        "Il vient le jour ou il vient la nuit.",
+        "Au moment où il entra, tout se tut.",
+        "Elle prend le train ou elle marche.",
+        "Il lit le soir ou il dort.",
+        "Du thé ou du café ?",
+        "Partout où il passe, on le reconnaît.",
+        "À l'heure où blanchit la campagne, il partit.",
+        "Il travaille la nuit ou il dort, selon les semaines.",
+        "Au cas où il viendrait, préviens-moi.",
+        "Oui ou non ?",
+        "C'est le matin ou le soir ?",
+        "Dans la mesure où il le peut, il aide.",
+        "Vient-il ce soir ou demain ?",
+        "L'endroit où ils vivaient a brûlé.",
+        "Il reste là ou il part, peu importe.",
+    ],
+}
+
+# Les phrases FAUTIVES, et le mot que la règle doit relever.
+WRONG = {
+    "contexte-sujet-verbe": [
+        ("Les lampes du vieux port s'allumait une à une.", "allumait"),
+        ("Les barques des pêcheurs du village rentrait au port.", "rentrait"),
+        ("Le bruit des vagues couvraient sa voix.", "couvraient"),
+        ("La voix des marins montaient du quai.", "montaient"),
+        ("Le gardien des phares attendaient la relève.", "attendaient"),
+        ("Ces histoires de naufrage lui plaisait.", "plaisait"),
+        ("Les enfants du boulanger ne dormait pas.", "dormait"),
+        ("Les hommes de la côte a toujours craint la mer.", "a"),
+    ],
+    "contexte-sujet-inverse": [
+        ("Il vit la barque d'où dépassait deux avirons.", "dépassait"),
+        ("C'était la maison où vivait deux vieillards.", "vivait"),
+        ("Au fond brillait deux lampes.", "brillait"),
+        ("Dans la cour jouait des enfants.", "jouait"),
+        ("Sur la table traînait quelques lettres.", "traînait"),
+    ],
+    "contexte-mode": [
+        ("Sans que personne le voit, il sortit.", "voit"),
+        ("Sans que nul le voit, il sortit.", "voit"),
+        ("Bien que chacun le sait, nul ne parle.", "sait"),
+        ("Sans que rien ne peut l'arrêter, il avança.", "peut"),
+    ],
+    "contexte-participe-que": [
+        ("La lettre que tu m'as envoyé est arrivée.", "envoyé"),
+        ("Les clés qu'elle m'a rendu étaient rouillées.", "rendu"),
+        ("La chambre que vous nous avez montré est claire.", "montré"),
+    ],
+    "contexte-attribut": [
+        ("La salle, longue et voûtée, était éclairé.", "éclairé"),
+        ("La salle du château était éclairé.", "éclairé"),
+        ("La cour, pavée de galets, était désert.", "désert"),
+        ("La voix du vieil homme était las.", "las"),
+    ],
+    "contexte-sense-cense": [
+        ("Ils sont sensés le savoir.", "sensés"),
+    ],
+    "contexte-ou": [
+        ("Le jour ou elle partit, il pleuvait.", "ou"),
+        ("Là ou il allait, on le suivait.", "ou"),
+        ("Il viendra tôt où tard.", "où"),
+        ("C'est plus où moins vrai.", "où"),
+    ],
+}
+
+
+if __name__ == "__main__":
+    import os
+    import sys
+    import time
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import grammalecte
+    from grammalecte.graphspell.tokenizer import Tokenizer
+    checker = grammalecte.GrammarChecker("fr")
+    spell = checker.getSpellChecker()
+    engine = checker.getGCEngine()
+    tokenizer = Tokenizer("fr")
+
+    def run(text):
+        raw = [e for e in engine.parse(text, "FR") if (e.get("sRuleId") or "").startswith("g")]
+        return raw, find(spell, tokenizer, text, raw)
+
+    failed = 0
+    for rule in RULES:
+        for text in RIGHT[rule]:
+            raw, found = run(text)
+            if found:
+                failed += 1
+                print("ECHEC juste relevée [" + rule + "] " + text + " -> " + str([(e["sRuleId"], text[e["nStart"]:e["nEnd"]]) for e in found]))
+        for text, word in WRONG[rule]:
+            raw, found = run(text)
+            words = [text[e["nStart"]:e["nEnd"]] for e in found if e["sRuleId"] == rule]
+            others = [(e["sRuleId"], text[e["nStart"]:e["nEnd"]]) for e in found if e["sRuleId"] != rule]
+            if words != [word] or others:
+                failed += 1
+                print("ECHEC fautive [" + rule + "] " + text + " -> " + str(words) + " " + str(others)
+                      + " ; Grammalecte : " + str([text[e["nStart"]:e["nEnd"]] for e in raw]))
+    # La durée reste proportionnelle : un paragraphe de 5 000 mots.
+    sentence = "Les lampes du vieux port s'allumaient une à une pendant que la marée descendait. "
+    small = sentence * 40
+    big = sentence * 400
+    t0 = time.time(); find(spell, tokenizer, small, []); t1 = time.time(); find(spell, tokenizer, big, []); t2 = time.time()
+    print("durée : %d mots %.0f ms, %d mots %.0f ms" % (len(small.split()), (t1 - t0) * 1000, len(big.split()), (t2 - t1) * 1000))
+    print("OK" if not failed else str(failed) + " échec(s)")
+    sys.exit(1 if failed else 0)

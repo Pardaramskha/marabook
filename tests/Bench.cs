@@ -1073,7 +1073,9 @@ namespace Marabook.Tests
             DialogueProof.RuleOpen, DialogueProof.RuleStray, DialogueProof.RuleNested, DialogueProof.RuleLast,
             DialogueProof.RuleComma, DialogueProof.RuleColon, DialogueProof.RuleCapital, DialogueProof.RulePoint, DialogueProof.RuleEarly,
             // Les petits signes (lot 4).
-            SmallSigns.RuleEuphonic, SmallSigns.RuleDoubled, SmallSigns.RuleHyphen, SmallSigns.RuleCestCe, SmallSigns.RuleYesNo
+            SmallSigns.RuleEuphonic, SmallSigns.RuleDoubled, SmallSigns.RuleHyphen, SmallSigns.RuleCestCe, SmallSigns.RuleYesNo,
+            // La grammaire en contexte (lot 8).
+            "contexte-sujet-verbe", "contexte-sujet-inverse", "contexte-mode", "contexte-participe-que", "contexte-attribut", "contexte-sense-cense", "contexte-ou"
         };
 
         /// <summary>Les règles de locution (lot 4) portent le nom de leur forme juste, lu dans le fichier

@@ -82,6 +82,12 @@ namespace Marabook.Correction.Grammalecte
         /// quelle que soit l'option.</summary>
         private static readonly string[] HouseTypographyRules = { "virg_fin_dialogue" };
 
+        /// <summary>Une règle de contexte de Marabook (marabook_context.py).</summary>
+        public static bool IsContext(string ruleId)
+        {
+            return ruleId != null && ruleId.StartsWith("contexte-", System.StringComparison.Ordinal);
+        }
+
         public static bool IsHouseTypography(string ruleId)
         {
             if (string.IsNullOrEmpty(ruleId)) return false;
@@ -124,6 +130,11 @@ namespace Marabook.Correction.Grammalecte
                     RuleId = error.RuleId,
                     CheckerId = "grammar"
                 };
+                // LA GRAMMAIRE EN CONTEXTE (2.2.0, lot 8) : des règles prudentes, qui supposent un sujet — au
+                // plus « À vérifier », jamais corrigées en lot. « contexte_style » : le parler d'un personnage
+                // (« après que » suivi du subjonctif dans un dialogue), un relevé de style.
+                if (IsContext(error.RuleId)) finding.Doubtful = true;
+                if (error.Option == "contexte_style") finding.Category = FindingCategory.Style;
                 foreach (var suggestion in error.Suggestions)
                     finding.Suggestions.Add(suggestion);
                 findings.Add(finding);
