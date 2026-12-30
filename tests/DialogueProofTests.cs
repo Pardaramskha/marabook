@@ -154,8 +154,14 @@ namespace Marabook.Tests
                 "Elle lut la lettre : «~Cher Odalric,", "«~je ne reviendrai pas avant l'hiver.", "«~Garde la maison.~»");
             Expect(t, DialogueQuote.None, "rien", null, "une citation sur trois paragraphes, sans guillemets de suite",
                 "Elle lut la lettre : «~Cher Odalric,", "je ne reviendrai pas avant l'hiver.", "Garde la maison.~»");
-            Expect(t, DialogueQuote.None, "guillemet-ouvert, guillemet-ferme", null, "une citation qui ne se referme pas dans les douze paragraphes : jamais fermée, et son fermant n'a plus d'ouvrant",
+            // 30/12 : une lettre citée en entier dépasse douze paragraphes ; la borne passe à DialoguePass.QuoteReach.
+            Expect(t, DialogueQuote.None, "rien", null, "une lettre citée sur quatorze paragraphes se referme",
                 "Elle lut : «~Cher Odalric,", "un.", "deux.", "trois.", "quatre.", "cinq.", "six.", "sept.", "huit.", "neuf.", "dix.", "onze.", "douze.", "treize.~»");
+            var endless = new List<string> { "Elle lut : «~Cher Odalric," };
+            for (var i = 0; i < DialoguePass.QuoteReach; i++) endless.Add("encore une ligne.");
+            endless.Add("fin.~»");
+            Expect(t, DialogueQuote.None, "guillemet-ouvert, guillemet-ferme", null, "une citation qui ne se referme pas dans la borne : jamais fermée, et son fermant n'a plus d'ouvrant",
+                endless.ToArray());
         }
 
         // ------------------------------------------------------------ la virgule

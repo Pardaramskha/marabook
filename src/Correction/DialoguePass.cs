@@ -211,14 +211,20 @@ namespace Marabook.Correction
             return work.Length > 0 && (char.IsUpper(work[0]) || char.IsDigit(work[0]));
         }
 
-        /// <summary>Une citation ouverte (depth guillemets) se referme-t-elle dans les douze paragraphes non
-        /// vides qui viennent ? Un guillemet en tête de paragraphe est un guillemet de suite ; un autre
-        /// ouvrant, ou une réplique au tiret, dit que la citation était finie.</summary>
+        /// <summary>Jusqu'où une citation ouverte cherche son guillemet fermant, en paragraphes non vides. Douze
+        /// jusqu'au 30/12 : une lettre citée en entier en compte davantage, et sortait « jamais fermée ». Ce
+        /// qui arrête vraiment la recherche est un autre guillemet ouvrant ; la borne ne sert qu'au guillemet
+        /// oublié dans un texte qui n'en porte plus aucun.</summary>
+        internal const int QuoteReach = 200;
+
+        /// <summary>Une citation ouverte (depth guillemets) se referme-t-elle dans les QuoteReach paragraphes
+        /// non vides qui viennent ? Un guillemet en tête de paragraphe est un guillemet de suite ; un autre
+        /// ouvrant dit que la citation était finie.</summary>
         internal static bool ClosesAhead(IList<string> texts, int from, int depth)
         {
             var seen = 0;
             var allSuite = true;
-            for (var p = from; p < texts.Count && seen < 12; p++)
+            for (var p = from; p < texts.Count && seen < QuoteReach; p++)
             {
                 var text = texts[p] ?? "";
                 if (IsBlank(text)) continue;
