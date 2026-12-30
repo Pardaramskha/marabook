@@ -67,7 +67,9 @@ namespace Marabook.App
             }
             // Les .plot s'ouvrent d'un double-clic si rien ne les ouvrait (22/09) —
             // jamais depuis une sonde ou une capture.
-            if (!Launch.Parse(Args).Isolated) FileAssociation.EnsureRegistered();
+            // …ni depuis la pose d'une mise à jour (2.1.1) : elle tourne dans un dossier temporaire.
+            var asked = Launch.Parse(Args);
+            if (!asked.Isolated && asked.InstallTarget == null) FileAssociation.EnsureRegistered();
             var code = (Silent ? BuildSilentApp() : BuildAvaloniaApp()).StartWithClassicDesktopLifetime(Args);
             return Probes.Failures > 0 ? Probes.Failures : code;
         }
@@ -165,6 +167,10 @@ namespace Marabook.App
         public string WordProbe;    // --mot <mot[,mot…]> : accepté ou refusé par le dictionnaire embarqué, radicaux ou suggestions, puis quitte (10/10)
         public string NamesProbe;    // --noms <fichier.plot> : les fiches manquantes (noms propres récurrents) du projet, puis quitte (12/10)
         public string SpellingProbe; // --ortho <fichier.plot> : les mots inconnus de chaque écrit (MARABOOK_ORTHO_FIND filtre les titres), puis quitte (10/10)
+        public string InstallTarget; // --maj-poser <dossier> : CETTE version, déballée, s'installe dans ce dossier — la fenêtre de la mise à jour, rien d'autre (2.1.1, UpdateInstaller)
+        public int InstallPid;       // --maj-pid <pid> : l'ancienne version, dont on attend la fermeture
+        public string InstallTemp;   // --maj-temp <dossier> : le dossier de travail, où poser le signal de démarrage, effacé à la fin
+        public string LocalUpdate;  // --maj-locale <dossier> : pose la version déballée dans ce dossier comme une mise à jour téléchargée, puis quitte — le banc d'essai de l'installation (29/12)
         public bool UpdateProbe;    // --maj-test : interroge GitHub, télécharge et déballe la dernière release comme au lancement, dit le résultat, quitte (01/10)
 
         /// <summary>Vrai pour un lancement qui fait son travail SEUL puis quitte (sonde, capture, diagnostic) :
@@ -205,6 +211,10 @@ namespace Marabook.App
                 if (arg == "--mot" && i + 1 < args.Length) { launch.WordProbe = args[++i]; continue; } // diagnostic du dictionnaire (10/10)
                 if (arg == "--ortho" && i + 1 < args.Length) { launch.SpellingProbe = args[++i]; continue; }
                 if (arg == "--noms" && i + 1 < args.Length) { launch.NamesProbe = args[++i]; continue; } // diagnostic des fiches manquantes (12/10) // diagnostic de l'orthographe d'un projet (10/10)
+                if (arg == "--maj-poser" && i + 1 < args.Length) { launch.InstallTarget = Path.GetFullPath(args[++i]); continue; }
+                if (arg == "--maj-pid" && i + 1 < args.Length) { int.TryParse(args[++i], out launch.InstallPid); continue; }
+                if (arg == "--maj-temp" && i + 1 < args.Length) { launch.InstallTemp = Path.GetFullPath(args[++i]); continue; }
+                if (arg == "--maj-locale" && i + 1 < args.Length) { launch.LocalUpdate = Path.GetFullPath(args[++i]); continue; }
                 if (arg == "--maj-test") { launch.UpdateProbe = true; continue; } // diagnostic de la mise à jour (01/10)
                 if (arg == "--scale" && i + 1 < args.Length) { double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out launch.Scale); continue; }
                 if (arg.StartsWith("--", StringComparison.Ordinal)) continue;

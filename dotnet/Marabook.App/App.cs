@@ -42,8 +42,12 @@ namespace Marabook.App
             else if (Launch.Isolated) Marabook.Model.Modules.RootOverride = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-dlc");
             Marabook.Model.Modules.CodeHost = CodeModuleHost.Instance;
             CodeModuleHost.Instance.SetDarkTheme(AppSettings.DarkTheme);
-            try { Marabook.Model.Modules.Load(); }
-            catch (Exception failure) { Marabook.Model.Modules.LastLoadError = failure.Message; }
+            // La pose d'une mise à jour (2.1.1) n'a besoin d'aucun module.
+            if (Launch.InstallTarget == null)
+            {
+                try { Marabook.Model.Modules.Load(); }
+                catch (Exception failure) { Marabook.Model.Modules.LastLoadError = failure.Message; }
+            }
             RequestedThemeVariant = AppSettings.DarkTheme ? ThemeVariant.Dark : ThemeVariant.Light;
             // Le thème de base (gabarits des contrôles), ses ressources
             // remplacées par nos pinceaux, puis nos styles par-dessus.
@@ -96,6 +100,14 @@ namespace Marabook.App
             if (desktop != null)
             {
                 desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
+                // LA POSE D'UNE MISE À JOUR (2.1.1, 29/12) : cette version, lancée depuis le dossier où elle a
+                // été déballée, n'ouvre QUE sa fenêtre d'installation — ni projet, ni accueil, ni vérification.
+                if (Launch.InstallTarget != null)
+                {
+                    desktop.MainWindow = new UpdateInstallWindow(UpdateInstaller.FromLaunch(Launch));
+                    base.OnFrameworkInitializationCompleted();
+                    return;
+                }
                 // UN FICHIER DE RELECTURE (2.0.0, 02/12) : double-cliqué, un .beta n'ouvre QUE le mode
                 // relecture — ni projet, ni Pile, ni accueil. Illisible, on le dit et l'on quitte.
                 if (Launch.BetaPath != null && !Launch.Probe && !Launch.Demo)
