@@ -65,6 +65,7 @@ namespace Marabook.App
             T("revue2412", "les neuf correctifs de la revue du 24/12", ProbeRevue2412),
             T("acces", "noms des boutons pour les lecteurs d'écran, focus des fenêtres", ProbeAccessibility),
             T("lot31", "lot 31", ProbeLot31),
+            T("carnet", "carnet de corrections : relevés, états, import et export (2.2.0)", ProbeCarnet),
             T("correction-livre", "page Correction : tout le livre — analyse, noms inconnus, écartés (2.2.0)", ProbeCorrectionLivre),
             T("locutions", "locutions et petits signes : vérificateur, niveaux, corrections (2.2.0)", ProbeLocutions),
             T("dialogue-norme", "dialogues à la norme de la maison : vérificateur, niveaux, corrections (2.2.0)", ProbeDialogueNorme),

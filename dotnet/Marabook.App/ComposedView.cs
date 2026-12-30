@@ -261,6 +261,7 @@ namespace Marabook.App
         /// pour le taire ; null = jamais (un seul écrit à l'écran).</summary>
         public Func<bool> CaretHidden;
         internal bool CaretShownForProbe { get { return _caretBar.IsVisible; } }
+        internal int CaretParagraphForProbe { get { return _caretParagraph; } }
         /// <summary>Sonde (29/11) : le milieu du caret, dans la fenêtre — où cliquer pour viser un mot.</summary>
         internal Point? CaretPointForProbe()
         {
@@ -4431,10 +4432,14 @@ namespace Marabook.App
             offset = _caretOffset;
         }
 
+        public Action<Correction.Finding, string> SuggestionApplying;
+
         /// <summary>Remplace la plage d'un signalement par une suggestion.
         /// Public : le panneau Correction (EditorView) applique en un clic.</summary>
         public void ApplySuggestion(Correction.Finding finding, string suggestion)
         {
+            // 2.2.0, lot 7 : une alerte que l'auteur corrige entre au carnet — avant que le texte ne change.
+            if (SuggestionApplying != null) SuggestionApplying(finding, suggestion);
             ReplaceRange(finding.ParagraphIndex, finding.Start, finding.Length, suggestion);
         }
 

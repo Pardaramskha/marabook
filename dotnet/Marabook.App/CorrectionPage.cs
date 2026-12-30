@@ -35,7 +35,7 @@ namespace Marabook.App
     /// inconnus, Écartés, et le lien vers les réglages — et, à droite, l'onglet choisi. L'analyse du livre
     /// tourne en fond (BookProof) : elle s'annule, dit où elle en est, et ne relit que les écrits modifiés.
     /// La page n'écrit dans le projet que sur un geste de l'auteur (enseigner, corriger, remettre).</summary>
-    public class CorrectionPage : DockPanel
+    public partial class CorrectionPage : DockPanel
     {
         public const string TabFindings = "releves", TabNames = "noms", TabCoherence = "coherence", TabDismissed = "ecartes", TabSettings = "reglages";
         private const int MaxGroups = 200, MaxPassages = 60, MaxNames = 300;
@@ -168,6 +168,7 @@ namespace Marabook.App
             top.Children.Add(NavButton(TabFindings, "Relevés", true));
             top.Children.Add(NavButton(TabNames, "Noms inconnus", true));
             top.Children.Add(NavButton(TabCoherence, "Cohérence", true));
+            top.Children.Add(NavButton(TabNotebook, "Carnet", true));
             top.Children.Add(NavButton(TabDismissed, "Écartés", true));
             column.Children.Add(top);
             var columnBorder = new Border { Child = column, BorderBrush = Chrome.Border, BorderThickness = new Thickness(0, 0, 1, 0) };
@@ -280,6 +281,7 @@ namespace Marabook.App
                 _lastEdit = null;
                 _pairs = new List<CoherencePair>();
                 _flats.Clear();
+                ResetNotebook();
                 _openPair = null;
                 _skipped.Clear();
                 _signature = null;
@@ -318,6 +320,7 @@ namespace Marabook.App
             Settings.IsVisible = tab == TabSettings;
             _bookPane.IsVisible = tab != TabSettings;
             if (tab == TabSettings) { Settings.Refresh(); return; }
+            if (tab == TabNotebook) RefreshNotebook();
             Rebuild();
             if (analyze && tab != TabDismissed) Analyze();
         }
@@ -395,7 +398,7 @@ namespace Marabook.App
             // La cohérence lit tout le livre à plat : les paragraphes d'un écrit inchangé sont gardés.
             var coherent = new List<CoherenceText>();
             var alive = new HashSet<string>(StringComparer.Ordinal);
-            if (AppSettings.EffectiveCorrection.CoherenceOn)
+            var coherenceOn = AppSettings.EffectiveCorrection.CoherenceOn;
                 foreach (var item in items)
                 {
                     alive.Add(item.Id);
@@ -408,7 +411,7 @@ namespace Marabook.App
                         kept = new KeyValuePair<string, string[]>(stamp, flats);
                         _flats[item.Id] = kept;
                     }
-                    coherent.Add(new CoherenceText { Id = item.Id, Title = item.Title ?? "", Paragraphs = kept.Value });
+                    if (coherenceOn) coherent.Add(new CoherenceText { Id = item.Id, Title = item.Title ?? "", Paragraphs = kept.Value });
                 }
             foreach (var id in new List<string>(_flats.Keys)) if (!alive.Contains(id)) _flats.Remove(id);
             var engine = SpellDictionary.Default;
@@ -467,6 +470,7 @@ namespace Marabook.App
                     _interrupted = result.Cancelled;
                     _alerts = result.Alerts;
                     if (pairs != null) _pairs = pairs;
+                    if (!result.Cancelled) AfterAnalysis(result.Alerts, result.Reused < result.Texts);
                     Rebuild();
                 });
             });
@@ -507,6 +511,7 @@ namespace Marabook.App
             _navCount[TabNames].Text = _alerts == null ? "" : _names.Count.ToString();
             _navCount[TabDismissed].Text = dismissed.Count.ToString();
             _navCount[TabCoherence].Text = _alerts == null ? "" : _pairs.Count.ToString();
+            _navCount[TabNotebook].Text = _project == null ? "" : _project.Notebook.Count.ToString();
             _undo.IsVisible = _lastEdit != null && _tab != TabDismissed;
             if (_lastEdit != null) _undo.Content = (_lastEditUndone ? "Rétablir " : "Annuler ") + _lastEditLabel;
             if (_tab == TabSettings) return;
@@ -518,6 +523,7 @@ namespace Marabook.App
             if (_tab == TabFindings) BuildFindings();
             else if (_tab == TabNames) BuildNames();
             else if (_tab == TabCoherence) BuildCoherence();
+            else if (_tab == TabNotebook) BuildNotebook();
             else BuildDismissed(dismissed);
         }
 
@@ -555,7 +561,7 @@ namespace Marabook.App
             _tools.Children.Add(Rerun());
             if (Waiting()) return;
             _lead.Text = Plural(_findings.Count, "alerte", "alertes") + " dans " + Plural(_textCount, "écrit", "écrits")
-                + ", regroupées comme au panneau. Un passage s'ouvre dans son écrit." + (_interrupted ? " L'analyse a été interrompue : le relevé est partiel." : "");
+                + ", regroupées comme au panneau. Un passage s'ouvre dans son écrit." + AgeSummary() + (_interrupted ? " L'analyse a été interrompue : le relevé est partiel." : "");
             for (var i = 0; i < Levels.Length; i++)
             {
                 var level = Levels[i];
@@ -643,6 +649,8 @@ namespace Marabook.App
         private Button Passage(BookAlert alert, Thickness margin)
         {
             var block = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Chrome.Ink };
+            var age = AgeRun(alert);
+            if (age != null) block.Inlines.Add(age);
             block.Inlines.Add(new Run { Text = alert.ItemTitle + " — ", Foreground = Chrome.SoftText });
             var excerpt = alert.Excerpt ?? "";
             var at = Math.Min(Math.Max(0, alert.ExcerptStart), excerpt.Length);

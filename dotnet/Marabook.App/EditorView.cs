@@ -1981,6 +1981,7 @@ namespace Marabook.App
         private void BuildPage()
         {
             _composed = new ComposedView { IsVisible = false };
+            _composed.SuggestionApplying = delegate(Correction.Finding finding, string fix) { NoteTreated(finding.ParagraphIndex, finding.Start, finding.Length, fix, finding.RuleId, ""); };
             _composed.Edited += delegate { NotifyEdited(); };
             _composed.StylesRestored += delegate(StyleSheet sheet) { var h = StylesRestored; if (h != null) h(sheet); };
             _composed.LooseLinesRequested += delegate { if (Profiles.Enabled(Profiles.LooseLines)) ApplyLooseLines(!Marabook.Settings.AppSettings.ShowLooseLines); };
@@ -2317,9 +2318,31 @@ namespace Marabook.App
             var excerpt = ExcerptOf(finding);
             var owner = _item; // la « Liste des ignorés » le rangera sous cet écrit
             var what = Quoted(finding, excerpt);
+            var project = _project;
+            NotebookEntry noted = null;
             IgnoreUndoable("Signalement ignoré", what + " est de nouveau signalé.", what + " n'est plus signalé ici.", true,
-                delegate { _checkHost.IgnoreHere(finding, owner, excerpt, ParagraphTextOf(finding)); },
-                delegate { _checkHost.UnignoreHere(finding); });
+                delegate
+                {
+                    _checkHost.IgnoreHere(finding, owner, excerpt, ParagraphTextOf(finding));
+                    noted = NoteTreated(finding.ParagraphIndex, finding.Start, finding.Length, null, finding.RuleId, finding.Message ?? "");
+                },
+                delegate
+                {
+                    _checkHost.UnignoreHere(finding);
+                    if (noted != null && project != null) project.Notebook.Remove(noted);
+                });
+        }
+
+        /// <summary>LE CARNET (2.2.0, lot 7) : une alerte du correcteur que l'auteur traite — corrigée (fix)
+        /// ou écartée ici (fix null) — y entre, ancrée à son texte. Une correction qui ne se voit pas (une
+        /// espace) n'y entre pas : le carnet garde ce qui se relit, pas la typographie de masse.</summary>
+        private NotebookEntry NoteTreated(int paragraph, int start, int length, string fix, string rule, string note)
+        {
+            if (_project == null || _item == null || _item.Kind != ItemKind.Text || _item.Document == null || length <= 0) return null;
+            if (fix != null && Ui.UnseenSuggestion(fix) != null) return null;
+            var entry = ProofNotebook.Record(_project, _item, ProofNotebook.Flat(_item.Document), paragraph, start, length, fix, rule, note);
+            if (entry != null) entry.Author = _project.AuthorOf(_item);
+            return entry;
         }
 
         /// <summary>« Ignorer … dans ce projet » : le mot, dans tout le projet.</summary>

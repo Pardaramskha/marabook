@@ -617,6 +617,15 @@ namespace Marabook.App
             var replacements = ProofGroups.Replacements(group, _item.Document, FixForAll);
             if (replacements.Count == 0) return;
             AdvanceFrom(replacements[replacements.Count - 1].ParagraphIndex == group.Findings[0].ParagraphIndex ? group.Findings[0] : group.Findings[0]);
+            // Chaque passage corrigé d'un coup entre au carnet, comme s'il l'avait été un à un.
+            var flat = ProofNotebook.Flat(_item.Document);
+            if (_project != null && _item.Kind == ItemKind.Text)
+                foreach (var replacement in replacements)
+                {
+                    if (Ui.UnseenSuggestion(replacement.Text) != null) continue;
+                    var entry = ProofNotebook.Record(_project, _item, flat, replacement.ParagraphIndex, replacement.Start, replacement.Length, replacement.Text, group.Findings[0].RuleId, "");
+                    if (entry != null) entry.Author = _project.AuthorOf(_item);
+                }
             Tally(0, _composed.ApplyReplacements(replacements));
             RunCheck();
         }
