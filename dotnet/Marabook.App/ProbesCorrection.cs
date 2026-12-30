@@ -262,7 +262,9 @@ namespace Marabook.App
                 Perf.Enabled = true;
                 Perf.Reset();
                 shell.Editor.RunCheckForProbe();
-                for (var i = 0; i < 3; i++) await Settle();
+                // Un vrai repos (lot S) : la passe entière et ses suites doivent avoir fini avant la molette qui suit,
+                // chronométrée — sinon c'est elle que les crans mesurent (macOS arm64 : un cran à 781 ms).
+                for (var i = 0; i < 3; i++) await Rest();
                 Console.WriteLine("  mesure : une passe de correction entière sur cet écrit — " + Perf.Report());
                 // La grammaire répond par lots pendant qu'on défile : aucune passe tant que la molette tourne.
                 var passes = shell.Editor.DeferredPassesForProbe;
