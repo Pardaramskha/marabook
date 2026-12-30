@@ -17,6 +17,69 @@ namespace Marabook.Tests
             Names(t);
             Direction(t);
             Kept(t);
+            Harmony(t);
+        }
+
+        /// <summary>L'harmonisation (30/12) : orthographe de 1990 par famille, noms en plusieurs mots, nom à
+        /// la fois lieu et peuple. Les phrases justes d'abord.</summary>
+        private static void Harmony(Harness t)
+        {
+            var k = Knowledge();
+            // ---- 1990 : ce qui ne doit rien donner
+            var right = new[]
+            {
+                "Il était sûr de lui. Le chat dormait sur le mur.", "Le fruit était mûr. Il longea le mur.", "Il a dû partir. Il revint du port.",
+                "Il fit un pas. Bien qu'il fît nuit, il sortit.", "Il fut surpris. Fût-il roi, il paierait.", "Elle eut peur. Qu'il eût tort ne changeait rien.",
+                "Le jeune homme observait le jeûne.", "Il croit en elle. L'herbe croît vite.", "Il a cru bien faire. La rivière a crû.",
+                "Il boite un peu. Elle ouvrit la boîte.", "La chose était faite. Il monta jusqu'au faîte du toit.", "Il vint tard. Il fallut qu'il vînt.",
+                "Il entraîne ses chiens. Elle entraînait les siens.", "Il entraine ses chiens. Elle entrainait les siens.",
+                "Le maître parla. La maîtresse aussi.", "Il goûta le vin. Le coût était élevé.", "Elle connaît la route. Il paraît que oui.",
+                "L'île était loin. La chaîne tenait bon.", "Le dîner fut servi. Il brûlait de parler.", "La voûte était haute. La flûte se tut."
+            };
+            foreach (var paragraph in right)
+                t.Equal("rien", Show(Find(k, paragraph)), "1990, rien à dire : " + paragraph);
+            // ---- 1990 : une famille, un groupe
+            var family = Find(k, "Il fallait entraîner les chiens. Elle les entraînait chaque matin.", "L'entraînement dura. Il voulait entrainer les siens.", "Elle connaît la route. Il marchait avec entrain.");
+            t.Equal("orthographe-1990 entraînait, entraînement, entraîner 3 / entrainer 1", Show(family), "« entraîner » et « entrainer » : la famille en un groupe");
+            t.Check(family.Count == 1 && family[0].Key == "orthographe-1990:entrain" && Coherence.FamilyLabel(family[0].Family) == "Orthographe de 1990", "…sous une clé stable et un nom lisible");
+            t.Check(family.Count == 1 && Coherence.Unified(family[0], family[0].B.Passages[0]) == "entraîner", "…chaque passage sait ce qu'il devient");
+            var both = Find(k, "Il fallait entraîner les chiens. Entrainer un chien prend du temps.", "Elle les entrainait. Il les entraînait aussi.");
+            t.Check(both.Count == 1 && both[0].A.Count + both[0].B.Count == 4, "deux mots de la famille mêlés : un seul groupe, quatre passages — " + Show(both));
+            if (both.Count == 1)
+            {
+                var reverse = new CoherencePair { Family = both[0].Family, A = both[0].B, B = both[0].A, Directed = true, Key = both[0].Key };
+                var seen = new List<string>();
+                foreach (var passage in both[0].B.Passages) seen.Add(passage.Text + ">" + Coherence.Unified(both[0], passage));
+                foreach (var passage in reverse.B.Passages) seen.Add(passage.Text + ">" + Coherence.Unified(reverse, passage));
+                seen.Sort(StringComparer.Ordinal);
+                t.Equal("Entrainer>Entraîner, entrainait>entraînait, entraînait>entrainait, entraîner>entrainer", string.Join(", ", seen.ToArray()),
+                    "…dans un sens comme dans l'autre, la capitale de début de phrase gardée");
+            }
+            t.Equal("rien", Show(Coherence.Find(new List<CoherenceText> { new CoherenceText { Id = "a", Title = "t", Paragraphs = new[] { "Il fallait entraîner les chiens.", "Il voulait entrainer les siens." } } },
+                new Coherence.Knowledge { Known = k.Known, Kept = new HashSet<string> { "orthographe-1990:entrain" } })), "une famille gardée ne revient pas");
+            t.Equal("orthographe-1990 goût 2 / gout 1 ; orthographe-1990 maître 2 / maitre 1",
+                Show(Find(k, "Le maître avait du goût. Le maître parla.", "Un maitre sans gout, pensa-t-il. Quel goût étrange.")), "deux familles, deux groupes");
+
+            // ---- les noms en plusieurs mots
+            t.Equal("rien", Show(Find(k, "Il se souvenait de la guerre des Brumes. La guerre des Brumes avait tout pris.")), "un nom en plusieurs mots écrit d'une seule façon");
+            t.Equal("rien", Show(Find(k, "Guerre des Brumes ou non, il partirait. Il parlait de la guerre des Brumes.")), "…et son début de phrase");
+            var named = Find(k, "Il se souvenait de la guerre des Brumes.", "Après la Guerre des Brumes, tout changea. Il parlait de la guerre des Brumes.", "La guerre fut longue.");
+            t.Equal("capitale guerre des Brumes 2 / Guerre des Brumes 1 (sans sens)", Show(named), "« la guerre des Brumes » et « la Guerre des Brumes » : un groupe, le nom entier");
+            var typed = Find(k, "Il traversa le pont d\u2019Orlan.", "Il revit le Pont d\u2019Orlan. Il aimait le pont d\u2019Orlan.");
+            t.Check(typed.Count == 1 && Coherence.Unified(new CoherencePair { Family = typed[0].Family, A = typed[0].B, B = typed[0].A }, typed[0].A.Passages[0]) == "Pont d\u2019Orlan",
+                "…unifié, l'apostrophe de l'auteur reste — " + Show(typed));
+            t.Equal("capitale Guerre 2 / guerre 1 ; capitale Guerre des Brumes 1 / guerre des Brumes 1",
+                Show(Find(Knowledge("Guerre des Brumes"), "Il parlait de la guerre des Brumes. Après la Guerre des Brumes, tout changea.", "La Guerre dura. Il maudit la Guerre.", "Il haïssait la guerre.")),
+                "la fiche du nom entier fait autorité ; le mot seul garde sa paire, sans les passages du nom");
+
+            // ---- lieu et peuple
+            var place = Knowledge("Orlan");
+            t.Equal("capitale Orlan 2 / orlan 1", Show(Find(place, "Il arriva à Orlan. Il repartit vers Orlan.", "Il revint vers orlan. Plein d'entrain, il chanta.")),
+                "le lieu seul : la fiche l'emporte");
+            t.Equal("capitale Orlan 2 / orlan 1 (sans sens)", Show(Find(place, "Il arriva à Orlan. Il repartit vers Orlan.", "Un marchand orlan le salua. Il répondit en orlan.")),
+                "l'adjectif et la langue : la capitale de la fiche ne s'impose pas");
+            t.Equal("capitale Orlan 2 / orlan 1 (sans sens)", Show(Find(place, "Il arriva à Orlan. Les Orlans se méfiaient. Il repartit vers Orlan.", "Il répondit en orlan.")),
+                "les habitants : pas davantage");
         }
 
         private static Coherence.Knowledge Knowledge(params string[] sheets)

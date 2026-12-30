@@ -22,6 +22,9 @@ namespace Marabook.Correction
         public string Text = "";
         public string Excerpt = "";
         public int ExcerptStart;
+        /// <summary>Ce que devient CE passage quand il rejoint l'autre graphie ; null : la graphie de la paire.
+        /// Une famille de mots (« entraîner », « entraînement ») a un but par passage.</summary>
+        public string Target;
     }
 
     /// <summary>Une graphie d'une paire : sa forme, ses passages.</summary>
@@ -57,7 +60,7 @@ namespace Marabook.Correction
     /// Marthe » (un titre devant un nom) à côté du « capitaine ».</summary>
     public static class Coherence
     {
-        public const string FamilyCapital = "capitale", FamilyHyphen = "trait-union", FamilyAccent = "accent", FamilyName = "nom-voisin";
+        public const string FamilyCapital = "capitale", FamilyHyphen = "trait-union", FamilyAccent = "accent", FamilyName = "nom-voisin", FamilyReform = "orthographe-1990";
 
         public static string FamilyLabel(string family)
         {
@@ -67,6 +70,7 @@ namespace Marabook.Correction
                 case FamilyHyphen: return "Trait d'union";
                 case FamilyAccent: return "Accent";
                 case FamilyName: return "Nom voisin";
+                case FamilyReform: return "Orthographe de 1990";
                 default: return family;
             }
         }
@@ -90,6 +94,9 @@ namespace Marabook.Correction
             public bool BeforeName; // suivi d'un mot à capitale : « Capitaine Marthe »
             public bool Determined; // après un déterminant ou une préposition : « la Capitainerie », « vers la Brume »
             public bool Title;      // dans un titre
+            public bool People;     // « les Vanniers », « un Vannier » : des habitants, non le lieu
+            public bool Adjective;  // après un nom ou un verbe : « un marchand vannier », « il parlait vannier »
+            public string Phrase;   // tête d'un nom en plusieurs mots : « guerre des Brumes »
         }
 
         private sealed class Word
@@ -126,6 +133,79 @@ namespace Marabook.Correction
         {
             "par-dessus", "entre-deux", "déjà-vu", "sous-main", "contre-jour"
         };
+
+        // Devant un nom propre, ils désignent des gens : « les Vanniers », « un Vannier ».
+        private static readonly HashSet<string> PeopleDeterminers = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "les", "des", "aux", "ces", "ses", "mes", "tes", "nos", "vos", "leurs", "un", "une", "quelques", "plusieurs", "deux", "trois", "quatre", "cinq", "dix", "cent", "mille"
+        };
+
+        // Ce qui relie les mots d'un nom : « guerre des Brumes », « conseil de Vannier », « pont aux Dames ».
+        private static readonly string[] Linkers = { "de la ", "de l'", "des ", "du ", "de ", "d'", "aux ", "au " };
+
+        // Le circonflexe que 1990 n'a PAS retiré, ou qui sépare deux mots : jamais une affaire de norme.
+        private static readonly HashSet<string> ReformKept = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "sur", "sure", "sures", "surs", "mur", "mure", "mures", "murs", "du", "jeune", "jeunes", "cru", "crue", "crus", "crois", "croit", "boite", "boites",
+            "faite", "faites", "fut", "eut", "mu", "soul", "souls", "dime"
+        };
+
+        private static readonly HashSet<string> ReformNouns = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "coût", "coûts", "surcoût", "surcoûts", "août", "goût", "goûts", "dégoût", "dégoûts", "ragoût", "ragoûts", "moût", "moûts", "affût", "affûts"
+        };
+
+        /// <summary>Deux graphies que seule l'orthographe de 1990 sépare : le circonflexe sur « i » ou « u »
+        /// (« entraîner » / « entrainer »). a porte les circonflexes ; cut : la place du premier.</summary>
+        private static bool ReformTwins(string a, string b, out int cut)
+        {
+            cut = -1;
+            if (a.Length != b.Length) return false;
+            for (var i = 0; i < a.Length; i++)
+            {
+                if (a[i] == b[i]) continue;
+                if (!((a[i] == 'î' && b[i] == 'i') || (a[i] == 'û' && b[i] == 'u'))) return false;
+                if (cut < 0) cut = i;
+            }
+            if (cut < 0) return false;
+            if (ReformKept.Contains(b) || TruePairs.Contains(b)) return false;
+            // Le passé simple et le subjonctif imparfait : « il fit » et « qu'il fît » sont deux formes.
+            if (a.EndsWith("înt", StringComparison.Ordinal) || a.EndsWith("îmes", StringComparison.Ordinal) || a.EndsWith("îtes", StringComparison.Ordinal)
+                || a.EndsWith("ûmes", StringComparison.Ordinal) || a.EndsWith("ûtes", StringComparison.Ordinal)) return false;
+            if (a.EndsWith("ût", StringComparison.Ordinal) && !ReformNouns.Contains(a)) return false;
+            if (a.EndsWith("ît", StringComparison.Ordinal) && !a.EndsWith("aît", StringComparison.Ordinal) && !a.EndsWith("oît", StringComparison.Ordinal)) return false;
+            return true;
+        }
+
+        /// <summary>Le mot juste avant, en minuscules, s'il n'en est séparé que par une espace ; sinon null.</summary>
+        private static string WordBefore(string text, int start)
+        {
+            var end = start - 1;
+            if (end < 1 || (text[end] != ' ' && text[end] != '\u00A0')) return null;
+            var from = end;
+            while (from > 0 && char.IsLetter(text[from - 1])) from--;
+            return from < end ? text.Substring(from, end - from).ToLowerInvariant() : null;
+        }
+
+        /// <summary>« guerre des Brumes » : ce mot ouvre-t-il un nom en plusieurs mots ? Rend la fin du nom, ou -1.</summary>
+        private static int PhraseEnd(string text, int end)
+        {
+            if (end >= text.Length || (text[end] != ' ' && text[end] != '\u00A0')) return -1;
+            var rest = end + 1;
+            foreach (var linker in Linkers)
+            {
+                if (rest + linker.Length >= text.Length) continue;
+                var found = text.Substring(rest, linker.Length).Replace('\u2019', '\'').Replace('\u00A0', ' ');
+                if (!string.Equals(found, linker, StringComparison.Ordinal)) continue;
+                var at = rest + linker.Length;
+                if (!char.IsUpper(text[at])) return -1;
+                var stop = at;
+                while (stop < text.Length && IsWordChar(text[stop])) stop++;
+                while (stop > at && text[stop - 1] == '-') stop--;
+                return stop - at >= 2 ? stop : -1;
+            }
+            return -1;
+        }
 
         private static readonly HashSet<string> Enclitics = new HashSet<string>(StringComparer.Ordinal)
         {
@@ -204,9 +284,10 @@ namespace Marabook.Correction
         {
             knowledge = knowledge ?? new Knowledge();
             var words = new Dictionary<string, Word>(StringComparer.Ordinal);
+            var phrases = new Dictionary<string, Word>(StringComparer.Ordinal);
             foreach (var text in texts)
                 for (var p = 0; p < text.Paragraphs.Count; p++)
-                    Read(text, p, text.Paragraphs[p] ?? "", words, null, null);
+                    Read(text, p, text.Paragraphs[p] ?? "", words, null, null, phrases);
             // Les suites de deux mots, pour le trait d'union (« porte clés ») : seules celles qu'un mot à
             // trait d'union du livre appelle sont relevées, en une seconde lecture.
             var wanted = new HashSet<string>(StringComparer.Ordinal);
@@ -239,6 +320,28 @@ namespace Marabook.Correction
             var pairs = new List<CoherencePair>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
 
+            // ---- les noms en plusieurs mots (30/12) : « la guerre des Brumes » et « la Guerre des Brumes ».
+            // Leurs passages sortent de la paire « Guerre » / « guerre » : un seul groupe, le nom entier.
+            var paired = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var phrase in phrases.Values)
+            {
+                if (!char.IsLower(phrase.Form[0])) continue;
+                Word capital;
+                if (!phrases.TryGetValue(char.ToUpperInvariant(phrase.Form[0]) + phrase.Form.Substring(1), out capital)) continue;
+                var uppers = new List<Occurrence>();
+                foreach (var occurrence in capital.All) if (!occurrence.Head && !occurrence.Title && occurrence.Determined) uppers.Add(occurrence);
+                var lowers = new List<Occurrence>();
+                foreach (var occurrence in phrase.All) if (!occurrence.Title && occurrence.Determined) lowers.Add(occurrence);
+                if (uppers.Count == 0 || lowers.Count == 0) continue;
+                paired.Add(phrase.Form.ToLowerInvariant());
+                AddPair(FamilyCapital, capital, phrase, uppers, lowers, sheets, pairs, seen);
+            }
+
+            // ---- l'orthographe de 1990 (30/12) : UN groupe par famille de mots (« entraîner », « entraînait »,
+            // « entraînement »), que le dictionnaire accepte ou non les deux normes ; l'auteur choisit une fois.
+            var reformed = new HashSet<string>(StringComparer.Ordinal);
+            AddReform(byLower, knowledge, pairs, reformed);
+
             // ---- par forme nue : capitale et accent
             var byBare = new Dictionary<string, List<Word>>(StringComparer.Ordinal);
             foreach (var word in words.Values)
@@ -259,7 +362,8 @@ namespace Marabook.Correction
                         var x = forms[i];
                         var y = forms[j];
                         var sameLetters = string.Equals(x.Form, y.Form, StringComparison.OrdinalIgnoreCase);
-                        if (sameLetters) AddCapital(x, y, knowledge, sheets, pairs, seen);
+                        if (sameLetters) AddCapital(x, y, knowledge, sheets, pairs, seen, paired, words);
+                        else if (reformed.Contains(x.Form.ToLowerInvariant()) && reformed.Contains(y.Form.ToLowerInvariant())) continue;
                         // Aux accents près, à casse égale : la capitale est l'affaire de l'autre famille.
                         else if (char.IsUpper(x.Form[0]) == char.IsUpper(y.Form[0]))
                             AddAccent(entry.Key, x, y, words, knowledge, sheets, pairs, seen);
@@ -339,7 +443,7 @@ namespace Marabook.Correction
             return pairs;
         }
 
-        private static void Read(CoherenceText text, int paragraph, string flat, Dictionary<string, Word> words, Dictionary<string, Word> bigrams, HashSet<string> wanted)
+        private static void Read(CoherenceText text, int paragraph, string flat, Dictionary<string, Word> words, Dictionary<string, Word> bigrams, HashSet<string> wanted, Dictionary<string, Word> phrases = null)
         {
             var title = LooksLikeTitle(flat);
             Occurrence previous = null;
@@ -367,6 +471,22 @@ namespace Marabook.Correction
                 if (next < flat.Length && (flat[next] == ' ' || flat[next] == '\u00A0') && next + 1 < flat.Length && char.IsUpper(flat[next + 1])) occurrence.BeforeName = true;
                 if (words != null)
                 {
+                    var before = WordBefore(flat, start);
+                    if (before != null)
+                    {
+                        if (PeopleDeterminers.Contains(before)) occurrence.People = true;
+                        else if (!Determiners.Contains(before) && !occurrence.Head) occurrence.Adjective = true;
+                    }
+                    var phraseEnd = phrases != null && form.Length >= 4 && form.IndexOf('-') < 0 && !Determiners.Contains(form.ToLowerInvariant()) ? PhraseEnd(flat, end) : -1;
+                    if (phraseEnd > 0)
+                    {
+                        var whole = flat.Substring(start, phraseEnd - start).Replace('\u2019', '\'').Replace('\u00A0', ' ');
+                        occurrence.Phrase = whole.ToLowerInvariant();
+                        Word phrase;
+                        if (!phrases.TryGetValue(whole, out phrase)) phrases[whole] = phrase = new Word { Form = whole };
+                        phrase.All.Add(new Occurrence { Text = text, Paragraph = paragraph, Start = start, Length = phraseEnd - start, Title = title, Head = occurrence.Head, Determined = occurrence.Determined });
+                        if (!occurrence.Head && !title) phrase.Inside++;
+                    }
                     Word word;
                     if (!words.TryGetValue(form, out word)) words[form] = word = new Word { Form = form };
                     word.All.Add(occurrence);
@@ -394,7 +514,7 @@ namespace Marabook.Correction
 
         /// <summary>« la Capitainerie » / « la capitainerie » : la même forme, avec et sans capitale, toutes
         /// deux vues à l'intérieur d'une phrase.</summary>
-        private static void AddCapital(Word x, Word y, Knowledge knowledge, HashSet<string> sheets, List<CoherencePair> pairs, HashSet<string> seen)
+        private static void AddCapital(Word x, Word y, Knowledge knowledge, HashSet<string> sheets, List<CoherencePair> pairs, HashSet<string> seen, HashSet<string> paired, Dictionary<string, Word> words)
         {
             var upper = char.IsUpper(x.Form[0]) ? x : y;
             var lower = char.IsUpper(x.Form[0]) ? y : x;
@@ -407,12 +527,26 @@ namespace Marabook.Correction
             foreach (var occurrence in upper.All)
                 // Dans une phrase et dans un groupe nominal : « la Capitainerie ». Une apostrophe au personnage
                 // (« Oui, Capitaine. ») ou un titre devant un nom (« Capitaine Marthe ») ne compte pas.
-                if (!occurrence.Head && !occurrence.Title && !occurrence.BeforeName && occurrence.Determined) capitals.Add(occurrence);
+                if (!occurrence.Head && !occurrence.Title && !occurrence.BeforeName && occurrence.Determined
+                    && (occurrence.Phrase == null || !paired.Contains(occurrence.Phrase))) capitals.Add(occurrence);
             var smalls = new List<Occurrence>();
             foreach (var occurrence in lower.All)
-                if (!occurrence.Title && occurrence.Determined) smalls.Add(occurrence);
+                if (!occurrence.Title && occurrence.Determined && (occurrence.Phrase == null || !paired.Contains(occurrence.Phrase))) smalls.Add(occurrence);
             if (capitals.Count == 0 || smalls.Count == 0) return;
-            AddPair(FamilyCapital, upper, lower, capitals, smalls, sheets, pairs, seen);
+            // Un nom à la fois lieu et peuple (30/12) : « Vannier » la ville, « les Vanniers », « un marchand
+            // vannier ». La capitale de la fiche vaut pour le lieu, jamais pour l'adjectif ni les habitants :
+            // dès que le livre montre un de ces emplois, la paire n'a plus de sens imposé.
+            var shared = false;
+            if (sheets.Contains(upper.Form))
+            {
+                foreach (var occurrence in upper.All) if (occurrence.People && !occurrence.Title) { shared = true; break; }
+                // « les Vanniers » : le pluriel du nom, ce sont ses habitants.
+                Word plural;
+                if (!shared && (words.TryGetValue(upper.Form + "s", out plural) || words.TryGetValue(lower.Form + "s", out plural)))
+                    foreach (var occurrence in plural.All) if (occurrence.People && !occurrence.Title) { shared = true; break; }
+                if (!shared) foreach (var occurrence in lower.All) if ((occurrence.People || occurrence.Adjective) && !occurrence.Title) { shared = true; break; }
+            }
+            AddPair(FamilyCapital, upper, lower, capitals, smalls, sheets, pairs, seen, shared);
         }
 
         private static void AddAccent(string bare, Word x, Word y, Dictionary<string, Word> words, Knowledge knowledge, HashSet<string> sheets, List<CoherencePair> pairs, HashSet<string> seen)
@@ -464,7 +598,7 @@ namespace Marabook.Correction
             return tail == "s" || tail == "e" || tail == "es" || tail == "x";
         }
 
-        private static void AddPair(string family, Word x, Word y, List<Occurrence> xs, List<Occurrence> ys, HashSet<string> sheets, List<CoherencePair> pairs, HashSet<string> seen)
+        private static void AddPair(string family, Word x, Word y, List<Occurrence> xs, List<Occurrence> ys, HashSet<string> sheets, List<CoherencePair> pairs, HashSet<string> seen, bool shared = false)
         {
             if (xs.Count == 0 || ys.Count == 0) return;
             var key = KeyOf(family, x.Form, y.Form);
@@ -480,7 +614,115 @@ namespace Marabook.Correction
             // Un mot courant écrit une fois avec sa capitale (« la Raison », « le Savoir ») l'a souvent exprès :
             // la minuscule plus fréquente ne prouve rien, l'auteur choisit (30/12).
             if (family == FamilyCapital && !first.HasSheet && char.IsLower(first.Form[0])) directed = false;
+            if (shared) directed = false;
             pairs.Add(new CoherencePair { Family = family, A = first, B = second, Directed = directed, Key = key });
+        }
+
+        /// <summary>L'orthographe de 1990 : les mots du livre écrits des deux façons, réunis par famille (ce qui
+        /// précède le premier circonflexe : « entraî- »). Chaque passage sait ce qu'il devient dans l'autre norme.</summary>
+        private static void AddReform(Dictionary<string, List<Word>> byLower, Knowledge knowledge, List<CoherencePair> pairs, HashSet<string> reformed)
+        {
+            // La famille : le mot jusqu'à la lettre qui suit son premier circonflexe (« entraîn- », « maît- »).
+            var families = new SortedDictionary<string, List<string[]>>(StringComparer.Ordinal);
+            foreach (var entry in byLower)
+            {
+                var old = entry.Key;
+                if (old.IndexOf('î') < 0 && old.IndexOf('û') < 0) continue;
+                var modern = old.Replace('î', 'i').Replace('û', 'u');
+                int cut;
+                if (!byLower.ContainsKey(modern) || !ReformTwins(old, modern, out cut)) continue;
+                // Un nom propre (« Benoît » / « Benoit ») n'est pas une affaire de norme : l'autre famille le dit.
+                if (knowledge.Known != null ? !knowledge.Known(old) : !HasLower(entry.Value)) continue;
+                var stem = old.Substring(0, Math.Min(old.Length, cut + 2));
+                List<string[]> list;
+                if (!families.TryGetValue(stem, out list)) families[stem] = list = new List<string[]>();
+                list.Add(new[] { old, modern });
+            }
+            // Toute la famille suit : « entraînait », que le livre n'écrit que d'une façon, changera de norme
+            // avec « entraîner ». Côté 1990, le dictionnaire dit si le mot est de la famille (« entrain » non).
+            foreach (var family in families)
+            {
+                var stem = family.Key;
+                var plain = stem.Replace('î', 'i').Replace('û', 'u');
+                var has = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var twin in family.Value) has.Add(twin[0]);
+                foreach (var key in byLower.Keys)
+                {
+                    int cut;
+                    if (key.StartsWith(stem, StringComparison.Ordinal))
+                    {
+                        var modern = key.Replace('î', 'i').Replace('û', 'u');
+                        if (has.Contains(key) || !ReformTwins(key, modern, out cut)) continue;
+                        if (knowledge.Known != null ? !knowledge.Known(key) : !HasLower(byLower[key])) continue;
+                        has.Add(key);
+                        family.Value.Add(new[] { key, modern });
+                    }
+                    else if (knowledge.Known != null && key.StartsWith(plain, StringComparison.Ordinal))
+                    {
+                        var old = stem + key.Substring(stem.Length);
+                        if (has.Contains(old) || !ReformTwins(old, key, out cut) || !knowledge.Known(old)) continue;
+                        has.Add(old);
+                        family.Value.Add(new[] { old, key });
+                    }
+                }
+            }
+            foreach (var family in families)
+            {
+                var classic = new CoherenceForm();
+                var modern = new CoherenceForm();
+                var classicNames = new List<KeyValuePair<string, int>>();
+                var modernNames = new List<KeyValuePair<string, int>>();
+                foreach (var twin in family.Value)
+                {
+                    var before = classic.Count;
+                    Fill(classic, byLower, twin[0], twin[1]);
+                    classicNames.Add(new KeyValuePair<string, int>(twin[0], classic.Count - before));
+                    before = modern.Count;
+                    Fill(modern, byLower, twin[1], twin[0]);
+                    modernNames.Add(new KeyValuePair<string, int>(twin[1], modern.Count - before));
+                }
+                if (classic.Count == 0 || modern.Count == 0) continue;
+                foreach (var twin in family.Value) { reformed.Add(twin[0]); reformed.Add(twin[1]); }
+                classic.Form = Names(classicNames);
+                modern.Form = Names(modernNames);
+                var first = classic.Count >= modern.Count ? classic : modern;
+                var second = ReferenceEquals(first, classic) ? modern : classic;
+                pairs.Add(new CoherencePair { Family = FamilyReform, A = first, B = second, Directed = second.Count * 2 <= first.Count, Key = FamilyReform + ":" + Bare(family.Key) });
+            }
+        }
+
+        private static bool HasLower(List<Word> words)
+        {
+            foreach (var word in words) if (char.IsLower(word.Form[0])) return true;
+            return false;
+        }
+
+        private static void Fill(CoherenceForm form, Dictionary<string, List<Word>> byLower, string key, string target)
+        {
+            List<Word> words;
+            if (!byLower.TryGetValue(key, out words)) return;
+            foreach (var word in words)
+                foreach (var occurrence in word.All)
+                {
+                    if (occurrence.Title) continue;
+                    var passage = PassageOf(occurrence);
+                    passage.Target = target;
+                    form.Passages.Add(passage);
+                }
+        }
+
+        /// <summary>Le nom d'une famille : ses mots, du plus fréquent au plus rare, trois au plus.</summary>
+        private static string Names(List<KeyValuePair<string, int>> names)
+        {
+            names.Sort(delegate(KeyValuePair<string, int> x, KeyValuePair<string, int> y)
+            {
+                return x.Value != y.Value ? y.Value.CompareTo(x.Value) : string.CompareOrdinal(x.Key, y.Key);
+            });
+            var shown = new List<string>();
+            foreach (var name in names) { if (name.Value > 0 && shown.Count < 3) shown.Add(name.Key); }
+            var more = 0;
+            foreach (var name in names) if (name.Value > 0) more++;
+            return string.Join(", ", shown.ToArray()) + (more > shown.Count ? "…" : "");
         }
 
         /// <summary>Les graphies d'un même mot qui ne diffèrent que par la capitale, réunies en une seule : celle
@@ -536,8 +778,11 @@ namespace Marabook.Correction
         /// début de phrase gardée.</summary>
         public static string Unified(CoherencePair pair, CoherencePassage passage)
         {
-            var target = pair.A.Form;
+            var target = passage.Target ?? pair.A.Form;
+            // Un nom en plusieurs mots : seule la première lettre change, l'apostrophe et l'espace de l'auteur restent.
+            if (pair.Family == FamilyCapital && target.IndexOf(' ') > 0 && passage.Text.Length == target.Length) return target[0] + passage.Text.Substring(1);
             if (pair.Family == FamilyCapital) return target;
+            if (passage.Target != null && passage.Text.Length > 1 && passage.Text.ToUpperInvariant() == passage.Text) return target.ToUpperInvariant();
             if (passage.Text.Length > 0 && char.IsUpper(passage.Text[0]) && char.IsLower(target[0])) return char.ToUpperInvariant(target[0]) + target.Substring(1);
             return target;
         }
