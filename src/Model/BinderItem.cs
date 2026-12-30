@@ -102,6 +102,9 @@ namespace Marabook.Model
         // sans doublon (casse ignorée) — le filtre par tag de la bibliothèque,
         // les puces du Général du rail. Vide = aucun.
         public List<string> Tags = new List<string>();
+        // L'AUTEUR OU L'AUTRICE DE CET ÉCRIT (2.2.0, lot 7), pour un recueil à plusieurs voix : "" = celui du
+        // livre ou du projet (Project.AuthorOf). Champ facultatif « author » du .plot.
+        public string Author = "";
 
         // « IGNORER PARTOUT » dans CET écrit (1.1.0, .plot v44, 30/10, Rémi) :
         // des mots (tels qu'affichés, pliés à la comparaison) et des règles

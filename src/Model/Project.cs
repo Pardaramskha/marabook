@@ -180,6 +180,24 @@ namespace Marabook.Model
         // l'auteur veut toutes les deux (Coherence.KeyOf). Champ FACULTATIF du .plot (clé « coherenceKept »,
         // sans changement de version) : un ancien Marabook l'ignore et ne plante pas.
         public List<string> CoherenceKept = new List<string>();
+        // LE CARNET DE CORRECTIONS (2.2.0, lot 7) : les relevés des relecteurs et les alertes du correcteur que
+        // l'auteur a traitées, avec leur état. Champ FACULTATIF du .plot (clé « notebook »).
+        public List<NotebookEntry> Notebook = new List<NotebookEntry>();
+        // Ce que la dernière analyse du livre a vu, par écrit : pour dire d'une alerte si elle est nouvelle,
+        // déjà signalée ou manquée. Champ FACULTATIF du .plot (clé « proofSeen »).
+        public Dictionary<string, ProofSeen> ProofSeen = new Dictionary<string, ProofSeen>(StringComparer.Ordinal);
+
+        /// <summary>L'auteur ou l'autrice d'un écrit : le sien s'il en a un (recueil à plusieurs voix), sinon
+        /// celui de son livre, sinon celui du projet.</summary>
+        public string AuthorOf(BinderItem item)
+        {
+            for (var at = item; at != null; at = at.Parent)
+            {
+                if (!string.IsNullOrWhiteSpace(at.Author)) return at.Author.Trim();
+                if (at.Book != null && !string.IsNullOrWhiteSpace(at.Book.AuthorOverride)) return at.Book.AuthorOverride.Trim();
+            }
+            return (Author ?? "").Trim();
+        }
         // Le PROFIL DE CORRECTION du projet (2.2.0, lot 1) : ce que Marabook relève ici, et à quel niveau.
         // Null = le projet suit celui de l'application. Champ FACULTATIF du .plot (clé « proofProfile », sans
         // changement de version) : un Marabook d'avant ouvre le projet et l'ignore.
