@@ -33,9 +33,28 @@ namespace Marabook.Tests
             return finding;
         }
 
+        /// <summary>Les règles à correction exacte (lot 3) : chacune la sienne, sans capitale rendue.</summary>
+        private static void ExactFixes(Harness t)
+        {
+            var document = TextDocument.FromPlainText("— Jamais ! Ricana-t-il.\n— Assez ! Souffla-t-elle.\n— Bien.");
+            var checker = new DialogueProofChecker();
+            var findings = checker.Check(document, null);
+            foreach (var finding in findings) finding.Level = ProofLevel.Fault;
+            var grouping = ProofGroups.Build(findings, document);
+            t.Equal(1, grouping.Groups.Count, "deux capitales d'incise : un groupe");
+            if (grouping.Groups.Count != 1) return;
+            var group = grouping.Groups[0];
+            t.Equal("Capitale en tête d'incise", group.Title, "…qui porte le nom de la règle");
+            t.Check(ProofGroups.CommonFix(group, null) == null && ProofGroups.CanFixAll(group, null), "pas de correction commune, mais « Corriger les 2 » s'offre : chacune porte la sienne");
+            var touched = new List<int>();
+            t.Equal(2, ProofGroups.Apply(document, ProofGroups.Replacements(group, document, null), touched), "les deux passages sont corrigés");
+            t.Equal("— Jamais ! ricana-t-il.\n— Assez ! souffla-t-elle.\n— Bien.", document.ToPlainText(), "…sans que la capitale du passage soit rendue à la correction");
+        }
+
         public static void Run(Harness t)
         {
             t.Suite("C116 — panneau de correction : groupes, noms inconnus, corriger les N (2.2.0)");
+            ExactFixes(t);
             var document = Doc(
                 "Le jardinnier salua Orvelin devant la grille. Jardinnier depuis vingt ans, il connaissait Orvelin.",
                 "Demanda-telle un jour à Orvelin ? Les lampe du quai brillaient.",

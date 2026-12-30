@@ -516,7 +516,7 @@ namespace Marabook.App
                     alternative.Click += delegate { FixOne(finding, other); };
                     actions.Children.Add(alternative);
                 }
-                if (ProofGroups.CommonFix(group, FixForAll) != null)
+                if (ProofGroups.CanFixAll(group, FixForAll))
                 {
                     var all = Buttons.Text("Corriger les " + group.Count, "Poser la même correction aux " + group.Count + " passages — une seule annulation défait tout", Buttons.Compact, Buttons.Look.Outline);
                     all.Tag = "corr-fix-all";

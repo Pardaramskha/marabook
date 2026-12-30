@@ -51,6 +51,15 @@ namespace Marabook.Correction
 
         public static DialoguePassResult Run(TextDocument document, TypographyOptions options)
         {
+            return Run(document, options, DialogueQuote.None);
+        }
+
+        /// <summary>La passe, à la norme du profil de correction (2.2.0, lot 3) : guillemet fermé avant ou
+        /// après l'incise de la dernière réplique. Avec une norme, la passe applique aussi les corrections
+        /// exactes du vérificateur des dialogues (DialogueProof) — passer la passe puis le vérificateur ne
+        /// laisse aucune alerte. Sans choix de l'auteur (None), rien ne change.</summary>
+        public static DialoguePassResult Run(TextDocument document, TypographyOptions options, DialogueQuote norm)
+        {
             var result = new DialoguePassResult();
             if (options == null) options = new TypographyOptions();
             var count = document.Paragraphs.Count;
@@ -66,6 +75,24 @@ namespace Marabook.Correction
                     ? NormalizeToQuotes(after, block, options, result.Summary)
                     : NormalizeToDashes(after, block, options, result.Summary);
                 if (touched) result.Wrong++;
+            }
+
+            if (norm != DialogueQuote.None)
+            {
+                // Quatre tours au plus : une correction en découvre parfois une autre (la virgule, puis le
+                // guillemet à déplacer). Chaque tour applique de la fin vers le début.
+                for (var round = 0; round < 4; round++)
+                {
+                    var issues = DialogueProof.Analyze(after, options, norm);
+                    if (issues.Count == 0) break;
+                    for (var i = issues.Count - 1; i >= 0; i--)
+                    {
+                        var issue = issues[i];
+                        var text = after[issue.Paragraph];
+                        after[issue.Paragraph] = text.Substring(0, issue.Start) + issue.Replacement + text.Substring(issue.Start + issue.Length);
+                        result.Summary.Count(DialogueProof.Label(issue.Rule).ToLowerInvariant(), 1);
+                    }
+                }
             }
 
             // Les paragraphes modifiés, redistribués sur leurs runs — comme la
@@ -121,7 +148,10 @@ namespace Marabook.Correction
                 var text = texts[i] ?? "";
                 if (IsBlank(text)) continue; // transparent : ni ne joint, ni ne rompt
                 var isLine = Typography.IsDialogueLine(text);
-                var continues = current != null && depth > 0;
+                // Une citation ouverte court sur les paragraphes de récit qui suivent (la comptine, la
+                // lettre) — à condition qu'elle se referme un jour (2.2.0) : un guillemet oublié n'avale
+                // plus le reste du texte.
+                var continues = current != null && depth > 0 && (isLine || ClosesAhead(texts, i, depth));
                 if (isLine || continues)
                 {
                     if (current == null) { current = new List<int>(); depth = 0; }
@@ -135,6 +165,56 @@ namespace Marabook.Correction
             }
             if (current != null) blocks.Add(current);
             return blocks;
+        }
+
+        /// <summary>Une citation ouverte (depth guillemets) se referme-t-elle dans les douze paragraphes non
+        /// vides qui viennent ? Un guillemet en tête de paragraphe est un guillemet de suite ; un autre
+        /// ouvrant, ou une réplique au tiret, dit que la citation était finie.</summary>
+        internal static bool ClosesAhead(IList<string> texts, int from, int depth)
+        {
+            var seen = 0;
+            var allSuite = true;
+            for (var p = from; p < texts.Count && seen < 12; p++)
+            {
+                var text = texts[p] ?? "";
+                if (IsBlank(text)) continue;
+                seen++;
+                int start, end;
+                var head = HeadOf(text, out start, out end);
+                // Une réplique au tiret ne dit rien : le récit se glisse parfois entre deux répliques d'un dialogue ouvert.
+                // Les guillemets de suite ouvrent CHAQUE paragraphe de la citation : après un paragraphe qui
+                // n'en porte pas, un guillemet en tête ouvre un autre dialogue.
+                var suite = head == Head.Quote && allSuite;
+                if (head != Head.Quote) allSuite = false;
+                for (var i = 0; i < text.Length; i++)
+                {
+                    var c = text[i];
+                    if (c == '«' || c == '“') { if (suite && i == start) continue; return false; }
+                    if (c == '»' || c == '”')
+                    {
+                        if (i == start) continue; // un fermant de suite
+                        depth--;
+                        if (depth == 0) return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        internal static bool IsBlankText(string text) { return IsBlank(text); }
+        internal static bool IsSpaceChar(char c) { return IsSpace(c); }
+
+        /// <summary>La tête d'un paragraphe, pour le vérificateur : 0 rien, 1 tiret, 2 guillemet ouvrant.</summary>
+        internal static int HeadKind(string text)
+        {
+            int start, end;
+            return HeadKind(text, out start, out end);
+        }
+
+        internal static int HeadKind(string text, out int start, out int end)
+        {
+            var head = HeadOf(text, out start, out end);
+            return head == Head.Dash ? 1 : head == Head.Quote ? 2 : 0;
         }
 
         private static int CountLines(string[] texts, List<int> block)

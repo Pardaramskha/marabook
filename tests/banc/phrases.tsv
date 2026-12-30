@@ -44,3 +44,63 @@ La nuit tombait ; les lampes s'allumaient une à une le long du quai.	rien	point
 Elle sourit, puis referma doucement la porte derrière elle.	rien
 « Viens, » dit-il en poussant la grille.	rien	virgule avant le guillemet fermant, puis l'incise : la norme du roman
 — Tu crois qu'il reviendra ? demanda-t-elle sans lever les yeux.	rien	réplique au tiret, incise
+#
+# ---- Les dialogues (2.2.0, lot 3). Une ligne « @norme » change la norme de la dernière réplique pour les
+# phrases qui suivent : avant (« Viens, » dit-il. — celle du profil d'office), après (« Viens, dit-il. »), aucune.
+@norme	avant
+« Je descends au port, dit Julien. »	dialogue-derniere-replique	le guillemet se ferme avant l'incise
+« Je descends au port, » dit Julien.	rien
+« Tu viens avec nous ? demanda la meunière. »	dialogue-derniere-replique	après un point d'interrogation
+« Tu viens avec nous ? » demanda la meunière.	rien
+« Donne-moi la lanterne, dit-elle. Tout de suite. »	rien	la réplique reprend après l'incise
+« Attends, fais-moi une place près du feu. »	rien	un impératif, pas une incise
+« La barque est prête » dit le passeur.	dialogue-virgule-incise	pas de virgule avant l'incise
+« La barque est prête, » dit le passeur.	rien
+« La barque est prête. » dit le passeur.	dialogue-virgule-incise	un point devant l'incise
+« Rentrez vite ! » cria le passeur.	rien
+— Je ne partirai pas dit-elle.	dialogue-virgule-incise	dans une réplique au tiret
+— Je ne partirai pas, dit-elle.	rien
+— Que dit-il de notre projet ?	rien	une question, pas une incise
+— Jamais ! Ricana-t-il.	dialogue-capitale-incise	capitale après « ! »
+— Jamais ! ricana-t-il.	rien
+— Tu reviendras ? S'inquiéta-t-elle.	dialogue-capitale-incise	capitale après « ? »
+— Tu reviendras ? s'inquiéta-t-elle.	rien
+— Assez ! Il sortit sans se retourner.	rien	une phrase neuve, pas une incise
+Le notaire répondit « Je n'ai rien signé. »	dialogue-deux-points	verbe de parole sans deux-points
+Le notaire répondit : « Je n'ai rien signé. »	rien
+La meunière ajouta, « Il fera nuit avant ton retour. »	dialogue-deux-points	une virgule à la place des deux-points
+La meunière ajouta : « Il fera nuit avant ton retour. »	rien
+Elle fredonnait une chanson intitulée « Marées » en lavant le linge.	rien	un titre
+Le passeur, que tout le port surnommait « l'Ancien », se taisait.	rien	un surnom
+« La marée monte et personne ne bouge.	dialogue-guillemet-ouvert	jamais fermé
+Le vent tourna pendant la nuit.	rien
+« La marée monte et personne ne bouge. »	rien
+Le vent tourna pendant la nuit, et la pluie vint. »	dialogue-guillemet-ferme	un fermant sans ouvrant
+« Il a crié « au feu » et il est sorti en courant.	dialogue-guillemets-imbriques	il manque un fermant
+Le chien dormait sous la table.	rien
+« Il a crié « au feu » et il est sorti en courant. »	rien
+« Je reste ici, » murmura-t-elle en regardant la mer.	rien	une incise longue
+« Rien ne presse, » dit le passeur, qui n'avait pas levé les yeux.	rien	une incise avec une relative
+Le notaire affirma : « Je n'ai rien signé ».	dialogue-point-final	le point final d'une phrase entière va dans le guillemet
+Le notaire affirma : « Je n'ai rien signé. »	rien
+« Rentrez vite ! ». Le passeur referma la porte.	dialogue-point-final	un point de trop après le guillemet
+« Rentrez vite ! » Le passeur referma la porte.	rien
+Tout le port l'appelait « l'Ancien ».	rien	un surnom : le point reste dehors
+Il se tourna vers la meunière « Tu ne viens pas ? »	dialogue-deux-points	une réplique entière sans deux-points
+Il se tourna vers la meunière : « Tu ne viens pas ? »	rien
+« La barque est prête », dit le passeur.	dialogue-derniere-replique	la virgule rentre dans la réplique
+« Tu restes ici ? »	dialogue-guillemet-tot	le dialogue continue au tiret
+— Non, je pars avec la marée.	rien
+Le chien dormait toujours sous la table.	rien
+@norme	après
+« Je descends au port, » dit Julien.	dialogue-derniere-replique	le guillemet se ferme après l'incise
+« Je descends au port, dit Julien. »	rien
+« Je descends au port », dit Julien.	dialogue-derniere-replique	la virgule rentre dans la réplique
+« Tu viens avec nous ? » demanda la meunière.	dialogue-derniere-replique	après un point d'interrogation
+« Tu viens avec nous ? demanda la meunière. »	rien
+« Assez », dit Julien. Il se leva et quitta la salle.	rien	le récit continue : rien à déplacer
+« Donne-moi la lanterne, dit-elle. Tout de suite. »	rien	la réplique reprend après l'incise
+« La barque est prête » dit le passeur.	dialogue-virgule-incise	pas de virgule avant l'incise
+— Jamais ! Ricana-t-il.	dialogue-capitale-incise	la capitale d'incise ne dépend pas de la norme
+— Jamais ! ricana-t-il.	rien
+@norme	avant

@@ -108,6 +108,11 @@ namespace Marabook.App
         // b45 : les verbes de dialogue (incises), et la racine des mots pour
         // les répétitions, les incises et le bilan (moteur d'orthographe).
         private readonly Correction.DialogueChecker _dialogueChecker = new Correction.DialogueChecker();
+        // Les dialogues à la norme de la maison (2.2.0, lot 3) : guillemets, dernière réplique, deux-points.
+        private readonly Correction.DialogueProofChecker _dialogueProof = new Correction.DialogueProofChecker
+        {
+            Typography = delegate { return Settings.AppSettings.Typography; }
+        };
         private readonly Correction.FamiliarChecker _familiarChecker = new Correction.FamiliarChecker(); // le familier (1.0.5)
         private Func<string, string> _lemma;
         // La grammaire (batch 29) : le pont Grammalecte, PARESSEUX — le
@@ -140,6 +145,8 @@ namespace Marabook.App
         /// (batch 39) ; levé à chaque reconstruction de la liste.</summary>
         public event Action FindingsChanged;
         public int FindingCount { get { return _findings.Count; } }
+        /// <summary>Les signalements en cours, pour la sonde.</summary>
+        internal List<Correction.Finding> FindingsForProbe { get { return _findings; } }
 
         /// <summary>Les fautes d'orthographe seules (succès « Nettoyage en profondeur », 12/09).</summary>
         public int SpellingFindingCount
@@ -201,6 +208,8 @@ namespace Marabook.App
                 _checkHost.Add(_repetitionChecker);
             if (Settings.AppSettings.StyleEnabled && Settings.AppSettings.StyleDialogue)
                 _checkHost.Add(_dialogueChecker);
+            _dialogueProof.Norm = Settings.AppSettings.EffectiveCorrection.Quote;
+            if (Settings.AppSettings.EffectiveCorrection.DialogueOn) _checkHost.Add(_dialogueProof);
             // L'orthographe (batch 27) : moteur Hunspell maison sur le
             // dictionnaire embarqué — absent du disque, le vérificateur se
             // retire sans bruit. Les suggestions sont servies À LA DEMANDE.
@@ -839,7 +848,8 @@ namespace Marabook.App
         {
             if (_item == null || !ComposedActive) return;
             var options = Settings.AppSettings.Typography;
-            var result = Correction.DialoguePass.Run(_item.Document, options);
+            // La norme de la dernière réplique vient du profil de correction (2.2.0, lot 3).
+            var result = Correction.DialoguePass.Run(_item.Document, options, Settings.AppSettings.EffectiveCorrection.Quote);
             if (result.Changes.Count == 0)
             {
                 var message = result.Blocks == 0
@@ -1288,6 +1298,8 @@ namespace Marabook.App
                 Settings.AppSettings.StyleEnabled && Settings.AppSettings.StyleRepetitions);
             SetCheckerPresent(_dialogueChecker,
                 Settings.AppSettings.StyleEnabled && Settings.AppSettings.StyleDialogue);
+            _dialogueProof.Norm = profile.Quote;
+            SetCheckerPresent(_dialogueProof, profile.DialogueOn);
             _composed.LiveTypography = Settings.AppSettings.TypographyLiveEnabled
                 ? Settings.AppSettings.TypographyLive : null;
             _composed.AutoCapitalize = Settings.AppSettings.AutoCapitalize; // (24/10)
@@ -2352,6 +2364,7 @@ namespace Marabook.App
             if (ruleId == Correction.Grammalecte.StyleChecker.AdverbRule) return "Adverbes en -ment";
             if (ruleId == Correction.Grammalecte.StyleChecker.DullVerbRule) return "Verbes ternes";
             if (ruleId == Correction.DialogueChecker.Rule) return "Verbes de dialogue";
+            if (Correction.DialogueProof.Label(ruleId) != null) return Correction.DialogueProof.Label(ruleId);
             if (ruleId == "spelling") return "Orthographe";
             return "Règle « " + ruleId + " »";
         }

@@ -173,6 +173,14 @@ namespace Marabook.Correction
             { "style-dialogue", "Verbe de dialogue répété" }, { "familiar", "Familier" }, { "neologism", "Néologisme" }
         };
 
+        /// <summary>Le nom d'une règle maison pour l'auteur, ou null.</summary>
+        private static string HomeTitle(string ruleId)
+        {
+            string home;
+            if (HomeTitles.TryGetValue(ruleId ?? "", out home)) return home;
+            return DialogueProof.Label(ruleId);
+        }
+
         /// <summary>Le titre d'un groupe : le mot pour l'orthographe ; pour une règle, le passage visé quand il
         /// est le même partout, sinon le début de son message. Jamais l'identifiant de la règle.</summary>
         public static string TitleOf(ProofGroup group, TextDocument document)
@@ -181,10 +189,11 @@ namespace Marabook.Correction
             var first = group.Findings[0];
             if (IsWord(first) || first.Category == FindingCategory.Neologism || first.Category == FindingCategory.Familiar)
                 return first.Word.Length > 0 ? first.Word : Label(first.Category);
-            string home;
-            if (HomeTitles.TryGetValue(first.RuleId ?? "", out home))
+            var home = HomeTitle(first.RuleId);
+            if (home != null)
             {
-                var same = CommonText(group, document);
+                // Une règle de dialogue vise un signe, pas un mot : son nom suffit.
+                var same = DialogueProof.Label(first.RuleId) != null ? null : CommonText(group, document);
                 return same == null ? home : home + " : " + same;
             }
             var common = CommonText(group, document);
@@ -250,6 +259,33 @@ namespace Marabook.Correction
         /// proposition du dictionnaire (suggestionOf) ; pour une règle, son unique suggestion.</summary>
         public static string CommonFix(ProofGroup group, Func<Finding, string> suggestionOf)
         {
+            return CommonFixCore(group, suggestionOf);
+        }
+
+        /// <summary>Une alerte qui porte SA correction exacte (2.2.0, lot 3) : les règles de dialogue, de
+        /// locution et de petits signes calculent le remplacement de leur plage, un seul. Il ne se retouche
+        /// pas (aucune capitale rendue) et diffère d'un passage à l'autre.</summary>
+        public static bool IsExact(Finding finding)
+        {
+            if (finding == null || finding.Suggestions == null || finding.Suggestions.Count != 1) return false;
+            var rule = finding.RuleId ?? "";
+            return rule.StartsWith("dialogue-", StringComparison.Ordinal) || rule.StartsWith("locution-", StringComparison.Ordinal)
+                || rule.StartsWith("signe-", StringComparison.Ordinal);
+        }
+
+        /// <summary>« Corriger les N » s'offre-t-il ? Oui si tous les passages reçoivent la même correction, ou
+        /// si chacun porte la sienne, exacte.</summary>
+        public static bool CanFixAll(ProofGroup group, Func<Finding, string> suggestionOf)
+        {
+            if (group == null || group.Level != ProofLevel.Fault || group.Findings.Count < 2) return false;
+            var exact = true;
+            foreach (var finding in group.Findings)
+                if (!IsExact(finding)) { exact = false; break; }
+            return exact || CommonFixCore(group, suggestionOf) != null;
+        }
+
+        private static string CommonFixCore(ProofGroup group, Func<Finding, string> suggestionOf)
+        {
             if (group == null || group.Level != ProofLevel.Fault || group.Findings.Count < 2) return null;
             string fix = null;
             foreach (var finding in group.Findings)
@@ -273,7 +309,9 @@ namespace Marabook.Correction
             if (group == null || document == null) return list;
             foreach (var finding in group.Findings)
             {
-                var fix = suggestionOf != null ? suggestionOf(finding)
+                var exact = IsExact(finding);
+                var fix = exact ? finding.Suggestions[0]
+                    : suggestionOf != null ? suggestionOf(finding)
                     : finding.Suggestions != null && finding.Suggestions.Count > 0 ? finding.Suggestions[0] : null;
                 if (fix == null) continue;
                 if (finding.ParagraphIndex < 0 || finding.ParagraphIndex >= document.Paragraphs.Count) continue;
@@ -284,7 +322,7 @@ namespace Marabook.Correction
                 list.Add(new Replacement
                 {
                     ParagraphIndex = finding.ParagraphIndex, Start = finding.Start, Length = finding.Length,
-                    Expected = found, Text = KeepInitial(found, fix)
+                    Expected = found, Text = exact ? fix : KeepInitial(found, fix)
                 });
             }
             list.Sort(delegate(Replacement a, Replacement b)

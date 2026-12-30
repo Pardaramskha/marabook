@@ -26,6 +26,14 @@ namespace Marabook.Tests
         }
 
         private readonly CheckerHost _host = new CheckerHost();
+        private readonly DialogueProofChecker _dialogues;
+
+        /// <summary>La norme de la dernière réplique, pour les phrases du banc public écrites dans l'autre norme.</summary>
+        public DialogueQuote DialogueNorm
+        {
+            get { return _dialogues.Norm; }
+            set { if (_dialogues.Norm != value) { _dialogues.Norm = value; _host.InvalidateCache(); } }
+        }
         private readonly List<GrammalecteBridge> _bridges = new List<GrammalecteBridge>();
         private readonly Dictionary<TextParagraph, int> _lines
             = new Dictionary<TextParagraph, int>(ReferenceEqualityComparer.Instance);
@@ -73,6 +81,9 @@ namespace Marabook.Tests
                 Spelling = true;
             }
             _host.Add(new Guard(this, new FamiliarChecker()));
+            // Les dialogues, à la norme du profil d'office (guillemet avant l'incise).
+            _dialogues = new DialogueProofChecker { Norm = ProofProfile.Roman().Quote };
+            _host.Add(new Guard(this, _dialogues));
             if (File.Exists(GrammalecteBridge.PythonPath) && File.Exists(GrammalecteBridge.ScriptPath))
             {
                 var checkers = new List<GrammarChecker>();
@@ -768,6 +779,129 @@ namespace Marabook.Tests
             line = new StringBuilder("      diagnostic : longueur de l'extrait moins (fin - debut) :");
             foreach (var gap in lengthGaps) line.Append(" " + gap.Key + "×" + gap.Value);
             output.WriteLine(line.ToString());
+            // Les signes autour des fautes qui ne sont pas d'orthographe (2.2.0, lot 3) : combien de fautes de
+            // chaque catégorie touchent un guillemet, un tiret, deux-points… Des NOMBRES, par catégorie : de
+            // quoi savoir quelle forme de faute une règle doit viser, sans lire une ligne du texte.
+            var signs = new[] { '«', '»', '"', '\u201C', '\u201D', ':', ',', '.', '!', '?', '…', '—', '–', '-', '\'', '\u2019' };
+            var names = new[] { "«", "»", "droit", "“", "”", "deux-points", "virgule", "point", "!", "?", "…", "cadratin", "demi", "trait", "apostrophe-droite", "apostrophe" };
+            var byCategory = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
+            foreach (var fault in faults)
+            {
+                if (fault.Spelling) continue;
+                var file = FileOf(files, fault.Version);
+                if (file == null || fault.Line < 1 || fault.Line > file.Lines.Count) continue;
+                var text = file.Lines[fault.Line - 1];
+                var category = CategoryLabel(fault.Category);
+                int[] counts;
+                if (!byCategory.TryGetValue(category, out counts)) byCategory[category] = counts = new int[signs.Length + 8];
+                var from = Math.Max(0, fault.Start - 2);
+                var to = Math.Min(text.Length, fault.End + 2);
+                var any = false;
+                for (var s = 0; s < signs.Length; s++)
+                {
+                    var found = false;
+                    for (var i = from; i < to && !found; i++) found = text[i] == signs[s];
+                    if (found) { counts[s]++; any = true; }
+                }
+                var extra = signs.Length;
+                counts[extra]++;                                              // toutes
+                if (!any) counts[extra + 1]++;                                // aucun signe
+                if (fault.Start <= 3) counts[extra + 2]++;                    // en tête de paragraphe
+                if (fault.End >= text.Length - 3) counts[extra + 3]++;        // en fin de paragraphe
+                if (fault.End - fault.Start <= 2) counts[extra + 4]++;        // plage de deux caractères au plus
+                var first = 0;
+                while (first < text.Length && char.IsWhiteSpace(text[first])) first++;
+                if (first < text.Length && (text[first] == '—' || text[first] == '–' || text[first] == '-')) counts[extra + 5]++; // paragraphe au tiret
+                if (first < text.Length && (text[first] == '«' || text[first] == '\u201C')) counts[extra + 6]++;                 // paragraphe au guillemet
+                if (text.IndexOf('«') >= 0 || text.IndexOf('»') >= 0) counts[extra + 7]++;                                       // paragraphe à guillemets
+            }
+            // Les MOTIFS autour d'un guillemet, pour les fautes qui ne sont pas d'orthographe : la suite des
+            // signes (lettres réduites à « a » ou « A », blancs retirés) à trois signes près. Un motif n'est
+            // fait que de ponctuation et de ces deux lettres : il ne dit rien du texte.
+            var shapes = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            var shapesHit = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var fault in faults)
+            {
+                if (fault.Spelling) continue;
+                var file = FileOf(files, fault.Version);
+                if (file == null || fault.Line < 1 || fault.Line > file.Lines.Count) continue;
+                var text = file.Lines[fault.Line - 1];
+                var shape = new StringBuilder(CategoryLabel(fault.Category) + " ");
+                var from = Math.Max(0, fault.Start - 4);
+                var to = Math.Min(text.Length, fault.End + 4);
+                if (from == 0) shape.Append('^');
+                var lastLetter = '\0';
+                for (var i = from; i < to; i++)
+                {
+                    var c = text[i];
+                    if (char.IsWhiteSpace(c) || c == '\u00A0' || c == '\u202F') { lastLetter = '\0'; continue; }
+                    if (char.IsLetterOrDigit(c))
+                    {
+                        var letter = char.IsUpper(c) ? 'A' : 'a';
+                        if (lastLetter == '\0') shape.Append(letter);
+                        lastLetter = letter;
+                        continue;
+                    }
+                    lastLetter = '\0';
+                    shape.Append(c);
+                }
+                if (to == text.Length) shape.Append('$');
+                var key = shape.ToString();
+                if (key.IndexOf('«') < 0 && key.IndexOf('»') < 0 && CategoryLabel(fault.Category) != "g") continue;
+                shapes[key] = (shapes.ContainsKey(key) ? shapes[key] : 0) + 1;
+                foreach (var finding in file.Findings)
+                    if (finding.ParagraphIndex == fault.Line - 1 && Hits(finding, fault))
+                    {
+                        shapesHit[key] = (shapesHit.ContainsKey(key) ? shapesHit[key] : 0) + 1;
+                        break;
+                    }
+            }
+            // Les signes de dialogue de chaque version, en nombres : ouvrants, fermants, paragraphes au tiret…
+            foreach (var file in files)
+            {
+                int opens = 0, closes = 0, straight = 0, dashHeads = 0, quoteHeads = 0, closeEnds = 0, unbalanced = 0, closeIncise = 0, incises = 0;
+                foreach (var text in file.Lines)
+                {
+                    int o = 0, c = 0;
+                    for (var i = 0; i < text.Length; i++)
+                    {
+                        if (text[i] == '«') o++;
+                        else if (text[i] == '»')
+                        {
+                            c++;
+                            var next = i + 1;
+                            while (next < text.Length && (text[next] == ' ' || text[next] == '\u00A0' || text[next] == '\u202F' || text[next] == ',')) next++;
+                            if (next < text.Length && Incise.At(text, next) != null) closeIncise++;
+                        }
+                        else if (text[i] == '"') straight++;
+                        else if ((text[i] == ',' || text[i] == '!' || text[i] == '?' || text[i] == '…') && Incise.At(text, i + 1) != null) incises++;
+                    }
+                    opens += o; closes += c;
+                    if (o != c) unbalanced++;
+                    var first = 0;
+                    while (first < text.Length && char.IsWhiteSpace(text[first])) first++;
+                    if (first < text.Length && (text[first] == '—' || text[first] == '–' || text[first] == '-')) dashHeads++;
+                    if (first < text.Length && text[first] == '«') quoteHeads++;
+                    var end = text.TrimEnd();
+                    if (end.Length > 0 && end[end.Length - 1] == '»') closeEnds++;
+                }
+                output.WriteLine("      diagnostic : " + SafeId(file.Name) + " : « ×" + opens + ", » ×" + closes + ", guillemets droits ×" + straight + ", paragraphes au tiret ×" + dashHeads
+                    + ", au guillemet ×" + quoteHeads + ", finis par » ×" + closeEnds + ", à guillemets non appariés ×" + unbalanced + ", » suivi d'une incise ×" + closeIncise
+                    + ", incises après ponctuation ×" + incises);
+            }
+            line = new StringBuilder("      diagnostic : motifs de signes autour des fautes à guillemets (a = un mot, A = un mot à capitale) :");
+            foreach (var shape in shapes) line.Append("  [" + shape.Key + "]×" + shape.Value + " dont relevées " + (shapesHit.ContainsKey(shape.Key) ? shapesHit[shape.Key] : 0));
+            output.WriteLine(line.ToString());
+            foreach (var pair in byCategory)
+            {
+                var extra = signs.Length;
+                line = new StringBuilder("      diagnostic : catégorie " + pair.Key + ", " + pair.Value[extra] + " fautes ; signes à deux caractères près :");
+                for (var s = 0; s < signs.Length; s++)
+                    if (pair.Value[s] > 0) line.Append(" " + names[s] + "×" + pair.Value[s]);
+                line.Append(" ; aucun signe×" + pair.Value[extra + 1] + " ; tête de paragraphe×" + pair.Value[extra + 2] + " ; fin de paragraphe×" + pair.Value[extra + 3]
+                    + " ; plage ≤ 2×" + pair.Value[extra + 4] + " ; paragraphe au tiret×" + pair.Value[extra + 5] + ", au guillemet×" + pair.Value[extra + 6] + ", à guillemets×" + pair.Value[extra + 7]);
+                output.WriteLine(line.ToString());
+            }
         }
 
         /// <summary>L'extrait fautif de fautes.tsv est un bout de phrase AUTOUR de la faute : la position est
@@ -914,7 +1048,10 @@ namespace Marabook.Tests
         /// inscrit, ou porte un « _ » dans son nom.</summary>
         public static readonly HashSet<string> HomeRules = new HashSet<string>(StringComparer.Ordinal)
         {
-            "spelling", Neologisms.Rule, Familiar.Rule, "repetition", DialogueChecker.Rule, StyleChecker.AdverbRule, StyleChecker.DullVerbRule
+            "spelling", Neologisms.Rule, Familiar.Rule, "repetition", DialogueChecker.Rule, StyleChecker.AdverbRule, StyleChecker.DullVerbRule,
+            // Les dialogues (lot 3).
+            DialogueProof.RuleOpen, DialogueProof.RuleStray, DialogueProof.RuleNested, DialogueProof.RuleLast,
+            DialogueProof.RuleComma, DialogueProof.RuleColon, DialogueProof.RuleCapital, DialogueProof.RulePoint, DialogueProof.RuleEarly
         };
 
         /// <summary>Le nom d'une règle tel que la console peut le montrer. Un identifiant bien formé ne

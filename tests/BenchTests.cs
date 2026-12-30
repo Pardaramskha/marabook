@@ -59,9 +59,21 @@ namespace Marabook.Tests
             t.Check(File.Exists(path), "tests/banc/phrases.tsv est livré à côté des tests");
             if (!File.Exists(path)) return;
             var sentences = new List<string[]>();
+            // « @norme » (lot 3) : la norme de la dernière réplique change pour les phrases qui suivent. Chaque
+            // tranche se joue à part, dans sa norme.
+            var norms = new List<DialogueQuote>();
+            var norm = ProofProfile.Roman().Quote;
             foreach (var line in Bench.ReadLines(path))
             {
                 if (line.Trim().Length == 0 || line.StartsWith("#", StringComparison.Ordinal)) continue;
+                if (line.StartsWith("@norme", StringComparison.Ordinal))
+                {
+                    var value = line.Substring("@norme".Length).Trim();
+                    t.Check(value == "avant" || value == "après" || value == "aucune", "banc public : « @norme » vaut avant, après ou aucune (« " + value + " »)");
+                    norm = value == "après" ? DialogueQuote.After : value == "aucune" ? DialogueQuote.None : DialogueQuote.Before;
+                    continue;
+                }
+                norms.Add(norm);
                 var cells = line.Split('\t');
                 t.Check(cells.Length >= 2 && cells[0].Trim().Length > 0 && cells[1].Trim().Length > 0,
                     "banc public, ligne « " + cells[0] + " » : une phrase, une tabulation, la règle attendue ou « rien »");
@@ -78,20 +90,33 @@ namespace Marabook.Tests
             {
                 t.Check(chain.Spelling, "le dictionnaire est là : l'orthographe du banc tourne");
                 if (!chain.Grammar) t.Info("pont Grammalecte absent : les phrases qui attendent une règle de grammaire sont sautées");
-                var lines = new List<string>();
-                foreach (var cells in sentences) lines.Add(cells[0]);
-                var findings = chain.Analyze(lines);
+                // Une tranche par norme : ses phrases forment un texte, un paragraphe par phrase.
+                var seenAt = new List<string>[sentences.Count];
+                var from = 0;
+                while (from < sentences.Count)
+                {
+                    var to = from;
+                    while (to < sentences.Count && norms[to] == norms[from]) to++;
+                    var lines = new List<string>();
+                    for (var i = from; i < to; i++) lines.Add(sentences[i][0]);
+                    chain.DialogueNorm = norms[from];
+                    foreach (var finding in chain.Analyze(lines))
+                    {
+                        var at = from + finding.ParagraphIndex;
+                        if (seenAt[at] == null) seenAt[at] = new List<string>();
+                        seenAt[at].Add(Bench.RuleName(finding.RuleId));
+                    }
+                    from = to;
+                }
                 var errors = chain.TakeErrors();
                 t.Equal(0, errors.Count, "aucune exception sur le banc public");
                 for (var i = 0; i < sentences.Count; i++)
                 {
                     var expected = sentences[i][1].Trim();
-                    var seen = new List<string>();
-                    foreach (var finding in findings)
-                        if (finding.ParagraphIndex == i) seen.Add(Bench.RuleName(finding.RuleId));
+                    var seen = seenAt[i] ?? new List<string>();
                     var label = "banc public : « " + sentences[i][0] + " » → " + expected + " (relevé : " + (seen.Count == 0 ? "rien" : string.Join(", ", seen)) + ")";
                     if (expected == "rien") t.Check(seen.Count == 0, label);
-                    else if (!chain.Grammar && expected != "spelling" && expected != "familiar" && expected != "neologism") continue;
+                    else if (!chain.Grammar && expected != "spelling" && expected != "familiar" && expected != "neologism" && !expected.StartsWith("dialogue-", StringComparison.Ordinal)) continue;
                     else t.Check(seen.Contains(expected), label);
                 }
             }
