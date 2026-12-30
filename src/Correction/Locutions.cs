@@ -365,7 +365,7 @@ namespace Marabook.Correction
         {
             "désolé", "désolée", "désolés", "désolées", "pardon", "merci", "bonjour", "bonsoir", "salut", "allez", "allons", "tiens", "tenez",
             "voyons", "adieu", "bravo", "courage", "vite", "doucement", "enfin", "entendu", "d'accord", "hé", "oh", "ah", "eh", "dis", "dites",
-            "viens", "venez", "oui", "non", "si", "bien", "bon", "alors", "silence", "attention", "revoir", "nuit", "sûr", "plaît", "excuse-moi", "excusez-moi"
+            "viens", "venez", "oui", "non", "bien", "bon", "alors", "silence", "attention", "revoir", "nuit", "sûr", "plaît", "excuse-moi", "excusez-moi"
         };
 
         // « ma grande », « mon vieux » : une apostrophe sans nom propre.
@@ -407,7 +407,18 @@ namespace Marabook.Correction
                 var word = text.Substring(i, end - i).ToLowerInvariant().Replace('\u2019', '\'');
                 if (!Callers.Contains(word)) { i = end - 1; continue; }
                 // « au revoir », « bonne nuit », « bien sûr », « s'il te plaît » : le dernier mot porte la règle.
-                if (!opens && !(word == "revoir" || word == "nuit" || word == "sûr" || word == "plaît")) { i = end - 1; continue; }
+                var tail = word == "revoir" || word == "nuit" || word == "sûr" || word == "plaît";
+                if (tail)
+                {
+                    // Le mot d'avant fait la formule : « au revoir », pas « envie de revoir Marthe ».
+                    var stop = before;
+                    while (before >= 0 && (char.IsLetter(text[before]) || text[before] == '\'' || text[before] == '\u2019')) before--;
+                    var previous = text.Substring(before + 1, stop - before).ToLowerInvariant().Replace('\u2019', '\'');
+                    var formula = (word == "revoir" && previous == "au") || (word == "nuit" && previous == "bonne") || (word == "sûr" && previous == "bien")
+                        || (word == "plaît" && (previous == "te" || previous == "vous"));
+                    if (!formula) { i = end - 1; continue; }
+                }
+                else if (!opens) { i = end - 1; continue; }
                 if (end >= text.Length || !IsSpace(text[end]) || end + 1 >= text.Length) { i = end - 1; continue; }
                 var target = end + 1;
                 var after = -1;
