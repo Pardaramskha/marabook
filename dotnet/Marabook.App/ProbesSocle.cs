@@ -2129,6 +2129,7 @@ namespace Marabook.App
                 var stampBefore = System.IO.File.GetLastWriteTimeUtc(plotPath);
                 await Task.Delay(30);
                 doSave.Invoke(shell, null);
+                await shell.SaveCompletion(); // l'écriture se fait hors du fil : on attend sa fin, pas un temps mort
                 await Settle();
                 Check(shell.LastSaveError == null && System.IO.File.GetLastWriteTimeUtc(plotPath) > stampBefore,
                     "Fichier › Enregistrer réécrit le projet rouvert" + (shell.LastSaveError == null ? "" : " : " + shell.LastSaveError.Split('\n')[0]));
