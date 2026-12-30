@@ -24,6 +24,11 @@
 #   contexte-attribut         adjectif ou participe attribut, loin de son nom
 #   contexte-sujets-coordonnes  deux sujets reliés par « et », verbe au singulier (30/12)
 #   contexte-groupe-nu        nom sans déterminant après une virgule, adjectif mal accordé (30/12)
+#   contexte-futur-conditionnel    « j'aurai dû » pour « j'aurais dû »
+#   contexte-subjonctif-imparfait  « bien que ce fut », « fut-ce » sans accent
+#   contexte-imperatif        « Écoutes, Marthe » en tête de réplique
+#   contexte-courrait         « courrait », « mourrait » dans un récit au passé
+#   contexte-construction     enjoindre à, intimer à, répugner à, s'efforcer de
 #                             (« la salle, longue et voûtée, était éclairé »)
 #   contexte-sense-cense      « sensé » devant un infinitif
 #   contexte-ou               « ou » pour « où » après un mot de lieu ou de
@@ -562,6 +567,171 @@ def _bare_group(t, errors):
                              + ") : il s'accorde avec lui.", _agreed(t, j, genders, number)))
 
 
+# ------------------------------------------------------------ 1 quater. les verbes (30/12)
+
+_WISHED = {"dû", "pu", "voulu", "aimé", "préféré", "souhaité", "adoré", "fallu"}
+_FUTURE_MARKS = {"quand", "lorsque", "lorsqu", "dès", "aussitôt", "sitôt", "fois", "après", "tant", "où", "demain",
+                 "bientôt", "tard", "prochain", "prochaine", "ici", "jusqu", "avant", "jour", "moment"}
+_FUT_SUBJ = {"fut": "fût", "eut": "eût", "furent": "fussent", "eurent": "eussent"}
+_CONCESSIVE = {"qui", "quoi", "quel", "quelle", "quels", "quelles", "où"}
+_RR = re.compile("^((?:par|ac|se|con|dis|re|en)?(?:cour|mour))r(ait|aient|ais)$", re.IGNORECASE)
+_RR_BLOCK = {"si", "s", "que", "qu", "sinon", "sans", "autrement", "où", "comme",
+             "puisque", "puisqu", "car", "alors", "demain", "bientôt", "jour", "peut-être"}
+
+
+def _sentence_bounds(t, i):
+    "les rangs du premier et du dernier jeton de la phrase qui contient i"
+    a = i
+    while a > 0 and not (t.is_punct(a - 1) and t.value(a - 1) in _END):
+        a -= 1
+    b = i
+    while b + 1 < len(t) and not (t.is_punct(b) and t.value(b) in _END):
+        b += 1
+    return a, b
+
+
+def _future_conditional(t, errors):
+    "« J'aurai dû te prévenir » : le futur antérieur pour le conditionnel passé"
+    for i in range(1, len(t)):
+        if t.value(i).lower() != "aurai" or t.low(i - 1) not in ("j", "je"):
+            continue
+        j = i + 1
+        while t.is_word(j) and t.low(j) in _ADVERBS:
+            j += 1
+        if not t.is_word(j) or t.low(j) not in _WISHED:
+            continue
+        a, b = _sentence_bounds(t, i)
+        # « Quand j'aurai dû payer », « j'aurai pu finir d'ici demain » : un vrai futur.
+        if any(t.is_word(k) and t.low(k) in _FUTURE_MARKS for k in range(a, b + 1)):
+            continue
+        if any(t.is_word(k) and k != i and any("If" in tenses for _, tenses, _, _ in _finite(t, k)) for k in range(a, b + 1)):
+            continue
+        errors.append(_error(t, i, "contexte-futur-conditionnel",
+                             "« J'aurai " + t.value(j) + " » est un futur (ce sera fait). Pour un regret ou un souhait, "
+                             "le conditionnel : « j'aurais " + t.value(j) + " ».", "aurais"))
+
+
+def _imperfect_subjunctive(t, errors):
+    "« bien que ce fut », « qui que ce fut », « fut-ce pour une heure » : le subjonctif imparfait prend l'accent"
+    n = len(t)
+    for i in range(n):
+        if not t.is_word(i):
+            continue
+        low = t.value(i).lower()
+        if low in ("fut-ce", "eut-ce", "fut-il", "fut-elle") and low.endswith("ce"):
+            a, b = _sentence_bounds(t, i)
+            # « Fut-ce un rêve ? » : une question au passé simple.
+            if t.value(b) == "?" or not any(t.is_punct(k, (",",)) for k in range(i + 1, b + 1)):
+                continue
+            fixed = ("Fût" if t.value(i)[:1].isupper() else "fût") if low[:1] == "f" else ("Eût" if t.value(i)[:1].isupper() else "eût")
+            errors.append(_error(t, i, "contexte-subjonctif-imparfait",
+                                 "Pour dire « même si c'était », le subjonctif imparfait : « " + fixed + "-ce ».", fixed + "-ce"))
+            continue
+        subject = None
+        if (t.low(i), t.low(i + 1)) in _SUBJUNCTIVE_CONJ or t.low(i) in ("quoique", "quoiqu"):
+            subject = i + (1 if t.low(i) in ("quoique", "quoiqu") else 2)
+        elif t.low(i) in _CONCESSIVE and t.low(i + 1) in ("que", "qu"):
+            subject = i + 2
+        if subject is None:
+            continue
+        if t.low(subject) in ("ce", "c", "cela", "ça"):
+            verb = subject + 1
+        elif t.low(subject) in _FUT_SUBJ:
+            verb = subject  # « quel que fut son âge » : le sujet suit
+        else:
+            verb = _subject_end(t, subject)
+            if verb is None:
+                continue
+        if t.low(verb) in ("ne", "n"):
+            verb += 1
+        verb = _clitics(t, verb)
+        if not t.is_word(verb) or t.value(verb).lower() not in _FUT_SUBJ:
+            continue
+        fixed = _FUT_SUBJ[t.value(verb).lower()]
+        errors.append(_error(t, verb, "contexte-subjonctif-imparfait",
+                             "Après « " + _span(t, i, subject - 1) + " », le subjonctif : « " + fixed
+                             + " » (« " + t.value(verb) + " » est un passé simple).", fixed))
+
+
+def _imperative(t, starts, errors):
+    "« — Écoutes, Marthe » : l'impératif des verbes en -er ne prend pas de s"
+    for start in starts:
+        if not t.is_word(start) or not _in_dialogue(t.text, t.tokens[start]["nStart"]):
+            continue
+        value = t.value(start)
+        if not value[:1].isupper() or not value.endswith("es") or len(value) < 5:
+            continue
+        readings = t.readings(start)
+        if not any(tags and tags[0] == "V1" and "2s" in tags and "Ip" in tags for _, tags, _ in readings):
+            continue
+        if not t.is_punct(start + 1, (",", "!")):
+            continue
+        if any("N" in tags or "A" in tags for _, tags, _ in readings):
+            # « Portes, fenêtres, tout était clos », « Gardes, saisissez-le ! » : un nom. Il faut l'apostrophe
+            # d'un nom propre derrière la virgule.
+            if not (t.is_punct(start + 1, (",",)) and _is_name(t, start + 2)):
+                continue
+        errors.append(_error(t, start, "contexte-imperatif",
+                             "À l'impératif, un verbe en -er ne prend pas de « s » : « " + value[:-1] + " ».", value[:-1]))
+
+
+def _double_r(t, errors):
+    "« Il courrait dans la rue quand la pluie tomba » : le conditionnel pour l'imparfait"
+    for i in range(len(t)):
+        if not t.is_word(i):
+            continue
+        match = _RR.match(t.value(i))
+        if not match:
+            continue
+        a, b = _sentence_bounds(t, i)
+        if t.value(b) == "?":
+            continue
+        if any(t.is_word(k) and t.low(k) in _RR_BLOCK for k in range(a, b + 1)):
+            continue
+        others = [_finite(t, k) for k in range(a, b + 1) if k != i and t.is_word(k)]
+        tenses = set(x for finite in others for _, ts, _, _ in finite for x in ts)
+        # Un récit au passé autour de lui, et aucun autre conditionnel.
+        if "K" in tenses or not ("Iq" in tenses or "Is" in tenses):
+            continue
+        fixed = match.group(1) + match.group(2)
+        errors.append(_error(t, i, "contexte-courrait",
+                             "« " + t.value(i) + " » est un conditionnel (deux r). Dans un récit à l'imparfait : « "
+                             + fixed + " ».", fixed))
+
+
+def _constructions(t, errors):
+    "enjoindre à quelqu'un de, intimer à quelqu'un de, répugner à, s'efforcer de"
+    n = len(t)
+    for i in range(n):
+        if not t.is_word(i):
+            continue
+        lemmas = set(lemma for lemma, tags, _ in t.readings(i) if _is_verb_tags(tags))
+        if not lemmas:
+            continue
+        if lemmas & {"enjoindre", "intimer"} and t.low(i - 1) in ("l", "le", "la", "les") and t.is_word(i - 1):
+            j = i + 1
+            while t.is_word(j) and t.low(j) in _ADVERBS:
+                j += 1
+            if t.low(j) in ("de", "d") and t.has(_clitics(t, j + 1), "Y"):
+                pronoun = "leur" if t.low(i - 1) == "les" else "lui"
+                if t.value(i - 1)[:1].isupper():
+                    pronoun = pronoun.capitalize()
+                verb = "enjoint" if "enjoindre" in lemmas else "intime"
+                errors.append(_error(t, i - 1, "contexte-construction",
+                                     "On " + verb + " À quelqu'un de faire quelque chose : « " + pronoun + " " + t.value(i) + " ».",
+                                     pronoun + " " + t.value(i), i))
+        elif "répugner" in lemmas and t.low(i + 1) in ("de", "d") and t.is_word(i + 2) and t.has(i + 2, "Y") \
+                and t.low(i - 1) not in ("lui", "leur", "me", "m", "te", "t", "nous", "vous"):
+            errors.append(_error(t, i + 1, "contexte-construction",
+                                 "On répugne À faire quelque chose ; « il lui répugne de mentir » garde son « de ».",
+                                 "à" if t.kind(i + 1) != "WORDELD" else None))
+        elif "efforcer" in lemmas and t.low(i - 1) in ("se", "s", "me", "m", "te", "t", "nous", "vous") \
+                and t.low(i + 1) == "à" and t.is_word(i + 2) and t.has(i + 2, "Y"):
+            errors.append(_error(t, i + 1, "contexte-construction",
+                                 "On s'efforce le plus souvent DE faire quelque chose ; « s'efforcer à » est rare et littéraire.",
+                                 None if t.value(i + 2)[:1].lower() in "aeiouyhéèêâîôû" else "de"))
+
+
 # ------------------------------------------------------------ 2. le mode
 
 def _subject_end(t, i):
@@ -848,12 +1018,16 @@ def _ou(t, starts, errors):
 # ------------------------------------------------------------ l'entrée
 
 RULES = ("contexte-sujet-verbe", "contexte-sujets-coordonnes", "contexte-sujet-inverse", "contexte-mode",
-         "contexte-participe-que", "contexte-attribut", "contexte-groupe-nu", "contexte-sense-cense", "contexte-ou")
+         "contexte-participe-que", "contexte-attribut", "contexte-groupe-nu", "contexte-sense-cense", "contexte-ou",
+         "contexte-futur-conditionnel", "contexte-subjonctif-imparfait", "contexte-imperatif", "contexte-courrait",
+         "contexte-construction")
 
 # L'option de Grammalecte dont chaque règle dépend : éteinte par l'auteur, la règle se tait aussi.
 _OPTION = {"contexte-sujet-verbe": "conj", "contexte-sujet-inverse": "conj", "contexte-mode": "vmode",
            "contexte-participe-que": "ppas", "contexte-attribut": "ppas", "contexte-sense-cense": "conf",
-           "contexte-ou": "conf", "contexte-sujets-coordonnes": "conj", "contexte-groupe-nu": "gn"}
+           "contexte-ou": "conf", "contexte-sujets-coordonnes": "conj", "contexte-groupe-nu": "gn",
+           "contexte-futur-conditionnel": "conj", "contexte-subjonctif-imparfait": "vmode", "contexte-imperatif": "imp",
+           "contexte-courrait": "conj", "contexte-construction": "conf"}
 
 
 def find(spell, tokenizer, text, existing, options=None):
@@ -881,6 +1055,11 @@ def find(spell, tokenizer, text, existing, options=None):
     _mood(t, errors)
     _participle_que(t, errors)
     _bare_group(t, errors)
+    _future_conditional(t, errors)
+    _imperfect_subjunctive(t, errors)
+    _imperative(t, starts, errors)
+    _double_r(t, errors)
+    _constructions(t, errors)
     _sense(t, errors)
     _ou(t, set(starts), errors)
     kept = []
@@ -971,6 +1150,116 @@ RIGHT = {
         "Les fusées avaient, par précaution, été enfermées dans la cave.",
         "La maison, du haut en bas, est placardée d'affiches.",
         "Un village bizarre, moitié maure, moitié espagnol.",
+    ],
+    "contexte-futur-conditionnel": [
+        "J'aurais dû te prévenir.",
+        "Quand j'aurai dû payer, je te le dirai.",
+        "Dès que j'aurai pu sortir, je viendrai.",
+        "Une fois que j'aurai voulu partir, il sera trop tard.",
+        "J'aurai fini demain.",
+        "J'aurai pu finir d'ici demain.",
+        "Lorsque j'aurai dû choisir, tu le sauras.",
+        "J'aurai bientôt dû tout vendre.",
+        "J'aurais préféré rester.",
+        "J'aurais aimé le voir.",
+        "J'aurai tout vu dans cette maison.",
+        "Tu auras dû attendre, et je serai parti.",
+        "Il aura dû partir tôt.",
+        "J'aurai dû attendre trois heures quand tu arriveras.",
+        "Après que j'aurai pu lui parler, nous verrons.",
+        "J'aurai mon dû avant ce soir.",
+        "J'aurais pu venir plus tôt.",
+        "Je l'aurai voulu, au moins.",
+        "Tant que j'aurai dû me taire, rien ne changera.",
+        "J'aurai payé ce que je dois.",
+    ],
+    "contexte-subjonctif-imparfait": [
+        "Bien que ce fût difficile, il partit.",
+        "Qui que ce fût, il mentait.",
+        "Fût-ce pour une heure, il viendrait.",
+        "Fut-ce un rêve ?",
+        "Ce fut un long hiver.",
+        "Il fut surpris de la voir.",
+        "Bien qu'il fût tard, il sortit.",
+        "Quel que fût son âge, il marchait vite.",
+        "Quoi que ce fût, il n'en dit rien.",
+        "Avant qu'il eût fini, elle sortit.",
+        "Il eut peur et recula.",
+        "Sans qu'il fût besoin de parler, elle comprit.",
+        "Fut-ce lui qui parla le premier ?",
+        "Elle fut la première à rire.",
+        "Quoiqu'il fût malade, il vint.",
+        "Où que ce fût, il la suivrait.",
+        "Quand ce fut fini, il sortit.",
+        "Dès qu'il eut fini, il sortit.",
+        "Parce que ce fut long, il s'endormit.",
+        "Lorsqu'il eut parlé, tous se turent.",
+    ],
+    "contexte-imperatif": [
+        "— Écoute, Marthe, je pars.",
+        "— Tu écoutes, Marthe ?",
+        "— Portes, fenêtres, tout était clos.",
+        "— Parles-en à ta mère.",
+        "— Penses-y demain.",
+        "— Gardes, saisissez-le !",
+        "— Regarde, Odalric !",
+        "Écoutes, rumeurs, on ne savait plus rien.",
+        "— Tu regardes, Odalric, et tu ne dis rien.",
+        "— Marthe, écoute !",
+        "— Viens, Marthe.",
+        "— Finis, Odalric, et sors.",
+        "— Attends, Marthe, je viens.",
+        "— Notes prises, Odalric sortit.",
+        "— Entre, Marthe, entre donc.",
+        "— Tu parles, Odalric, mais tu ne fais rien.",
+        "— Courage, Marthe.",
+        "— Promesses, promesses, soupira-t-il.",
+        "— Vas-y, Marthe !",
+        "— Laisse, Odalric, je m'en charge.",
+    ],
+    "contexte-courrait": [
+        "Il savait qu'il mourrait bientôt.",
+        "S'il tombait, il mourrait.",
+        "Il courait dans la rue quand la pluie tomba.",
+        "Elle mourait de faim et tremblait.",
+        "Il courrait plus vite s'il le voulait.",
+        "Sans elle, il mourrait de faim, pensait-il.",
+        "Elle jura qu'elle courrait jusqu'au port.",
+        "Il mourrait un jour, comme tout le monde.",
+        "Quand il serait grand, il courrait le monde.",
+        "Sinon il mourrait, c'était certain.",
+        "Il se demandait où il courrait.",
+        "Elle le suivrait, elle courrait s'il le fallait.",
+        "Il parcourait la lande et chantait.",
+        "Il accourait dès qu'on l'appelait.",
+        "Pourquoi mourrait-il ?",
+        "Il pensait : je courrais plus vite.",
+        "Il courrait et elle le suivrait.",
+        "Elle disait que le chien mourrait.",
+        "Peut-être mourrait-il avant l'aube, il le craignait.",
+        "Il secourait les blessés et pleurait.",
+    ],
+    "contexte-construction": [
+        "Il lui enjoignit de se taire.",
+        "Il leur enjoignit de sortir.",
+        "Il lui intima de se taire.",
+        "Il lui intima l'ordre de sortir.",
+        "Il répugnait à mentir.",
+        "Il lui répugnait de mentir.",
+        "Elle s'efforçait de sourire.",
+        "Il enjoignit à Marthe de partir.",
+        "Il l'intimida de sa voix forte.",
+        "Il la joignit de bonne heure.",
+        "Il les rejoignit de nuit.",
+        "Cela nous répugnait de le voir ainsi.",
+        "Il s'efforça de rester calme.",
+        "Elle l'enjoignit du regard.",
+        "Il les força à partir.",
+        "Il l'obligea de sa seule présence.",
+        "Elle s'efforçait à cet exercice chaque matin.",
+        "Il le pria de sortir.",
+        "Il la supplia de rester.",
+        "Il lui ordonna de se taire.",
     ],
     "contexte-sujet-inverse": [
         "Il vit la barque d'où dépassaient deux avirons.",
@@ -1162,6 +1451,34 @@ WRONG = {
         ("Elle avançait, mains tendus vers lui.", "tendus"),
         ("Il dormait, bouche ouvert.", "ouvert"),
         ("Elle lisait, lunettes posé sur le nez.", "posé"),
+    ],
+    "contexte-futur-conditionnel": [
+        ("J'aurai dû te prévenir.", "aurai"),
+        ("J'aurai pu t'aider, pourtant.", "aurai"),
+        ("Oui, j'aurai dû le savoir.", "aurai"),
+    ],
+    "contexte-subjonctif-imparfait": [
+        ("Bien que ce fut difficile, il partit.", "fut"),
+        ("Qui que ce fut, il mentait.", "fut"),
+        ("Fut-ce pour une heure, il viendrait.", "Fut-ce"),
+        ("Quel que fut son âge, il marchait vite.", "fut"),
+    ],
+    "contexte-imperatif": [
+        ("— Écoutes, Marthe, je pars.", "Écoutes"),
+        ("— Écoutes, Odalric !", "Écoutes"),
+        ("— Laisses, Odalric, je m'en charge.", "Laisses"),
+    ],
+    "contexte-courrait": [
+        ("Il courrait dans la rue quand la pluie tomba.", "courrait"),
+        ("Elle mourrait de faim et tremblait.", "mourrait"),
+        ("Ils courraient vers le port et criaient.", "courraient"),
+        ("Il parcourrait la lande et chantait.", "parcourrait"),
+    ],
+    "contexte-construction": [
+        ("Il l'enjoignit de se taire.", "l'enjoignit"),
+        ("Il les intima de sortir.", "les intima"),
+        ("Il répugnait de mentir.", "de"),
+        ("Elle s'efforçait à sourire.", "à"),
     ],
     "contexte-sense-cense": [
         ("Ils sont sensés le savoir.", "sensés"),

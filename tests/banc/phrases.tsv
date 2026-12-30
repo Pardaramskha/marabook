@@ -566,6 +566,21 @@ La patience et le calme lui donnaient du courage.	rien
 Un mot et la foule se taisait.	rien	« un mot et » n'est pas un sujet
 Il attendait, paupières fermés.	contexte-groupe-nu	un nom sans déterminant et son adjectif
 Il attendait, paupières fermées.	rien
+J'aurai dû te prévenir.	contexte-futur-conditionnel	un regret, pas un futur
+J'aurais dû te prévenir.	rien
+Quand j'aurai dû payer, je te le dirai.	rien	un vrai futur
+Bien que ce fut difficile, il partit.	contexte-subjonctif-imparfait	le subjonctif prend l'accent
+Bien que ce fût difficile, il partit.	rien
+Ce fut un long hiver.	rien
+— Écoutes, Marthe, je pars.	contexte-imperatif	pas de s à l'impératif
+— Écoute, Marthe, je pars.	rien
+Elle mourrait de faim et tremblait.	contexte-courrait	un récit à l'imparfait
+Elle mourait de faim et tremblait.	rien
+Il savait qu'il mourrait bientôt.	rien	le futur dans le passé
+Il l'enjoignit de se taire.	contexte-construction	enjoindre à quelqu'un
+Il lui enjoignit de se taire.	rien
+Il répugnait de mentir.	contexte-construction	répugner à
+Il lui répugnait de mentir.	rien
 La preuve qu'il m'a vu est là.	rien	« que » ne reprend pas « la preuve »
 La salle, longue et voûtée, était éclairé.	contexte-attribut	l'attribut va avec « la salle »
 La salle, longue et voûtée, était éclairée.	rien
