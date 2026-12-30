@@ -67,6 +67,7 @@ namespace Marabook.App
             T("lot31", "lot 31", ProbeLot31),
             T("carnet", "carnet de corrections : relevés, états, import et export (2.2.0)", ProbeCarnet),
             T("controle-impression", "contrôle avant impression : la liste du livre (2.2.0)", ProbeControleImpression),
+            T("releve", "relevé détaillé d'un livre désigné, dans un dossier (2.2.0)", ProbeReleve),
             T("correction-livre", "page Correction : tout le livre — analyse, noms inconnus, écartés (2.2.0)", ProbeCorrectionLivre),
             T("locutions", "locutions et petits signes : vérificateur, niveaux, corrections (2.2.0)", ProbeLocutions),
             T("dialogue-norme", "dialogues à la norme de la maison : vérificateur, niveaux, corrections (2.2.0)", ProbeDialogueNorme),
