@@ -188,11 +188,12 @@ namespace Marabook.App
 
                 // ================================================== la liste des ignorés
                 var editor = shell.Editor;
-                var corrButtons = editor.CorrectionPanelForProbe.GetLogicalDescendants().OfType<Button>().ToList();
-                var optionsAt = corrButtons.FindIndex(delegate(Button b) { return "corr-options".Equals(b.Tag); });
+                // 2.2.0, lot 2 : le bouton a quitté le panneau pour le ruban, sous « Réglages de correction ».
+                var corrButtons = editor.GetLogicalDescendants().OfType<Button>().ToList();
+                var optionsAt = corrButtons.FindIndex(delegate(Button b) { return "corr-ribbon-settings".Equals(b.Tag); });
                 var ignoredAt = corrButtons.FindIndex(delegate(Button b) { return "corr-ignored".Equals(b.Tag); });
-                Check(optionsAt >= 0 && ignoredAt == optionsAt + 1 && ReferenceEquals(corrButtons[optionsAt].Parent, corrButtons[ignoredAt].Parent),
-                    "panneau Correction : « Liste des ignorés » à côté d'« Options des relevés »");
+                Check(optionsAt >= 0 && ignoredAt >= 0 && ReferenceEquals(corrButtons[optionsAt].Parent, corrButtons[ignoredAt].Parent),
+                    "ruban Correction : « Écartés » sous « Réglages de correction »");
                 var before = editor.IgnoredEntries().Count;
                 var hereFinding = new Correction.Finding { ParagraphIndex = 0, Start = 11, Length = 9, Word = "consiente", RuleId = "spelling", CheckerId = "spelling", Message = "« consiente » est inconnu du dictionnaire" };
                 editor.IgnoreHereForProbe(hereFinding);

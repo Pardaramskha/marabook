@@ -173,15 +173,6 @@ namespace Marabook.App
         /// <summary>Le moteur d'orthographe de l'éditeur (null sans dictionnaire) — pour relire tout un livre (« S'offrir un monde », 26/11).</summary>
         internal Correction.Hunspell.SpellEngine SpellEngineForWorld { get { return _spellEngine; } }
         private Border _corrBar;
-        private StackPanel _corrList;
-        // Les catégories REPLIÉES du panneau (30/10, Rémi) : chaque papier se
-        // replie au clic sur son titre, « Tout développer » / « Tout fermer »
-        // en tête. Session seulement.
-        private readonly HashSet<Correction.FindingCategory> _corrCollapsed = new HashSet<Correction.FindingCategory>();
-        // Le relevé SURVOLÉ (30/10) : sa clé survit à la reconstruction de
-        // la liste (arrivée des suggestions, état du pont…) — la fiche
-        // refaite naît déjà éclairée, au lieu de clignoter sous la souris.
-        private string _corrHoverKey;
 
         public event Action Edited; // any content or footnote change
         public event Action<string> LinkClicked; // Ctrl+click on a [[wiki link]]
@@ -290,10 +281,7 @@ namespace Marabook.App
                     _synonyms.Reset();
                 Ui.Post(DispatcherPriority.Background, new Action(UpdateGrammarStatus));
             };
-            _composed.FindingLearn += delegate(Correction.Finding finding, bool projectScope)
-            {
-                var _ = LearnFinding(finding, projectScope);
-            };
+            _composed.DismissChoices = DismissChoicesOf; // « Écarter » : les mêmes mots que le panneau (2.2.0)
             _composed.SuggestionProvider = delegate(Correction.Finding finding)
             {
                 // Le menu contextuel montre au moment de montrer : les
@@ -1051,7 +1039,14 @@ namespace Marabook.App
                 "Un compte rendu de l'écrit ouvert, en mots simples : longueur des phrases, "
                 + "rythme, dialogue, variété des mots, tics, paragraphes à revoir");
             report.Click += delegate { ShowStyleReport(); };
-            panel.Children.Add(Stacked(options, report));
+            // « Écartés » (2.2.0, lot 2) : ce que le correcteur tait — ici, dans cet écrit, dans le projet — et de
+            // quoi le remettre. Le bouton quitte le panneau pour le ruban ; la page Correction le reprendra (lot 5).
+            var dismissed = OneLine("list-dashes-bold", "Écartés",
+                "Ce que le correcteur ne relève plus — ici, dans cet écrit, dans le projet — et de quoi le remettre");
+            dismissed.Tag = "corr-ignored";
+            dismissed.Click += async delegate { await ShowIgnoredList(); };
+            panel.Children.Add(Stacked(options, dismissed));
+            panel.Children.Add(Stacked(report, new Border { Height = 1 }));
             return panel;
         }
 
@@ -1076,7 +1071,6 @@ namespace Marabook.App
         internal void IgnoreInProjectForProbe(Correction.Finding finding) { IgnoreInProject(finding); }
         internal void IgnoreRuleForProbe(Correction.Finding finding) { IgnoreRule(finding); }
         internal Control CorrectionPanelForProbe { get { return _corrBar; } }
-        internal Control FindingRowForProbe(Correction.Finding finding) { return BuildFindingRow(finding); }
         internal void DeleteAnnotationForProbe(Annotation annotation) { DeleteAnnotation(annotation); }
         /// <summary>Sonde (29/11) : une réponse différée qui arrive, comme du fil de la grammaire.</summary>
         internal void DeferredArrivedForProbe()
@@ -1089,77 +1083,6 @@ namespace Marabook.App
         internal const int DeferredPassMsForProbe = DeferredPassMs;
 
         // ============================================================ correction
-
-        /// <summary>Le panneau Correction, sur le modèle du panneau
-        /// Annotations : liste des signalements, extrait cliquable,
-        /// suggestions en un clic, filtres par catégorie. Composé seulement
-        /// (le classique est gelé, batch 26).</summary>
-        /// <summary>Le PANNEAU de correction — à DROITE depuis le batch 28
-        /// (hébergé par la coquille à la place de l'inspecteur, bascule
-        /// « Détails de correction » du ruban Révision) : pleine hauteur,
-        /// filtres par catégorie empilés en tête, liste défilante.</summary>
-        private void BuildCorrectionBar()
-        {
-            _corrBar = new Border
-            {
-                [!Border.BackgroundProperty] = Skin.SidePanelBinding,
-                BorderBrush = Chrome.Border,
-                BorderThickness = new Thickness(1, 0, 0, 0),
-                Padding = new Thickness(12, 10, 12, 10)
-            };
-            var panel = new DockPanel();
-            // L'en-tête (30/10, Rémi) : le titre, UN bouton « Options des
-            // relevés » (la fenêtre des options du correcteur, où les
-            // catégories se cochent) et un filet qui le sépare des relevés —
-            // plus de bascules de catégorie en tête de colonne.
-            var head = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
-            DockPanel.SetDock(head, Dock.Top);
-            head.Children.Add(new TextBlock
-            {
-                Text = "Correction",
-                Foreground = Chrome.SoftText,
-                FontSize = 12,
-                FontWeight = FontWeight.SemiBold,
-                Margin = new Thickness(0, 0, 0, 6)
-            });
-            var options = Buttons.IconText("gear-six-bold", "Réglages de correction",
-                null,
-                Buttons.Compact, Buttons.Look.Outline);
-            options.Tag = "corr-options";
-            options.HorizontalAlignment = HorizontalAlignment.Left;
-            options.Click += delegate { if (CorrectionSettingsRequested != null) CorrectionSettingsRequested(); };
-            // « Liste des ignorés » (01/12/2026, Rémi) : à côté des options, tout ce que le correcteur
-            // tait pour cet écrit — et de quoi le réactiver. La rangée passe à la ligne dans un rail étroit.
-            var ignoredList = Buttons.IconText("list-dashes-bold", "Liste des ignorés",
-                "Ce que le correcteur ne signale plus — ici, dans cet écrit, dans le projet — et de quoi le réactiver",
-                Buttons.Compact, Buttons.Look.Outline);
-            ignoredList.Tag = "corr-ignored";
-            ignoredList.Click += async delegate { await ShowIgnoredList(); };
-            var headButtons = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
-            options.Margin = new Thickness(0, 0, 6, 4);
-            ignoredList.Margin = new Thickness(0, 0, 0, 4);
-            headButtons.Children.Add(options);
-            headButtons.Children.Add(ignoredList);
-            head.Children.Add(headButtons);
-            head.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 6, 0, 0) });
-            panel.Children.Add(head);
-            _corrList = new StackPanel();
-            panel.Children.Add(new ScrollViewer
-            {
-                [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Auto,
-                Content = _corrList
-            });
-            _corrBar.Child = panel;
-            // Plus AUCUN panneau du bas : la coquille héberge _corrBar.
-        }
-
-        /// <summary>L'ordre des catégories partout au panneau : filtres et
-        /// groupes.</summary>
-        private static readonly Correction.FindingCategory[] CategoryOrder =
-        {
-            Correction.FindingCategory.Spelling, Correction.FindingCategory.Neologism, Correction.FindingCategory.Familiar,
-            Correction.FindingCategory.Grammar, Correction.FindingCategory.Typography, Correction.FindingCategory.Style
-        };
 
         /// <summary>La connaissance des vérificateurs a changé hors édition
         /// (dictionnaire personnel retouché dans les Préférences) : cache
@@ -1428,6 +1351,7 @@ namespace Marabook.App
                 return;
             }
             var perf = Perf.Begin();
+            _checkRuns++; // une passe de plus : le parcours du panneau peut avancer
             _findings = _checkHost.Run(_item.Document, _styles);
             _composed.SetFindings(_findings);
             RebuildCorrectionPanel();
@@ -1602,143 +1526,6 @@ namespace Marabook.App
                     QueueSuggestion(finding.Word, false);
         }
 
-        private void RebuildCorrectionPanel()
-        {
-            var changed = FindingsChanged;
-            if (changed != null) changed();
-            if (_corrList == null) return;
-            var hovered = _corrHoverKey; // vider la liste peut lever PointerExited sur la fiche survolée
-            _corrList.Children.Clear();
-            _corrHoverKey = hovered;
-            var status = BuildGrammarStatusLine();
-            if (status != null) _corrList.Children.Add(status);
-            // Plus de filtre d'affichage (30/10) : ce que le correcteur ne
-            // relève pas se règle aux options, et n'arrive jamais ici.
-            var visible = new List<Correction.Finding>(_findings);
-            // La VISIBILITÉ du panneau appartient à la coquille (batch 28) ;
-            // ici on ne gère que son CONTENU — vide inclus.
-            if (visible.Count == 0)
-            {
-                _corrList.Children.Add(new TextBlock
-                {
-                    Text = !Settings.AppSettings.ProofEnabled
-                        ? "La vérification est désactivée (bouton « Vérifier », onglet Révision)."
-                        : "Aucun signalement — tout est propre.",
-                    Foreground = Chrome.SoftText,
-                    FontSize = 12,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 4, 0, 0)
-                });
-                return;
-            }
-            // Groupé PAR TYPE (13/09) : orthographe, grammaire, typographie,
-            // style — un en-tête avec le compte, puis les fiches dans l'ordre
-            // du texte. Jamais de troncature SILENCIEUSE : la queue est
-            // annoncée.
-            const int cap = 150;
-            var shown = 0;
-            // « Tout développer » / « Tout fermer » (30/10) au-dessus du
-            // premier papier.
-            var quick = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 4) };
-            var expandAll = SmallButton("Tout développer", delegate { _corrCollapsed.Clear(); RebuildCorrectionPanel(); });
-            expandAll.Tag = "corr-expand-all";
-            TightenButton(expandAll);
-            var collapseAll = SmallButton("Tout fermer", delegate
-            {
-                foreach (var category in CategoryOrder) _corrCollapsed.Add(category);
-                RebuildCorrectionPanel();
-            });
-            collapseAll.Tag = "corr-collapse-all";
-            TightenButton(collapseAll);
-            quick.Children.Add(expandAll);
-            quick.Children.Add(collapseAll);
-            _corrList.Children.Add(quick);
-            foreach (var category in CategoryOrder)
-            {
-                var group = new List<Correction.Finding>();
-                foreach (var finding in visible)
-                    if (finding.Category == category) group.Add(finding);
-                if (group.Count == 0) continue;
-                // L'en-tête existe TOUJOURS (revue du 13/09) : une catégorie
-                // coupée par le plafond dit « 150 sur 160 », une catégorie
-                // entière au-delà dit qu'elle est là sans être montrée —
-                // jamais de relevés invisibles sans en-tête.
-                var room = Math.Max(0, Math.Min(group.Count, cap - shown));
-                // Chaque catégorie dans un PAPIER à bords arrondis (30/10,
-                // Rémi), replié au clic sur son titre.
-                var body = new StackPanel { IsVisible = !_corrCollapsed.Contains(category), Margin = new Thickness(0, 2, 0, 0) };
-                for (var i = 0; i < room; i++)
-                {
-                    body.Children.Add(BuildFindingRow(group[i]));
-                    shown++;
-                }
-                var paper = new StackPanel();
-                paper.Children.Add(CategoryHeader(category, room, group.Count, body));
-                paper.Children.Add(body);
-                _corrList.Children.Add(new Border
-                {
-                    Background = Chrome.CardBg,
-                    BorderBrush = Chrome.Border,
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(8),
-                    Padding = new Thickness(4, 3, 4, 3),
-                    Margin = new Thickness(0, 0, 0, 6),
-                    Child = paper,
-                    Tag = "corr-paper"
-                });
-            }
-            if (visible.Count > cap)
-                _corrList.Children.Add(new TextBlock
-                {
-                    Text = "… et " + (visible.Count - cap) + " autres signalements"
-                        + " — naviguer avec ◀ ▶ (Révision), la liste suit les corrections",
-                    Foreground = Chrome.SoftText,
-                    FontSize = 11,
-                    Margin = new Thickness(14, 4, 0, 2)
-                });
-        }
-
-        /// <summary>L'en-tête d'un groupe du panneau (13/09) : pastille de
-        /// la catégorie, libellé, compte — « (n) », « (n sur N) » si le
-        /// plafond a coupé, « (N, au-delà des fiches affichées) » si rien
-        /// du groupe n'est montré.</summary>
-        private Control CategoryHeader(Correction.FindingCategory category, int shown, int count, StackPanel body)
-        {
-            var label = ComposedRenderer.CategoryLabel(category);
-            var row = new DockPanel { Margin = new Thickness(4, 3, 4, 3), Cursor = new Cursor(StandardCursorType.Hand), Background = Brushes.Transparent, Tag = "corr-head" };
-            var chevron = new TextBlock
-            {
-                Text = _corrCollapsed.Contains(category) ? "▸" : "▾",
-                Foreground = Chrome.FaintText,
-                FontSize = 11,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(6, 0, 0, 0)
-            };
-            DockPanel.SetDock(chevron, Dock.Right);
-            row.Children.Add(chevron);
-            row.Children.Add(ComposedRenderer.FindingDot(ComposedRenderer.FindingPen(category), 8));
-            row.Children.Add(new TextBlock
-            {
-                Text = label + (shown == count ? " (" + count + ")"
-                    : shown == 0 ? " (" + count + ", au-delà des fiches affichées)"
-                    : " (" + shown + " sur " + count + ")"),
-                Foreground = Chrome.SoftText,
-                FontSize = 11,
-                FontWeight = FontWeight.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            row.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
-            {
-                if (!e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) return;
-                if (_corrCollapsed.Contains(category)) _corrCollapsed.Remove(category);
-                else _corrCollapsed.Add(category);
-                body.IsVisible = !_corrCollapsed.Contains(category);
-                chevron.Text = body.IsVisible ? "▾" : "▸";
-                e.Handled = true;
-            };
-            return row;
-        }
-
         /// <summary>Un bouton du panneau resserré en hauteur (30/10, Rémi) :
         /// les suggestions et les actions tiennent sur une ligne basse.</summary>
         private static void TightenButton(Button button)
@@ -1779,192 +1566,6 @@ namespace Marabook.App
                 || finding.End > text.Length)
                 return "…";
             return text.Substring(finding.Start, Math.Min(finding.Length, 40));
-        }
-
-        /// <summary>Une fiche de signalement du panneau de droite (batch 28) :
-        /// pastille + mot cliquable, message enroulé, puis suggestions et
-        /// « Ignorer » — la colonne est étroite, tout s'empile.</summary>
-        private Control BuildFindingRow(Correction.Finding finding)
-        {
-            // La fiche (30/10, Rémi) : une zone arrondie qui s'éclaire au
-            // survol et mène au passage d'un clic n'importe où (les boutons
-            // exceptés) ; à gauche, la puce et un trait vertical de sa couleur
-            // sur toute la hauteur ; à droite, le mot, le message, les
-            // suggestions tout de suite dessous, puis les actions.
-            var pen = ComposedRenderer.FindingPen(finding);
-            var grid = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                Margin = new Thickness(0)
-            };
-            var gutter = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), Margin = new Thickness(0, 2, 8, 0) };
-            var dot = ComposedRenderer.FindingDot(pen, 8);
-            dot.Margin = new Thickness(0);
-            dot.VerticalAlignment = VerticalAlignment.Top;
-            gutter.Children.Add(dot);
-            var line = new Border
-            {
-                Width = 2,
-                Background = pen.Brush,
-                CornerRadius = new CornerRadius(1),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Stretch,
-                Margin = new Thickness(0, 3, 0, 1),
-                Opacity = 0.75
-            };
-            Grid.SetRow(line, 1);
-            gutter.Children.Add(line);
-            grid.Children.Add(gutter);
-
-            var content = new StackPanel();
-            Grid.SetColumn(content, 1);
-            content.Children.Add(new TextBlock
-            {
-                Text = "« " + (finding.Word.Length > 0
-                    ? finding.Word : ExcerptOf(finding)) + " »",
-                Foreground = Chrome.Ink,
-                FontSize = 12,
-                FontWeight = FontWeight.SemiBold,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
-            content.Children.Add(new TextBlock
-            {
-                Text = finding.Message,
-                Foreground = Chrome.SoftText,
-                FontSize = 11,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 1, 0, 3),
-                // Le détail long du signalement (Finding.Detail) se lit au
-                // survol — le panneau reste court.
-                [ToolTip.TipProperty] = string.IsNullOrEmpty(finding.Detail) ? null : finding.Detail
-            });
-
-            // Suggestions PRÊTES seulement (batch 30) : le calcul se fait en
-            // fond, la rangée se remplit à la repeinture coalescée. Les
-            // synonymes prennent la casse du mot remplacé ; les autres
-            // suggestions s'appliquent TELLES QUELLES (un mot appris
-            // « d'Artagnan » garde sa casse — revue du 13/09).
-            var suggestions = SuggestionsFor(finding, 3, true);
-            var synonyms = finding.Suggests == Correction.SuggestionSource.Synonyms;
-            if (suggestions.Count > 0)
-            {
-                var row = new WrapPanel();
-                for (var i = 0; i < suggestions.Count && i < 3; i++)
-                {
-                    var findingRef = finding;
-                    var replacement = synonyms
-                        ? Correction.Typography.KeepCase(finding.Word, suggestions[i]) : suggestions[i];
-                    var apply = SmallButton(replacement,
-                        delegate { _composed.ApplySuggestion(findingRef, replacement); });
-                    TightenButton(apply);
-                    // Une correction qui ne se voit pas (une espace à poser, un caractère à ôter —
-                    // 30/11, Rémi) : UNE COCHE qui corrige sur-le-champ, pas un bouton vide.
-                    var unseen = Ui.UnseenSuggestion(replacement);
-                    if (unseen != null)
-                    {
-                        apply.Content = Icons.Check(12, Chrome.Ink);
-                        apply.MinWidth = 30;
-                        apply.Tag = "corr-fix";
-                        ToolTip.SetTip(apply, "Corriger : " + unseen);
-                    }
-                    else ToolTip.SetTip(apply, "Remplacer par « " + replacement + " »");
-                    row.Children.Add(apply);
-                }
-                content.Children.Add(row);
-            }
-
-            // Les actions (30/10, Rémi) : « Ajouter au dictionnaire » quand le
-            // mot a l'air d'un nom propre, « Ignorer » = cette occurrence
-            // seulement (session), « Ignorer partout » = le mot (ou la règle)
-            // dans tout CET écrit, inscrit au .plot — ni le projet, ni
-            // l'application.
-            var actions = new WrapPanel();
-            var actionRef = finding;
-            if (LooksLikeProperNoun(finding))
-            {
-                var learn = SmallButton("Ajouter au dictionnaire", delegate { var _ = LearnFinding(actionRef, true); });
-                TightenButton(learn);
-                learn.Tag = "corr-learn";
-                ToolTip.SetTip(learn, "« " + finding.Word + " » a l'air d'un nom propre : l'apprendre au dictionnaire du projet, avec sa nature");
-                actions.Children.Add(learn);
-            }
-            var ignore = SmallButton("Ignorer", Chrome.Warn, delegate { IgnoreHere(actionRef); });
-            TightenButton(ignore);
-            ignore.Tag = "corr-ignore";
-            ToolTip.SetTip(ignore, "Taire ce signalement, ici seulement");
-            actions.Children.Add(ignore);
-            var itemKey = Correction.CheckerHost.ItemKey(finding);
-            if (itemKey != null)
-            {
-                var everywhere = SmallButton("Ignorer partout", Chrome.Warn, delegate { IgnoreInItem(actionRef); });
-                TightenButton(everywhere);
-                everywhere.Tag = "corr-ignore-item";
-                ToolTip.SetTip(everywhere, itemKey.StartsWith(Correction.CheckerHost.RulePrefix, StringComparison.Ordinal)
-                    ? "Ne plus relever cette règle dans cet écrit (pas dans les autres)"
-                    : "Ne plus relever « " + finding.Word + " » dans cet écrit (pas dans les autres)");
-                actions.Children.Add(everywhere);
-            }
-            content.Children.Add(actions);
-            grid.Children.Add(content);
-
-            var card = new Border
-            {
-                Child = grid,
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(6, 4, 4, 2),
-                Margin = new Thickness(0, 0, 0, 2),
-                Background = Brushes.Transparent,
-                Cursor = new Cursor(StandardCursorType.Hand),
-                Tag = "corr-finding"
-            };
-            var hover = FindingHoverBrush();
-            var hoverKey = finding.RuleId + "|" + finding.ParagraphIndex + "|" + finding.Start + "|" + finding.Word;
-            if (_corrHoverKey == hoverKey) card.Background = hover; // reconstruite sous la souris : déjà éclairée
-            card.PointerEntered += delegate { _corrHoverKey = hoverKey; card.Background = hover; };
-            card.PointerExited += delegate
-            {
-                if (_corrHoverKey == hoverKey) _corrHoverKey = null;
-                card.Background = Brushes.Transparent;
-            };
-            var goRef = finding;
-            card.PointerPressed += delegate(object sender, PointerPressedEventArgs e)
-            {
-                // Un bouton a déjà pris le clic (e.Handled) : on n'arrive pas ici.
-                if (!e.GetCurrentPoint(card).Properties.IsLeftButtonPressed) return;
-                _composed.GoToFinding(goRef);
-                e.Handled = true;
-            };
-            return card;
-        }
-
-        /// <summary>Signalement suivant/précédent depuis le caret composé —
-        /// boucle en bout de course, comme la navigation d'annotations.</summary>
-        private void NavigateFinding(int direction)
-        {
-            if (_findings.Count == 0 || !ComposedActive) return;
-            int paragraph, offset;
-            _composed.CaretLocation(out paragraph, out offset);
-            Correction.Finding target = null;
-            if (direction > 0)
-            {
-                foreach (var finding in _findings)
-                    if (finding.ParagraphIndex > paragraph
-                        || (finding.ParagraphIndex == paragraph && finding.Start > offset))
-                    { target = finding; break; }
-                if (target == null) target = _findings[0];
-            }
-            else
-            {
-                for (var i = _findings.Count - 1; i >= 0; i--)
-                {
-                    var finding = _findings[i];
-                    if (finding.ParagraphIndex < paragraph
-                        || (finding.ParagraphIndex == paragraph && finding.End < offset))
-                    { target = finding; break; }
-                }
-                if (target == null) target = _findings[_findings.Count - 1];
-            }
-            _composed.GoToFinding(target);
         }
 
         /// <summary>Ids d'annotations dans l'ordre du texte (le pivot est
@@ -2376,9 +1977,6 @@ namespace Marabook.App
                 if (handler != null) handler(_marksBtn.IsChecked == true);
             };
             _composed.NoteEditingStarted += delegate(string id) { _lastNoteId = id; };
-            _composed.FindingIgnoreHere += IgnoreHere;
-            _composed.FindingIgnoreProject += IgnoreInProject;
-            _composed.FindingIgnoreRule += IgnoreRule;
             // « Conjuguer » ne se propose que sur un verbe (30/11) : le dictionnaire le sait.
             _composed.VerbLookup = delegate(string word)
             {

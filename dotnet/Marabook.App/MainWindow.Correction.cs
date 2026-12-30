@@ -41,6 +41,9 @@ namespace Marabook.App
                 return InputDialog.Ask(this, title, "Nom du profil :", initial, "Enregistrer");
             };
             _editor.CorrectionSettingsRequested = ShowCorrection;
+            _editor.WholeBookRequested = ShowCorrection; // la page du livre arrive au lot 5 : d'ici là, la page Correction
+            // Le bandeau des noms inconnus ouvre l'ancienne revue des mots inconnus jusqu'au lot 5.
+            _editor.UnknownNamesRequested = delegate { if (_project != null) _dictionaryView.ShowUnknownWords(); };
             _binder.CorrectionItem = _correctionItem;
             return _correctionView;
         }

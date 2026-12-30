@@ -187,36 +187,41 @@ namespace Marabook.App
                 if (editor.FindingCount < 3) { editor.RefreshProofing(); await Task.Delay(2000); await Settle(); }
                 shell.SetRightPanelPublic(RightPanel.Correction);
                 await Settle();
+                // 2.2.0, lot 2 : le panneau refait — trois niveaux, les noms inconnus de côté, un groupe par ligne,
+                // une fiche ouverte, « Corriger » et « Écarter ▾ ».
                 var panel = editor.CorrectionPanel;
-                var tagged = panel.GetVisualDescendants().OfType<Control>().Where(delegate(Control c) { return c.Tag is string; }).ToList();
+                Func<string, List<Control>> tagged = delegate(string tag) { return panel.GetVisualDescendants().OfType<Control>().Where(delegate(Control c) { return tag.Equals(c.Tag); }).ToList(); };
                 Check(editor.FindingCount >= 3, "l'écrit garni relève tezte, fôte et Varenh (" + editor.FindingCount + ")");
-                Check(tagged.Exists(delegate(Control c) { return (string)c.Tag == "corr-options"; }), "un bouton « Réglages de correction » en tête du panneau");
-                Check(!panel.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Any(delegate(Avalonia.Controls.Primitives.ToggleButton b) { return (b.Content as string) == "Orthographe"; }), "…plus de bascules de catégorie");
-                var papers = tagged.Count(delegate(Control c) { return (string)c.Tag == "corr-paper"; });
-                Check(papers >= 1, "chaque catégorie relevée a son papier (" + papers + ")");
-                Check(tagged.Exists(delegate(Control c) { return (string)c.Tag == "corr-expand-all"; }) && tagged.Exists(delegate(Control c) { return (string)c.Tag == "corr-collapse-all"; }), "« Tout développer » et « Tout fermer » au-dessus");
-                var learn = tagged.OfType<Button>().FirstOrDefault(delegate(Button b) { return (string)b.Tag == "corr-learn"; });
-                Check(learn != null, "« Ajouter au dictionnaire » proposé pour « Varenh » (nom propre), pas pour « tezte »");
-                var learnCount = tagged.Count(delegate(Control c) { return (string)c.Tag == "corr-learn"; });
-                Check(learnCount == 1, "…une seule fois (" + learnCount + ")");
-                var collapse = tagged.OfType<Button>().First(delegate(Button b) { return (string)b.Tag == "corr-collapse-all"; });
-                collapse.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Check(tagged("corr-options").Count == 1, "un bouton « Réglages de correction » en tête du panneau");
+                Check(tagged("corr-level-Fault").Count == 1 && tagged("corr-level-Verify").Count == 1 && tagged("corr-level-Style").Count == 1, "trois niveaux en tête : Fautes, À vérifier, Style");
+                var grouping = editor.GroupingForProbe;
+                Check(grouping.Names >= 1 && editor.NamesBannerShownForProbe && editor.NamesBannerTextForProbe.Contains("inconnu") && editor.NamesBannerTextForProbe.Contains("de côté"),
+                    "« Varenh » est un nom inconnu : le bandeau l'annonce (« " + editor.NamesBannerTextForProbe + " »)");
+                Check(editor.LevelCountForProbe(Marabook.Correction.ProofLevel.Fault) == grouping.CountAt(Marabook.Correction.ProofLevel.Fault).ToString()
+                    && grouping.CountAt(Marabook.Correction.ProofLevel.Fault) + grouping.NameFindings.Count <= editor.FindingCount && !grouping.At(Marabook.Correction.ProofLevel.Fault).Exists(delegate(Marabook.Correction.ProofGroup g) { return g.Title == "Varenh"; }),
+                    "…et son alerte ne compte pas dans les Fautes (" + editor.LevelCountForProbe(Marabook.Correction.ProofLevel.Fault) + ")");
+                var tezte = grouping.At(Marabook.Correction.ProofLevel.Fault).FirstOrDefault(delegate(Marabook.Correction.ProofGroup g) { return g.Title == "tezte"; });
+                Check(tezte != null && tagged("corr-group").Count >= 2 && tagged("corr-open").Count == 0, "un groupe par ligne, fermé à l'ouverture (" + tagged("corr-group").Count + ")");
+                if (tezte != null) editor.OpenGroupForProbe(tezte, 0);
+                await ProbeUntil(delegate { return tagged("corr-fix").Count == 1; }, 6000); // les propositions du dictionnaire arrivent en fond
+                Check(tagged("corr-open").Count == 1 && tagged("corr-fix").Count == 1 && tagged("corr-dismiss").Count == 1, "le groupe « tezte » ouvert : une fiche, « Corriger » et « Écarter ▾ »");
+                Check(tagged("corr-fix-all").Count == 0, "…pas de « Corriger les N » pour un seul passage");
+                var labels = string.Join(" | ", editor.DismissChoicesForProbe(tezte.Findings[0]).Select(delegate(DismissChoice c) { return c.Label; }).ToArray());
+                Check(labels == "Ici seulement | Dans cet écrit | Dans tout le projet | Ajouter au dictionnaire", "« Écarter ▾ » d'un mot inconnu : " + labels);
+                editor.SetPanelLevelForProbe(Marabook.Correction.ProofLevel.Style);
                 await Settle();
-                var findingsVisible = editor.CorrectionPanel.GetVisualDescendants().OfType<Control>().Count(delegate(Control c) { return (c.Tag as string) == "corr-finding" && c.IsEffectivelyVisible; });
-                Check(findingsVisible == 0, "« Tout fermer » replie tous les papiers (" + findingsVisible + " fiche(s) visible(s))");
-                var expand = editor.CorrectionPanel.GetVisualDescendants().OfType<Button>().First(delegate(Button b) { return (b.Tag as string) == "corr-expand-all"; });
-                expand.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Check(editor.PanelEmptyForProbe == "Plus rien à relever à ce niveau.", "un niveau vide dit « Plus rien à relever à ce niveau. », pas « tout est propre »");
+                editor.SetPanelLevelForProbe(Marabook.Correction.ProofLevel.Fault);
                 await Settle();
-                findingsVisible = editor.CorrectionPanel.GetVisualDescendants().OfType<Control>().Count(delegate(Control c) { return (c.Tag as string) == "corr-finding" && c.IsEffectivelyVisible; });
-                Check(findingsVisible >= 3, "« Tout développer » les rouvre (" + findingsVisible + ")");
                 var countBefore = editor.FindingCount;
-                var everywhere = editor.CorrectionPanel.GetVisualDescendants().OfType<Button>().First(delegate(Button b) { return (b.Tag as string) == "corr-ignore-item"; });
-                everywhere.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                var inItem = editor.DismissChoicesForProbe(tezte.Findings[0]).First(delegate(DismissChoice c) { return c.Label == "Dans cet écrit"; });
+                inItem.Run();
                 await ProbeUntil(delegate { return editor.FindingCount == countBefore - 1; }, 4000); // l'analyse repasse en fond
                 await Task.Delay(700); await Settle(); // …et le relevé ne revient pas : une passe de plus (debounce de 600 ms) a le temps de finir
-                Check(chapter.ProofIgnored.Count == 1 && chapter.ProofIgnored[0] == "tezte", "« Ignorer partout » inscrit « tezte » dans la liste de CET écrit (" + string.Join(", ", chapter.ProofIgnored) + ")");
+                Check(chapter.ProofIgnored.Count == 1 && chapter.ProofIgnored[0] == "tezte", "« Écarter ▾ › Dans cet écrit » inscrit « tezte » dans la liste de CET écrit (" + string.Join(", ", chapter.ProofIgnored) + ")");
                 Check(shell.Project.ProofIgnored.Count == 0 && !AppSettings.ProofIgnored.Contains("tezte"), "…ni dans le projet, ni dans l'application");
                 Check(editor.FindingCount == countBefore - 1, "…et le relevé disparaît (" + countBefore + " → " + editor.FindingCount + ")");
+                Check(editor.PanelFootForProbe == "0 corrigées, 1 écartée", "le pied du panneau compte : « " + editor.PanelFootForProbe + " »");
                 chapter.ProofIgnored.Clear();
                 chapter.Document.Paragraphs.Remove(seeded);
                 editor.Reload();

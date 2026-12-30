@@ -24,6 +24,19 @@ namespace Marabook.App
     /// sur la ligne, « Appliquer » à droite. MARABOOK_PROBE_ONLY=relecture la joue seule.</summary>
     public static partial class Probes
     {
+        /// <summary>Une entrée du sous-menu « Écarter » du clic droit (2.2.0) : les mêmes mots que le panneau.</summary>
+        private static MenuItem DismissEntry(ContextMenu menu, string label)
+        {
+            var dismiss = MenuEntry(menu, delegate(string t) { return t == "Écarter"; });
+            if (dismiss == null) return null;
+            foreach (var entry in dismiss.Items)
+            {
+                var item = entry as MenuItem;
+                if (item != null && label.Equals(item.Header as string)) return item;
+            }
+            return null;
+        }
+
         private static MenuItem MenuEntry(ContextMenu menu, Func<string, bool> match)
         {
             if (menu == null) return null;
@@ -227,8 +240,11 @@ namespace Marabook.App
                 await Settle();
                 var row = shell.Editor.FindingRowForProbe(typo);
                 var fix = row.GetLogicalDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "corr-fix".Equals(b.Tag); });
-                Check(fix != null && fix.Content is Avalonia.Controls.Shapes.Path && "Corriger : supprimer".Equals(ToolTip.GetTip(fix) as string),
-                    "dans le détail des corrections, une faute de typographie porte UNE COCHE (« Corriger : supprimer »), pas un bouton vide");
+                // 2.2.0, lot 2 : la fiche du panneau porte un bouton « Corriger » ; ce qu'il fait se lit dans son infobulle et dans le passage.
+                var passage = row.GetLogicalDescendants().OfType<TextBlock>().FirstOrDefault(delegate(TextBlock b) { return "corr-passage".Equals(b.Tag); });
+                Check(fix != null && "Corriger".Equals(Buttons.NameOf(fix)) && "Corriger : supprimer".Equals(ToolTip.GetTip(fix) as string)
+                    && passage != null && (passage.Inlines.Text ?? "").Contains("(supprimer)"),
+                    "dans la fiche du panneau, une faute de typographie porte « Corriger » et dit « supprimer », pas un bouton vide");
                 menu = await RightClickAtCaret(shell, top);
                 var fixEntry = MenuEntry(menu, delegate(string t) { return t == "Corriger : supprimer"; });
                 Check(fixEntry != null && fixEntry.Icon != null, "…et dans le clic droit, une coche et « Corriger : supprimer », pas une ligne vide");
@@ -258,7 +274,7 @@ namespace Marabook.App
                 var depth = composed.UndoDepthForProbe;
                 var notices = composed.HistoryNoticesForProbe;
                 menu = await RightClickAtCaret(shell, top);
-                var ignoreRule = MenuEntry(menu, delegate(string t) { return t == "Ignorer cette règle"; });
+                var ignoreRule = DismissEntry(menu, "Ne plus relever cette règle");
                 if (ignoreRule != null) ignoreRule.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 if (menu != null) menu.Close();
                 await Settle();
@@ -275,11 +291,10 @@ namespace Marabook.App
                 composed.Undo();
                 await Settle();
 
-                row = shell.Editor.FindingRowForProbe(spelling);
-                var everywhere = row.GetLogicalDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "corr-ignore-item".Equals(b.Tag); });
-                if (everywhere != null) everywhere.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var everywhere = shell.Editor.DismissChoicesForProbe(spelling).FirstOrDefault(delegate(DismissChoice c) { return c.Label == "Dans cet écrit"; });
+                if (everywhere != null) everywhere.Run();
                 await Settle();
-                Check(everywhere != null && text.ProofIgnored.Contains("marabout"), "« Ignorer partout » inscrit le mot dans la liste de l'écrit");
+                Check(everywhere != null && text.ProofIgnored.Contains("marabout"), "« Écarter ▾ › Dans cet écrit » inscrit le mot dans la liste de l'écrit");
                 composed.Undo();
                 await Settle();
                 Check(!text.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot ignoré dans cet écrit", "Ctrl+Z l'en retire (« " + shell.LastHistoryNoticeForProbe + " »)");
@@ -289,7 +304,7 @@ namespace Marabook.App
                 composed.PlaceCaretForProbe(0, spelling.Start + 2);
                 await Settle();
                 menu = await RightClickAtCaret(shell, top);
-                var inProject = MenuEntry(menu, delegate(string t) { return t == "Ignorer « marabout » dans ce projet"; });
+                var inProject = DismissEntry(menu, "Dans tout le projet");
                 if (inProject != null) inProject.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 if (menu != null) menu.Close();
                 await Settle();
@@ -299,10 +314,9 @@ namespace Marabook.App
                 Check(inProject != null && wasIgnored && !project.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot ignoré dans le projet",
                     "« Ignorer … dans ce projet » se défait de même");
 
-                row = shell.Editor.FindingRowForProbe(spelling);
-                var here = row.GetLogicalDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "corr-ignore".Equals(b.Tag); });
+                var here = shell.Editor.DismissChoicesForProbe(spelling).FirstOrDefault(delegate(DismissChoice c) { return c.Label == "Ici seulement"; });
                 depth = composed.UndoDepthForProbe;
-                if (here != null) here.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (here != null) here.Run();
                 await Settle();
                 var pushed = composed.UndoDepthForProbe == depth + 1;
                 composed.Undo();
