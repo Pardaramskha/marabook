@@ -99,6 +99,23 @@ namespace Marabook.App
                 await Settle();
                 Check(project.ProofProfile == null && AppSettings.StyleEnabled, "décoché : le projet suit de nouveau Marabook");
 
+                // ---- les répétitions (30/12) : le rayon d'office, la liste des mots courants que l'auteur modifie
+                var radiusBox = page.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(delegate(TextBox b) { return "correction-radius".Equals(b.Tag); });
+                var commonBox = page.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(delegate(TextBox b) { return "correction-common-words".Equals(b.Tag); });
+                Check(radiusBox != null && radiusBox.Text == "40", "le rayon des répétitions vaut 40 d'office (" + (radiusBox == null ? "absent" : radiusBox.Text) + ")");
+                Check(commonBox != null && (commonBox.Text ?? "").StartsWith("plus, tout") && page.ProfileForProbe.CommonWords.Count == ProofProfile.DefaultCommonWords.Length,
+                    "la liste des mots courants est montrée, celle d'office au départ");
+                page.SetCommonWordsForProbe("plus, bien");
+                await Settle();
+                commonBox = page.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(delegate(TextBox b) { return "correction-common-words".Equals(b.Tag); });
+                var resetCommon = page.GetVisualDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "correction-common-reset".Equals(b.Tag); });
+                Check(AppSettings.EffectiveCorrection.CommonWords.Count == 2 && commonBox != null && commonBox.Text == "plus, bien" && resetCommon != null && resetCommon.IsEnabled,
+                    "l'auteur change la liste : le profil la garde, « Liste d'origine » s'allume");
+                Shot(shell, "reglages-repetitions.png");
+                if (resetCommon != null) resetCommon.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await Settle();
+                Check(AppSettings.EffectiveCorrection.CommonWords.Count == ProofProfile.DefaultCommonWords.Length, "« Liste d'origine » remet la liste livrée");
+
                 // ---- les réglages fins : recherche, et une règle typographique qui se décoche
                 page.SetLevelForProbe(ProofFamily.Typography, ProofLevel.Verify);
                 page.SearchFineForProbe("insécable");

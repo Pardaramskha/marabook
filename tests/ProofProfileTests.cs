@@ -126,7 +126,8 @@ namespace Marabook.Tests
                     var expected = i >= 6 ? on[i] && on[3] : on[i];
                     if (back[i] != expected) same = false;
                 }
-                t.Check(same && p.RepetitionRadius == 77 && p.DullVerbs.Count == 1 && p.GrammarOptions.Count == 1,
+                // 77 mots retenus d'avant → 160 mots du texte (× 2,1, à la dizaine) depuis le 30/12.
+                t.Check(same && p.RepetitionRadius == 160 && p.DullVerbs.Count == 1 && p.GrammarOptions.Count == 1,
                     "reprise, option n° " + (bit + 1) + " éteinte : elle seule l'est dans le profil");
             }
             var both = ProofProfile.FromLegacy(true, true, false, false, false, false, true, true, true, true, 5, null, null);
@@ -191,8 +192,24 @@ namespace Marabook.Tests
                 && odd.Level(ProofFamily.StyleMarks) == ProofLevel.Style, "niveau inconnu ou refusé : celui d'office ; famille inconnue : ignorée");
             t.Check(odd != null && odd.Quote == DialogueQuote.Before && odd.Inclusive == InclusiveWriting.MiddleDot && odd.Accents == Accents1990.Rectified,
                 "valeur inconnue : celle d'office ; valeur connue : gardée");
-            t.Check(odd != null && odd.Off.Count == 1 && odd.RepetitionRadius == 100 && odd.DullVerbs.Count > 1 && odd.GrammarOptions.Count == 1 && odd.GrammarOptions["nbsp"],
+            t.Check(odd != null && odd.Off.Count == 1 && odd.RepetitionRadius == ProofProfile.DefaultRadius && odd.DullVerbs.Count > 1 && odd.GrammarOptions.Count == 1 && odd.GrammarOptions["nbsp"],
                 "listes et nombres abîmés : seules les entrées lisibles sont reprises");
+            // Le rayon change d'unité le 30/12 : l'ancienne clé se convertit, la nouvelle se lit telle quelle.
+            t.Equal(40, ProofProfile.ConvertRadius(100), "l'ancien rayon d'office (100) devient le nouveau (40)");
+            t.Equal(70, ProofProfile.ConvertRadius(35), "un rayon choisi : × 2,1, arrondi à la dizaine (35 → 70)");
+            t.Equal(500, ProofProfile.ConvertRadius(400), "…dans les bornes");
+            t.Equal(70, ProofProfile.FromJson(Json.Parse("{\"rayon\":35}")).RepetitionRadius, "un profil enregistré avec l'ancienne clé est converti");
+            t.Equal(35, ProofProfile.FromJson(Json.Parse("{\"rayonMots\":35,\"rayon\":35}")).RepetitionRadius, "la nouvelle clé l'emporte, sans conversion");
+            var twice = ProofProfile.FromJson(Json.Parse(Json.Write(ProofProfile.FromJson(Json.Parse("{\"rayon\":35}")).ToJson())));
+            t.Equal(70, twice.RepetitionRadius, "enregistré puis relu : converti une seule fois");
+            t.Equal(100, ProofProfile.LegacyRadius(40), "la clé relue par un Marabook d'avant : le défaut reste le défaut");
+            t.Equal(33, ProofProfile.LegacyRadius(70), "…un rayon choisi revient dans l'ancienne unité");
+            // Les mots courants : absents = la liste d'office ; présents, même vides = le choix de l'auteur.
+            t.Equal(ProofProfile.DefaultCommonWords.Length, ProofProfile.FromJson(Json.Parse("{\"rayonMots\":40}")).CommonWords.Count, "sans liste enregistrée : celle d'office");
+            t.Equal(0, ProofProfile.FromJson(Json.Parse("{\"motsCourants\":[]}")).CommonWords.Count, "une liste vidée reste vide");
+            var own = ProofProfile.FromJson(ProofProfile.FromJson(Json.Parse("{\"motsCourants\":[\"Plus\",\"plus\",7,\" donc \"]}")).Clone().ToJson());
+            t.Equal("plus,donc", string.Join(",", own.CommonWords.ToArray()), "une liste de l'auteur : repliée, sans doublon, gardée par la copie et l'enregistrement");
+            t.Equal("plus,bien", string.Join(",", ProofProfile.ParseCommonWords(" Plus,  bien ; plus\n").ToArray()), "la liste tapée dans la page");
             var empty = ProofProfile.FromJson(new Dictionary<string, object>());
             t.Check(empty != null && empty.Name.Length > 0 && empty.SpellingOn, "un objet vide : un profil d'office, nommé");
         }
@@ -275,7 +292,8 @@ namespace Marabook.Tests
                 var p = AppSettings.AppCorrection;
                 t.Check(!p.GrammarOn && p.SpellingOn && p.StyleOn && !p.AdverbsOn && p.RepetitionsOn && p.TypographyOn && !p.FamiliarOn && p.NeologismsOn,
                     "premier lancement de la 2.2 : les options d'avant deviennent le profil, une à une");
-                t.Check(p.RepetitionRadius == 60 && p.DullVerbs.Count == 2 && p.GrammarOptions.Count == 1 && !p.GrammarOptions["virg"], "…avec le rayon, les verbes ternes et les réglages fins");
+                // Un rayon de 60 mots retenus → 130 mots du texte.
+                t.Check(p.RepetitionRadius == 130 && p.DullVerbs.Count == 2 && p.GrammarOptions.Count == 1 && !p.GrammarOptions["virg"], "…avec le rayon, les verbes ternes et les réglages fins");
                 t.Equal("Mes réglages", p.Name, "…sous le nom « Mes réglages »");
                 // — Enregistrés puis relus : le profil, et les clés d'avant en miroir pour une 2.1.1.
                 p.Quote = DialogueQuote.After;
