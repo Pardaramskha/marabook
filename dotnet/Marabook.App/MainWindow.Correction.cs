@@ -85,6 +85,14 @@ namespace Marabook.App
                 _editor.RefreshProofing();
             };
             _correctionPage.OpenAlert = OpenBookAlert;
+            _correctionPage.SheetNames = delegate
+            {
+                var names = new List<string>();
+                if (_project == null) return names;
+                foreach (var item in _project.AllItems())
+                    if (item.Kind == ItemKind.Sheet && !string.IsNullOrWhiteSpace(item.Title) && !item.IsDescendantOf(_project.Trash)) names.Add(item.Title.Trim());
+                return names;
+            };
             _editor.CorrectionSettingsRequested = ShowCorrection;
             _editor.WholeBookRequested = delegate { ShowCorrection(CorrectionPage.TabFindings); };
             _editor.UnknownNamesRequested = delegate { if (_project != null) ShowCorrection(CorrectionPage.TabNames); };

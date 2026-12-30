@@ -37,7 +37,7 @@ namespace Marabook.App
     /// La page n'écrit dans le projet que sur un geste de l'auteur (enseigner, corriger, remettre).</summary>
     public class CorrectionPage : DockPanel
     {
-        public const string TabFindings = "releves", TabNames = "noms", TabDismissed = "ecartes", TabSettings = "reglages";
+        public const string TabFindings = "releves", TabNames = "noms", TabCoherence = "coherence", TabDismissed = "ecartes", TabSettings = "reglages";
         private const int MaxGroups = 200, MaxPassages = 60, MaxNames = 300;
 
         /// <summary>Les réglages de correction (lot 1), devenus un onglet de la page.</summary>
@@ -60,6 +60,8 @@ namespace Marabook.App
         /// <summary>Un écarté remis : (le projet a changé, les réglages ont changé).</summary>
         public Action<bool, bool> Restored;
         public Func<string, string> RuleName;
+        /// <summary>Les noms des fiches du projet : ils font autorité sur la graphie d'un nom.</summary>
+        public Func<List<string>> SheetNames;
 
         private Project _project;
         private readonly BookProof _book = new BookProof();
@@ -78,10 +80,19 @@ namespace Marabook.App
         private int _textCount;
         private bool _interrupted;
 
-        // Le dernier remplacement dans le livre, pour l'annuler d'un geste.
-        private sealed class Undone { public BinderItem Item; public TextDocument Before; public string AfterStamp = ""; }
-        private List<Undone> _lastReplace;
-        private string _lastReplaceLabel;
+        // Le dernier geste qui a touché des écrits (corriger un voisin, unifier une graphie) : il s'annule et se
+        // rétablit d'un geste, écrit par écrit, tant que l'écrit n'a pas été modifié entre-temps.
+        private sealed class Touched { public BinderItem Item; public TextDocument Before, After; public string BeforeStamp = "", AfterStamp = ""; }
+        private List<Touched> _lastEdit;
+        private string _lastEditLabel;
+        private bool _lastEditUndone;
+
+        // La cohérence du livre (lot 6).
+        private List<CoherencePair> _pairs = new List<CoherencePair>();
+        private readonly Dictionary<string, KeyValuePair<string, string[]>> _flats = new Dictionary<string, KeyValuePair<string, string[]>>(StringComparer.Ordinal);
+        private string _openPair;
+        private string _familyFilter; // null : toutes les familles
+        private readonly HashSet<CoherencePassage> _skipped = new HashSet<CoherencePassage>();
 
         private readonly TextBlock _subtitle;
         private readonly Dictionary<string, Button> _nav = new Dictionary<string, Button>();
@@ -112,8 +123,21 @@ namespace Marabook.App
         internal void TeachForProbe(UnknownName name) { TeachWords(new List<UnknownName> { name }); }
         internal void ToFixForProbe(UnknownName name) { MarkToFix(name); }
         internal int ReplaceForProbe(UnknownName name) { return ReplaceEverywhere(name); }
-        internal bool UndoReplaceForProbe() { return UndoReplace(); }
+        internal bool UndoReplaceForProbe() { return UndoOrRedo(); }
+        internal bool UndoOrRedoForProbe() { return UndoOrRedo(); }
+        internal string UndoLabelForProbe { get { return _undo.IsVisible ? (_undo.Content as TextBlock != null ? ((TextBlock)_undo.Content).Text : Convert.ToString(_undo.Content)) : null; } }
+        internal List<CoherencePair> PairsForProbe { get { return _pairs; } }
+        internal int UnifyForProbe(CoherencePair pair, ICollection<CoherencePassage> skip) { return Unify(pair, false, skip); }
+        internal void KeepBothForProbe(CoherencePair pair) { KeepBoth(pair); }
+        internal void OpenPairForProbe(CoherencePair pair) { _openPair = pair.Key; Rebuild(); }
         internal void CancelForProbe() { Cancel(); }
+        internal int TaggedForProbe(string tag)
+        {
+            var n = 0;
+            foreach (var visual in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(_rows))
+                if (visual is Control && Equals(((Control)visual).Tag, tag)) n++;
+            return n;
+        }
         internal void OpenFirstForProbe() { if (_findings.Count > 0 && OpenAlert != null) Open(_findings[0]); }
         internal bool RestoreFirstForProbe()
         {
@@ -143,6 +167,7 @@ namespace Marabook.App
             top.Children.Add(_subtitle);
             top.Children.Add(NavButton(TabFindings, "Relevés", true));
             top.Children.Add(NavButton(TabNames, "Noms inconnus", true));
+            top.Children.Add(NavButton(TabCoherence, "Cohérence", true));
             top.Children.Add(NavButton(TabDismissed, "Écartés", true));
             column.Children.Add(top);
             var columnBorder = new Border { Child = column, BorderBrush = Chrome.Border, BorderThickness = new Thickness(0, 0, 1, 0) };
@@ -180,11 +205,11 @@ namespace Marabook.App
 
             var statusLine = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(28, 10, 28, 0) };
             _status = new TextBlock { Foreground = Chrome.SoftText, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Tag = "book-status" };
-            _undo = Buttons.Text("Annuler ce remplacement", "Rendre aux écrits le texte d'avant ce remplacement", Buttons.Compact, Buttons.Look.Outline);
+            _undo = Buttons.Text("Annuler", "Rendre aux écrits le texte d'avant ce geste, ou le refaire", Buttons.Compact, Buttons.Look.Outline);
             _undo.Tag = "book-undo";
             _undo.Margin = new Thickness(10, 0, 0, 0);
             _undo.IsVisible = false;
-            _undo.Click += delegate { UndoReplace(); };
+            _undo.Click += delegate { UndoOrRedo(); };
             statusLine.Children.Add(_status);
             statusLine.Children.Add(_undo);
             SetDock(statusLine, Dock.Top);
@@ -252,7 +277,11 @@ namespace Marabook.App
                 _checked.Clear();
                 _unchecked.Clear();
                 _openGroups.Clear();
-                _lastReplace = null;
+                _lastEdit = null;
+                _pairs = new List<CoherencePair>();
+                _flats.Clear();
+                _openPair = null;
+                _skipped.Clear();
                 _signature = null;
                 _fixing = null;
             }
@@ -363,6 +392,32 @@ namespace Marabook.App
                     ItemIgnored = new List<string>(item.ProofIgnored), ItemHere = new List<ProofSpot>(item.ProofHere)
                 });
             }
+            // La cohérence lit tout le livre à plat : les paragraphes d'un écrit inchangé sont gardés.
+            var coherent = new List<CoherenceText>();
+            var alive = new HashSet<string>(StringComparer.Ordinal);
+            if (AppSettings.EffectiveCorrection.CoherenceOn)
+                foreach (var item in items)
+                {
+                    alive.Add(item.Id);
+                    var stamp = BookProof.StampOf(item.Document, null, null);
+                    KeyValuePair<string, string[]> kept;
+                    if (!_flats.TryGetValue(item.Id, out kept) || kept.Key != stamp)
+                    {
+                        var flats = new string[item.Document.Paragraphs.Count];
+                        for (var p = 0; p < flats.Length; p++) flats[p] = PivotEdit.FlatText(item.Document.Paragraphs[p]);
+                        kept = new KeyValuePair<string, string[]>(stamp, flats);
+                        _flats[item.Id] = kept;
+                    }
+                    coherent.Add(new CoherenceText { Id = item.Id, Title = item.Title ?? "", Paragraphs = kept.Value });
+                }
+            foreach (var id in new List<string>(_flats.Keys)) if (!alive.Contains(id)) _flats.Remove(id);
+            var engine = SpellDictionary.Default;
+            var knowledge = new Coherence.Knowledge
+            {
+                Known = engine == null ? (Func<string, bool>)null : delegate(string word) { return engine.Accepts(word); },
+                Sheets = SheetNames != null ? SheetNames() : new List<string>(),
+                Kept = new HashSet<string>(_project.CoherenceKept, StringComparer.Ordinal)
+            };
             var host = BuildHost();
             var styles = StyleSheetOf != null ? StyleSheetOf() : null;
             var run = new CancellationTokenSource();
@@ -377,6 +432,7 @@ namespace Marabook.App
             Task.Run(delegate
             {
                 BookProofResult result;
+                List<CoherencePair> pairs = null;
                 try
                 {
                     result = _book.Run(texts, host, styles, delegate(int done, int total)
@@ -392,6 +448,7 @@ namespace Marabook.App
                             _progressText.Text = "Analyse du livre : " + done + " écrit" + (done > 1 ? "s" : "") + " sur " + total;
                         });
                     }, run.Token);
+                    if (!result.Cancelled) pairs = Coherence.Find(coherent, knowledge);
                 }
                 catch (Exception)
                 {
@@ -409,6 +466,7 @@ namespace Marabook.App
                     LastTextsForProbe = result.Texts;
                     _interrupted = result.Cancelled;
                     _alerts = result.Alerts;
+                    if (pairs != null) _pairs = pairs;
                     Rebuild();
                 });
             });
@@ -448,7 +506,9 @@ namespace Marabook.App
             _navCount[TabFindings].Text = _alerts == null ? "" : _findings.Count.ToString();
             _navCount[TabNames].Text = _alerts == null ? "" : _names.Count.ToString();
             _navCount[TabDismissed].Text = dismissed.Count.ToString();
-            _undo.IsVisible = _lastReplace != null && _tab != TabDismissed;
+            _navCount[TabCoherence].Text = _alerts == null ? "" : _pairs.Count.ToString();
+            _undo.IsVisible = _lastEdit != null && _tab != TabDismissed;
+            if (_lastEdit != null) _undo.Content = (_lastEditUndone ? "Rétablir " : "Annuler ") + _lastEditLabel;
             if (_tab == TabSettings) return;
             _rows.Children.Clear();
             _tools.Children.Clear();
@@ -457,6 +517,7 @@ namespace Marabook.App
             _foot.Text = "";
             if (_tab == TabFindings) BuildFindings();
             else if (_tab == TabNames) BuildNames();
+            else if (_tab == TabCoherence) BuildCoherence();
             else BuildDismissed(dismissed);
         }
 
@@ -799,7 +860,7 @@ namespace Marabook.App
             var forms = new List<string>();
             foreach (var alert in name.Alerts)
                 if (alert.Text.Length > 0 && !forms.Contains(alert.Text)) forms.Add(alert.Text);
-            var record = new List<Undone>();
+            var record = new List<Touched>();
             var total = 0;
             foreach (var item in Texts())
             {
@@ -809,7 +870,7 @@ namespace Marabook.App
                     count += BookProof.ReplaceWord(item.Document, form, Locutions.Dress(form, name.Neighbour));
                 if (count == 0) continue;
                 total += count;
-                record.Add(new Undone { Item = item, Before = before, AfterStamp = BookProof.StampOf(item.Document, null, null) });
+                record.Add(Record(item, before));
                 if (ItemChanged != null) ItemChanged(item);
             }
             _fixing = null;
@@ -819,31 +880,273 @@ namespace Marabook.App
                 Analyze();
                 return 0;
             }
-            _lastReplace = record;
-            _lastReplaceLabel = "« " + name.Word + " » → « " + name.Neighbour + " »";
-            _status.Text = _lastReplaceLabel + " : " + Plural(total, "passage remplacé", "passages remplacés") + " dans " + Plural(record.Count, "écrit", "écrits") + ".";
+            _lastEdit = record;
+            _lastEditUndone = false;
+            _lastEditLabel = "« " + name.Word + " » → « " + name.Neighbour + " »";
+            _status.Text = _lastEditLabel + " : " + Plural(total, "passage remplacé", "passages remplacés") + " dans " + Plural(record.Count, "écrit", "écrits") + ".";
             Analyze();
             return total;
         }
 
-        private bool UndoReplace()
+        private static Touched Record(BinderItem item, TextDocument before)
         {
-            if (_lastReplace == null) return false;
-            if (Flush != null) Flush();
-            var restored = 0;
-            var skipped = 0;
-            foreach (var entry in _lastReplace)
+            return new Touched
             {
-                if (BookProof.StampOf(entry.Item.Document, null, null) != entry.AfterStamp) { skipped++; continue; }
-                entry.Item.Document = entry.Before;
-                restored++;
+                Item = item, Before = before, After = PivotEdit.Clone(item.Document),
+                BeforeStamp = BookProof.StampOf(before, null, null), AfterStamp = BookProof.StampOf(item.Document, null, null)
+            };
+        }
+
+        /// <summary>Annule le dernier geste, ou le rétablit s'il vient d'être annulé. Un écrit modifié entre-temps
+        /// est laissé tel quel, et la page le dit.</summary>
+        private bool UndoOrRedo()
+        {
+            if (_lastEdit == null) return false;
+            if (Flush != null) Flush();
+            var done = 0;
+            var skipped = 0;
+            foreach (var entry in _lastEdit)
+            {
+                var expected = _lastEditUndone ? entry.BeforeStamp : entry.AfterStamp;
+                if (BookProof.StampOf(entry.Item.Document, null, null) != expected) { skipped++; continue; }
+                entry.Item.Document = PivotEdit.Clone(_lastEditUndone ? entry.After : entry.Before);
+                done++;
                 if (ItemChanged != null) ItemChanged(entry.Item);
             }
-            _status.Text = _lastReplaceLabel + " : remplacement annulé dans " + Plural(restored, "écrit", "écrits")
+            _status.Text = _lastEditLabel + " : " + (_lastEditUndone ? "rétabli" : "annulé") + " dans " + Plural(done, "écrit", "écrits")
                 + (skipped > 0 ? " ; " + Plural(skipped, "écrit modifié depuis est laissé tel quel", "écrits modifiés depuis sont laissés tels quels") : "") + ".";
-            _lastReplace = null;
+            _lastEditUndone = !_lastEditUndone;
             Analyze();
-            return restored > 0;
+            return done > 0;
+        }
+
+        // ---- Cohérence
+
+        private void BuildCoherence()
+        {
+            _title.Text = "Cohérence";
+            if (_pairs.Count > 0 && _alerts != null && AppSettings.EffectiveCorrection.CoherenceOn)
+            {
+                var families = new List<string> { null };
+                foreach (var pair in _pairs) if (!families.Contains(pair.Family)) families.Add(pair.Family);
+                if (_familyFilter != null && !families.Contains(_familyFilter)) _familyFilter = null;
+                var labels = new List<string>();
+                foreach (var family in families) labels.Add(family == null ? "Toutes les familles" : Coherence.FamilyLabel(family));
+                var filter = new ComboBox { MinWidth = 180, Tag = "coherence-family", ItemsSource = labels, SelectedIndex = families.IndexOf(_familyFilter), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+                Avalonia.Automation.AutomationProperties.SetName(filter, "Famille de paires montrée");
+                ToolTip.SetTip(filter, "Ne montrer qu'une famille de paires");
+                filter.SelectionChanged += delegate
+                {
+                    if (filter.SelectedIndex < 0 || filter.SelectedIndex >= families.Count || families[filter.SelectedIndex] == _familyFilter) return;
+                    _familyFilter = families[filter.SelectedIndex];
+                    Rebuild();
+                };
+                _tools.Children.Add(filter);
+            }
+            _tools.Children.Add(Rerun());
+            if (!AppSettings.EffectiveCorrection.CoherenceOn)
+            {
+                _lead.Text = "La cohérence du livre est éteinte dans le profil de correction.";
+                _rows.Children.Add(Empty("Rallumez « " + ProofProfile.FamilyLabel(ProofFamily.Coherence) + " » dans les réglages de correction pour comparer le livre à lui-même."));
+                return;
+            }
+            if (Waiting()) return;
+            _lead.Text = _pairs.Count == 0
+                ? "Le livre s'écrit partout de la même façon : aucune graphie ne s'y contredit."
+                : "Deux graphies pour un même mot. Choisissez celle que vous gardez, ou gardez les deux : la paire ne reviendra plus. Rien n'est souligné dans le texte.";
+            if (_pairs.Count == 0)
+            {
+                _rows.Children.Add(Empty("Rien à unifier."));
+                return;
+            }
+            var header = PairGrid();
+            header.Margin = new Thickness(18, 10, 18, 8);
+            var column = 0;
+            foreach (var label in new[] { "Famille", "Graphie courante", "Autre graphie", "Décision" })
+                AddCell(header, column++, new TextBlock { Text = label, Foreground = Chrome.SoftText, FontSize = 12, FontWeight = FontWeight.SemiBold });
+            _rows.Children.Add(header);
+            foreach (var pair in _pairs)
+            {
+                if (_familyFilter != null && pair.Family != _familyFilter) continue;
+                _rows.Children.Add(new Border { Height = 1, Background = Chrome.Border });
+                _rows.Children.Add(PairRow(pair));
+            }
+            _foot.Text = "La graphie d'une fiche l'emporte sur le nombre. Quand deux graphies sont presque aussi fréquentes, Marabook ne choisit pas à votre place.";
+        }
+
+        private static Grid PairGrid()
+        {
+            return new Grid { ColumnDefinitions = new ColumnDefinitions("130,*,*,290") };
+        }
+
+        private static TextBlock FormCell(CoherenceForm form, bool current)
+        {
+            var line = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Chrome.Ink, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            line.Inlines.Add(new Run { Text = form.Form, FontWeight = current ? FontWeight.SemiBold : FontWeight.Normal });
+            line.Inlines.Add(new Run { Text = " × " + form.Count });
+            if (form.HasSheet) line.Inlines.Add(new Run { Text = " · a sa fiche", Foreground = Chrome.SoftText });
+            return line;
+        }
+
+        private Control PairRow(CoherencePair pair)
+        {
+            var panel = new StackPanel { Tag = "coherence-row" };
+            var grid = PairGrid();
+            grid.Margin = new Thickness(18, 10, 18, 10);
+            AddCell(grid, 0, new TextBlock { Text = Coherence.FamilyLabel(pair.Family), Foreground = Chrome.Ink, VerticalAlignment = VerticalAlignment.Center });
+            AddCell(grid, 1, FormCell(pair.A, pair.Directed));
+            AddCell(grid, 2, FormCell(pair.B, false));
+            var open = _openPair == pair.Key;
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var see = Buttons.Text(open ? "Replier" : pair.Directed ? "Unifier les " + pair.B.Count + "…" : "Voir les " + (pair.A.Count + pair.B.Count) + " passages",
+                pair.Directed ? "Voir les passages de « " + pair.B.Form + " », puis les écrire « " + pair.A.Form + " »" : "Les deux graphies sont presque aussi fréquentes : voir les passages avant de choisir",
+                Buttons.Compact, pair.Directed ? Buttons.Look.Primary : Buttons.Look.Outline);
+            see.Tag = "coherence-open";
+            see.Click += delegate { _openPair = open ? null : pair.Key; _skipped.Clear(); Rebuild(); };
+            actions.Children.Add(see);
+            var keep = Buttons.Text("Garder les deux", "Ces deux graphies sont voulues : la paire ne reviendra plus dans ce projet", Buttons.Compact, Buttons.Look.Outline);
+            keep.Tag = "coherence-keep";
+            keep.Margin = new Thickness(6, 0, 0, 0);
+            keep.Click += delegate { KeepBoth(pair); };
+            actions.Children.Add(keep);
+            AddCell(grid, 3, actions);
+            panel.Children.Add(grid);
+            if (!open) return panel;
+            if (pair.Directed)
+            {
+                PassageBoxes(panel, pair.B, true);
+                var chosen = 0;
+                foreach (var passage in pair.B.Passages) if (!_skipped.Contains(passage)) chosen++;
+                var footer = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(46, 6, 18, 12) };
+                var unify = Buttons.Text(chosen == pair.B.Count ? "Unifier les " + chosen + " en « " + pair.A.Form + " »" : "Unifier les " + chosen + " cochés en « " + pair.A.Form + " »",
+                    "Écrire « " + pair.A.Form + " » dans les passages cochés, écrits fermés compris ; le geste s'annule depuis cette page", Buttons.Compact, Buttons.Look.Primary);
+                unify.Tag = "coherence-unify";
+                unify.IsEnabled = chosen > 0;
+                unify.Click += delegate { Unify(pair, false, _skipped); };
+                footer.Children.Add(unify);
+                panel.Children.Add(footer);
+            }
+            else
+            {
+                panel.Children.Add(new TextBlock { Text = "« " + pair.A.Form + " »", Foreground = Chrome.SoftText, FontSize = 12, Margin = new Thickness(40, 0, 18, 2) });
+                PassageBoxes(panel, pair.A, false);
+                panel.Children.Add(new TextBlock { Text = "« " + pair.B.Form + " »", Foreground = Chrome.SoftText, FontSize = 12, Margin = new Thickness(40, 6, 18, 2) });
+                PassageBoxes(panel, pair.B, false);
+                var footer = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(46, 6, 18, 12) };
+                var toA = Buttons.Text("Tout écrire « " + pair.A.Form + " »", "Écrire « " + pair.A.Form + " » dans les " + pair.B.Count + " passages de « " + pair.B.Form + " »", Buttons.Compact, Buttons.Look.Outline);
+                toA.Tag = "coherence-to-a";
+                toA.Click += delegate { Unify(pair, false, null); };
+                var toB = Buttons.Text("Tout écrire « " + pair.B.Form + " »", "Écrire « " + pair.B.Form + " » dans les " + pair.A.Count + " passages de « " + pair.A.Form + " »", Buttons.Compact, Buttons.Look.Outline);
+                toB.Tag = "coherence-to-b";
+                toB.Margin = new Thickness(6, 0, 0, 0);
+                toB.Click += delegate { Unify(pair, true, null); };
+                footer.Children.Add(toA);
+                footer.Children.Add(toB);
+                panel.Children.Add(footer);
+            }
+            return panel;
+        }
+
+        /// <summary>Les passages d'une graphie ; avec une case chacun quand ils vont être récrits.</summary>
+        private void PassageBoxes(StackPanel panel, CoherenceForm form, bool boxes)
+        {
+            var shown = 0;
+            foreach (var passage in form.Passages)
+            {
+                if (shown++ >= MaxPassages) break;
+                var passageRef = passage;
+                var alert = new BookAlert
+                {
+                    ItemId = passage.ItemId, ItemTitle = passage.ItemTitle, Text = passage.Text, Excerpt = passage.Excerpt, ExcerptStart = passage.ExcerptStart,
+                    Finding = new Finding { ParagraphIndex = passage.Paragraph, Start = passage.Start, Length = passage.Length }
+                };
+                var button = Passage(alert, new Thickness(0));
+                if (!boxes)
+                {
+                    button.Margin = new Thickness(40, 0, 18, 0);
+                    panel.Children.Add(button);
+                    continue;
+                }
+                var row = new DockPanel { Margin = new Thickness(40, 0, 18, 0) };
+                var box = new CheckBox { IsChecked = !_skipped.Contains(passage), Tag = "coherence-check", VerticalAlignment = VerticalAlignment.Center };
+                Avalonia.Automation.AutomationProperties.SetName(box, "Unifier ce passage : " + passage.Excerpt);
+                ToolTip.SetTip(box, "Décoché : ce passage garde sa graphie");
+                box.IsCheckedChanged += delegate
+                {
+                    if (box.IsChecked == true) _skipped.Remove(passageRef); else _skipped.Add(passageRef);
+                    Rebuild();
+                };
+                SetDock(box, Dock.Left);
+                row.Children.Add(box);
+                row.Children.Add(button);
+                panel.Children.Add(row);
+            }
+            if (form.Passages.Count > MaxPassages)
+                panel.Children.Add(new TextBlock { Text = "… et " + (form.Passages.Count - MaxPassages) + " autres passages, unifiés avec ceux-ci.", Foreground = Chrome.SoftText, FontSize = 12, Margin = new Thickness(46, 4, 18, 4) });
+        }
+
+        /// <summary>Unifier : les passages de la graphie rare (ou de A, si reverse) prennent l'autre graphie.
+        /// skip : les passages décochés. Le texte d'avant est gardé : le geste s'annule et se rétablit.</summary>
+        private int Unify(CoherencePair pair, bool reverse, ICollection<CoherencePassage> skip)
+        {
+            if (Texts == null) return 0;
+            if (Flush != null) Flush();
+            var target = reverse ? new CoherencePair { Family = pair.Family, A = pair.B, B = pair.A, Directed = true, Key = pair.Key } : pair;
+            var byItem = new Dictionary<string, List<CoherencePassage>>(StringComparer.Ordinal);
+            foreach (var passage in target.B.Passages)
+            {
+                if (skip != null && skip.Contains(passage)) continue;
+                List<CoherencePassage> list;
+                if (!byItem.TryGetValue(passage.ItemId, out list)) byItem[passage.ItemId] = list = new List<CoherencePassage>();
+                list.Add(passage);
+            }
+            var record = new List<Touched>();
+            var total = 0;
+            foreach (var item in Texts())
+            {
+                List<CoherencePassage> list;
+                if (!byItem.TryGetValue(item.Id, out list)) continue;
+                // De la fin vers le début : les places d'avant restent justes.
+                list.Sort(delegate(CoherencePassage x, CoherencePassage y)
+                {
+                    return x.Paragraph != y.Paragraph ? y.Paragraph.CompareTo(x.Paragraph) : y.Start.CompareTo(x.Start);
+                });
+                var replacements = new List<ProofGroups.Replacement>();
+                foreach (var passage in list)
+                    replacements.Add(new ProofGroups.Replacement { ParagraphIndex = passage.Paragraph, Start = passage.Start, Length = passage.Length, Expected = passage.Text, Text = Coherence.Unified(target, passage) });
+                var before = PivotEdit.Clone(item.Document);
+                var count = ProofGroups.Apply(item.Document, replacements, null);
+                if (count == 0) continue;
+                total += count;
+                record.Add(Record(item, before));
+                if (ItemChanged != null) ItemChanged(item);
+            }
+            _openPair = null;
+            _skipped.Clear();
+            if (total == 0)
+            {
+                _status.Text = "Aucun passage à unifier : le texte a changé depuis l'analyse.";
+                Analyze();
+                return 0;
+            }
+            _lastEdit = record;
+            _lastEditUndone = false;
+            _lastEditLabel = "« " + target.B.Form + " » → « " + target.A.Form + " »";
+            _status.Text = _lastEditLabel + " : " + Plural(total, "passage unifié", "passages unifiés") + " dans " + Plural(record.Count, "écrit", "écrits") + ".";
+            Analyze();
+            return total;
+        }
+
+        /// <summary>« Garder les deux » : la paire s'enregistre dans le projet et ne revient plus.</summary>
+        private void KeepBoth(CoherencePair pair)
+        {
+            if (_project == null) return;
+            if (!_project.CoherenceKept.Contains(pair.Key)) _project.CoherenceKept.Add(pair.Key);
+            _pairs.Remove(pair);
+            if (_openPair == pair.Key) _openPair = null;
+            if (Restored != null) Restored(true, false);
+            _status.Text = "« " + pair.A.Form + " » et « " + pair.B.Form + " » : les deux graphies sont gardées. La paire se retrouve dans les Écartés.";
+            Rebuild();
         }
 
         // ---- Écartés
@@ -910,6 +1213,20 @@ namespace Marabook.App
                 {
                     Scope = DismissedEntry.ScopeProject, Label = Rule(rule), Detail = "Une règle",
                     Restore = delegate { _project.IgnoredRules.Remove(ruleRef); AfterRestore(true, false); }
+                });
+            }
+            foreach (var key in new List<string>(_project.CoherenceKept))
+            {
+                var keyRef = key;
+                var projectRef = _project;
+                var cut = key.IndexOf(':');
+                var forms = (cut >= 0 ? key.Substring(cut + 1) : key).Split('|');
+                entries.Add(new DismissedEntry
+                {
+                    Scope = DismissedEntry.ScopeProject,
+                    Label = forms.Length == 2 ? "« " + forms[0] + " » et « " + forms[1] + " »" : key,
+                    Detail = "Deux graphies gardées (cohérence du livre)",
+                    Restore = delegate { projectRef.CoherenceKept.Remove(keyRef); AfterRestore(true, false); }
                 });
             }
             foreach (var word in new List<string>(AppSettings.ProofIgnored))

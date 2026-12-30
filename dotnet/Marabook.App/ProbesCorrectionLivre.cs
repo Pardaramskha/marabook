@@ -63,6 +63,8 @@ namespace Marabook.App
                 if (i % 6 == 5) { lines.Add(line.ToString().TrimEnd()); line.Clear(); }
             }
             if (line.Length > 0) lines.Add(line.ToString().TrimEnd());
+            // La cohérence (lot 6) : dix écrits écrivent une fois « la capitainerie », le livre dit « la Capitainerie ».
+            if (index < 10) lines.Add("Il repassa devant la capitainerie avant la nuit.");
             if (index == 0)
             {
                 lines.Add("La lettre portait le nom d'Almerine, et Almerine ne répondit pas.");
@@ -70,6 +72,13 @@ namespace Marabook.App
                 lines.Add("Les enfants jouait dans la cour de l'école.");
             }
             return SceneText("Écrit du livre " + (index + 1) + " (sonde)", lines.ToArray());
+        }
+
+        private static TextParagraph ProbeLine(string text)
+        {
+            var paragraph = new TextParagraph();
+            paragraph.Runs.Add(new TextRun { Text = text });
+            return paragraph;
         }
 
         private static async Task<bool> BookSettled(CorrectionPage page, int timeout)
@@ -95,6 +104,7 @@ namespace Marabook.App
             var scopeBefore = project.ActiveScopeId;
             var lexiconBefore = new List<LexiconEntry>(project.Lexicon);
             var bridgeBefore = editor.BookBridgeAllowed;
+            var keptBefore = new List<string>(project.CoherenceKept);
             var added = new List<BinderItem>();
             BinderItem folder = null;
             try
@@ -103,6 +113,7 @@ namespace Marabook.App
                 AppSettings.ProjectCorrection = null;
                 var profile = big ? ProofProfile.Roman() : ProofProfile.SpellingOnly();
                 profile.SetLevel(ProofFamily.Locutions, ProofLevel.Fault);
+                profile.SetLevel(ProofFamily.Coherence, ProofLevel.Verify);
                 AppSettings.AppCorrection = profile;
                 AppSettings.ProofEnabled = true;
                 editor.BookBridgeAllowed = big;
@@ -275,6 +286,65 @@ namespace Marabook.App
                 await BookSettled(page, 25000);
                 Check(page.LastReusedForProbe == count, "revenir à la page ne relit rien : l'enseignement est déjà pris en compte (" + page.LastReusedForProbe + " écrits repris)");
 
+                // ---- la cohérence du livre (lot 6) : unifier dans dix écrits, annuler, rétablir, garder les deux
+                shell.ShowCorrection(CorrectionPage.TabCoherence);
+                await BookSettled(page, 25000);
+                Func<string, CoherencePair> pairOf = delegate(string form)
+                {
+                    return page.PairsForProbe.FirstOrDefault(delegate(CoherencePair p) { return p.A.Form == form || p.B.Form == form; });
+                };
+                var capital = pairOf("capitainerie");
+                Check(page.TabForProbe == CorrectionPage.TabCoherence && capital != null && capital.Family == Coherence.FamilyCapital && capital.A.Form == "Capitainerie" && capital.B.Count == 10 && capital.Directed,
+                    "l'onglet « Cohérence » : « Capitainerie » × " + (capital == null ? 0 : capital.A.Count) + " contre « capitainerie » × " + (capital == null ? 0 : capital.B.Count) + " — " + page.LeadForProbe);
+                var accent = pairOf("Almerine");
+                Check(accent != null && accent.Family == Coherence.FamilyAccent && accent.A.Form == "Almérine", "…et « Almérine » contre « Almerine », famille « accent »");
+                Check(!editor.FindingsForProbe.Any(delegate(Finding f) { return f.RuleId != null && f.RuleId.StartsWith("coherence", StringComparison.Ordinal); }), "jamais d'ondulé de cohérence dans le texte");
+                page.OpenPairForProbe(capital);
+                await Settle();
+                Check(page.TaggedForProbe("coherence-check") == 10 && page.TaggedForProbe("coherence-unify") == 1,
+                    "« Unifier les 10… » montre d'abord les dix passages, une case chacun");
+                Shot(shell, "correction-coherence");
+                Func<int, bool> small = delegate(int i) { return added[i].Document.Paragraphs.Any(delegate(TextParagraph p) { return PivotEdit.FlatText(p).Contains("la capitainerie"); }); };
+                var skip = new HashSet<CoherencePassage> { capital.B.Passages.First(delegate(CoherencePassage p) { return p.ItemId == added[9].Id; }) };
+                var unified = page.UnifyForProbe(capital, skip);
+                await BookSettled(page, 25000);
+                Check(unified == 9 && Enumerable.Range(0, 9).All(delegate(int i) { return !small(i); }) && small(9), "unifier : neuf écrits récrits, le passage décoché garde sa graphie — " + page.StatusForProbe);
+                capital = pairOf("capitainerie");
+                Check(capital != null && capital.B.Count == 1, "la paire reste, avec le seul passage décoché");
+                Check(page.UndoLabelForProbe != null && page.UndoLabelForProbe.StartsWith("Annuler", StringComparison.Ordinal) && page.UndoOrRedoForProbe(), "« Annuler »");
+                await BookSettled(page, 25000);
+                Check(Enumerable.Range(0, 10).All(small) && pairOf("capitainerie").B.Count == 10, "…rend les dix « capitainerie » : " + page.StatusForProbe);
+                Check(page.UndoLabelForProbe != null && page.UndoLabelForProbe.StartsWith("Rétablir", StringComparison.Ordinal) && page.UndoOrRedoForProbe(), "« Rétablir »");
+                await BookSettled(page, 25000);
+                Check(Enumerable.Range(0, 9).All(delegate(int i) { return !small(i); }) && small(9), "…refait l'unification : " + page.StatusForProbe);
+                // Un écrit modifié entre-temps est laissé tel quel.
+                added[2].Document.Paragraphs.Add(ProbeLine("Une ligne ajoutée après coup."));
+                page.UndoOrRedoForProbe();
+                await BookSettled(page, 25000);
+                Check(!small(2) && small(0) && page.StatusForProbe.Contains("laissé tel quel"), "annuler après une retouche : l'écrit modifié est laissé tel quel, et la page le dit — " + page.StatusForProbe);
+                // Garder les deux : la paire s'enregistre dans le projet et ne revient plus.
+                accent = pairOf("Almerine");
+                page.KeepBothForProbe(accent);
+                await Settle();
+                Check(project.CoherenceKept.Contains(accent.Key) && pairOf("Almerine") == null, "« Garder les deux » enregistre la paire dans le projet");
+                var extra = BookProbeText(11, 12, false);
+                extra.Document.Paragraphs.Add(ProbeLine("On revit Almerine au port, puis Almérine encore."));
+                extra.Parent = folder;
+                folder.Children.Add(extra);
+                added.Add(extra);
+                shell.ShowCorrection(CorrectionPage.TabCoherence);
+                await BookSettled(page, 25000);
+                Check(pairOf("Almerine") == null && page.LastTextsForProbe == count + 1, "la paire gardée ne revient pas après l'ajout d'un écrit");
+                var plot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-coherence-" + Guid.NewGuid().ToString("N") + ".plot");
+                try
+                {
+                    Marabook.Persistence.PlotFile.Save(project, plot);
+                    var reread = Marabook.Persistence.PlotFile.Load(plot);
+                    Check(reread.CoherenceKept.Count == project.CoherenceKept.Count && reread.CoherenceKept.Contains(accent.Key), "…ni après fermeture : le .plot la garde");
+                }
+                finally { try { System.IO.File.Delete(plot); } catch (Exception) { } }
+                Check(page.Dismissed().Any(delegate(DismissedEntry e) { return e.Label.Contains("Almerine") && e.Scope == DismissedEntry.ScopeProject; }), "la paire gardée se retrouve dans les Écartés, d'où elle se rétablit");
+
                 // ---- les écartés, et un livre sans rien
                 shell.ShowCorrection(CorrectionPage.TabDismissed);
                 await Settle();
@@ -294,6 +364,8 @@ namespace Marabook.App
                 project.ActiveScopeId = scopeBefore;
                 project.Lexicon.Clear();
                 project.Lexicon.AddRange(lexiconBefore);
+                project.CoherenceKept.Clear();
+                project.CoherenceKept.AddRange(keptBefore);
                 if (folder != null) writings.Children.Remove(folder);
                 shell.Binder.Rebuild();
                 shell.SetRightPanelForProbe(railBefore);
