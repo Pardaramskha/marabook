@@ -247,7 +247,8 @@ namespace Marabook.App
             // (Python ou grammalecte/ manquants), il se tait.
             _grammarBridge = new Correction.Grammalecte.GrammalecteBridge();
             _grammarChecker = new Correction.Grammalecte.GrammarChecker(_grammarBridge);
-            _grammarChecker.UserOptions = Settings.AppSettings.GrammarOptions;
+            _grammarChecker.UserOptions = Settings.AppSettings.EffectiveCorrection.EffectiveGrammarOptions();
+            _grammarChecker.KeepHouseTypography = true; // 2.2.0 : le profil coupe la règle, après le cache
             _grammarChecker.GrammarEnabled = Settings.AppSettings.GrammarEnabled;
             _grammarChecker.TypographyEnabled = Settings.AppSettings.TypographyEnabled;
             if (Settings.AppSettings.GrammarEnabled || Settings.AppSettings.TypographyEnabled)
@@ -1345,6 +1346,10 @@ namespace Marabook.App
 
         public void RefreshProofing()
         {
+            // 2.2.0, lot 1 : LE profil en vigueur — celui du projet s'il a le sien, sinon celui de l'application.
+            var profile = Settings.AppSettings.EffectiveCorrection;
+            _checkHost.Profile = profile;
+            if (_grammarChecker != null) _grammarChecker.UserOptions = profile.EffectiveGrammarOptions();
             if (_spellChecker != null) _spellChecker.InvalidateLearned();
             PushLexiconToGrammar();
             // Les interrupteurs des Options du correcteur (batch 33) : chaque
@@ -2567,6 +2572,9 @@ namespace Marabook.App
         public void SetProject(Project project)
         {
             _project = project;
+            // Le profil de correction du projet (2.2.0) : null = celui de l'application.
+            Settings.AppSettings.ProjectCorrection = project != null ? project.ProofProfile : null;
+            _checkHost.Profile = Settings.AppSettings.EffectiveCorrection;
             // « Ignorer dans ce projet » vit et se sauve avec le projet.
             _checkHost.ProjectIgnored = project != null
                 ? project.ProofIgnored : new List<string>();
@@ -2602,6 +2610,7 @@ namespace Marabook.App
             // paragraphes de l'ancien document n'ont plus de sens (lot A).
             _checkHost.CancelDeferred();
             _item = item;
+            _checkHost.Owner = item; // les « Ignorer ici » de la session ne débordent plus d'un écrit à l'autre (2.2.0)
             // « Ignorer partout » vit avec CET écrit (v44, 30/10).
             _checkHost.ItemIgnored = item != null ? item.ProofIgnored : new List<string>();
             // Les « ignorés ici » enregistrés (01/12) ; ceux dont le paragraphe a été récrit depuis n’ont plus rien à taire.

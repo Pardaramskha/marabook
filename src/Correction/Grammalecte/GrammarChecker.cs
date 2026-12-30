@@ -29,6 +29,11 @@ namespace Marabook.Correction.Grammalecte
         public bool GrammarEnabled = true;
         public bool TypographyEnabled;
 
+        /// <summary>2.2.0, lot 1 : quand un PROFIL DE CORRECTION gouverne le pilote, la règle de la virgule de
+        /// fin de réplique n'est plus jetée ici : elle va au cache, et c'est le profil qui la coupe ou la
+        /// laisse parler selon la norme de dialogue — sans nouvelle vérification quand la norme change.</summary>
+        public bool KeepHouseTypography;
+
         public GrammarChecker(GrammalecteBridge bridge)
         {
             _bridge = bridge;
@@ -59,7 +64,7 @@ namespace Marabook.Correction.Grammalecte
             var errors = await _bridge.CheckAsync(mapper.Sent,
                 GrammalecteOptions.Effective(UserOptions, GrammarEnabled, TypographyEnabled), token)
                 .ConfigureAwait(false);
-            var findings = ToFindings(errors, mapper);
+            var findings = ToFindings(errors, mapper, KeepHouseTypography);
             // Les interrupteurs filtrent aussi la sortie (une option rallumée
             // à la main dans les Préférences ne passe pas outre).
             findings.RemoveAll(delegate(Finding f)
@@ -91,10 +96,16 @@ namespace Marabook.Correction.Grammalecte
         public static List<Finding> ToFindings(List<BridgeError> errors,
             OffsetMapper mapper)
         {
+            return ToFindings(errors, mapper, false);
+        }
+
+        public static List<Finding> ToFindings(List<BridgeError> errors,
+            OffsetMapper mapper, bool keepHouseTypography)
+        {
             var findings = new List<Finding>();
             foreach (var error in errors)
             {
-                if (IsHouseTypography(error.RuleId)) continue;
+                if (!keepHouseTypography && IsHouseTypography(error.RuleId)) continue;
                 int start;
                 int length;
                 if (!mapper.MapRange(error.Start, error.End, out start, out length)

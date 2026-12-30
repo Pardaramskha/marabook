@@ -122,6 +122,7 @@ namespace Marabook.Persistence
             // On part d'un projet NEUF et on n'y porte que le cadre : rien d'autre ne peut suivre par oubli.
             var fresh = Project.CreateNew();
             fresh.Styles = copy.Styles;
+            fresh.ProofProfile = copy.ProofProfile; // le profil de correction fait partie du cadre (2.2.0, Rémi)
             fresh.GlobalStylesStamp = copy.GlobalStylesStamp;
             fresh.Page = copy.Page;
             fresh.CustomColors = copy.CustomColors;

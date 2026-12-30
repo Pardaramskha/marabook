@@ -38,6 +38,33 @@ namespace Marabook.Correction
         // dure d'une session à l'autre est dans ItemHere (ProofSpot).
         private readonly HashSet<string> _here = new HashSet<string>();
 
+        /// <summary>Le PROFIL DE CORRECTION en vigueur (2.2.0, lot 1), ou null (tout passe, comme avant). Il
+        /// filtre APRÈS le cache, comme les ignorés : changer de norme ou de niveau ne relance aucune
+        /// vérification. Il pose aussi le niveau de chaque signalement. Il ne touche JAMAIS aux listes de
+        /// l'auteur (règles tues, mots ignorés) : une famille coupée puis rallumée les retrouve intactes.</summary>
+        public ProofProfile Profile;
+
+        /// <summary>L'écrit ouvert (2.2.0) : les « Ignorer ici » de la session portent son nom dans leur clé.
+        /// Avant, la clé ne disait que règle, paragraphe et place : un signalement tu dans un écrit taisait
+        /// celui de même place dans un autre — et dans un autre projet.</summary>
+        public object Owner;
+
+        private readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, string> _ownerIds
+            = new System.Runtime.CompilerServices.ConditionalWeakTable<object, string>();
+        private int _ownerCount;
+
+        private string OwnerId(object owner)
+        {
+            if (owner == null) return "";
+            string id;
+            if (!_ownerIds.TryGetValue(owner, out id))
+            {
+                id = (++_ownerCount).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                _ownerIds.Add(owner, id);
+            }
+            return id;
+        }
+
         public List<IChecker> Checkers { get { return _checkers; } }
 
         public void Add(IChecker checker)
@@ -132,7 +159,16 @@ namespace Marabook.Correction
                     findings.AddRange(RunLocal(checker, document, styles));
             var kept = new List<Finding>();
             foreach (var finding in findings)
-                if (!IsFiltered(document, finding)) kept.Add(finding);
+            {
+                if (IsFiltered(document, finding)) continue;
+                if (Profile != null)
+                {
+                    var level = Profile.LevelOf(finding);
+                    if (level == ProofLevel.None) continue;
+                    finding.Level = level;
+                }
+                kept.Add(finding);
+            }
             // Tri TOTAL (batch 27, lot 0.4) : List.Sort est un introsort
             // INSTABLE — deux signalements au même (paragraphe, offset), cas
             // normal en typographie, s'ordonnaient arbitrairement. Le
@@ -371,7 +407,7 @@ namespace Marabook.Correction
         /// tu et le passage visé — de quoi le montrer et le réactiver.</summary>
         public void IgnoreHere(Finding finding, object owner, string excerpt)
         {
-            var key = HereKey(finding);
+            var key = HereKey(finding, owner ?? Owner);
             _here.Add(key);
             _hereInfo[key] = new IgnoredHere { Finding = finding, Owner = owner, Excerpt = excerpt ?? "" };
         }
@@ -418,7 +454,7 @@ namespace Marabook.Correction
                 Anchor = ProofSpot.AnchorOf(paragraphText),
                 Excerpt = excerpt ?? "",
                 Message = finding.Message ?? "",
-                SessionKey = HereKey(finding)
+                SessionKey = HereKey(finding, owner ?? Owner)
             };
             foreach (var known in ItemHere)
                 if (known.Same(spot)) { known.SessionKey = spot.SessionKey; return known; }
@@ -458,7 +494,14 @@ namespace Marabook.Correction
         // — Les « ignorer » SE DÉFONT (30/11, Rémi) : un Ctrl+Z les retire.
         public void UnignoreHere(Finding finding)
         {
-            var key = HereKey(finding);
+            var key = HereKey(finding, Owner);
+            // Tu au nom d'un écrit que le pilote ne connaît pas (ou plus) : la clé se retrouve par sa place.
+            if (!_here.Contains(key))
+            {
+                var plain = PlainKey(finding);
+                foreach (var known in _here)
+                    if (known.EndsWith(plain, StringComparison.Ordinal)) { key = known; break; }
+            }
             _here.Remove(key);
             _hereInfo.Remove(key);
             ItemHere.RemoveAll(delegate(ProofSpot spot) { return spot.SessionKey == key; });
@@ -532,7 +575,17 @@ namespace Marabook.Correction
 
         private bool IsFiltered(TextDocument document, Finding finding)
         {
-            if (_here.Contains(HereKey(finding))) return true;
+            if (_here.Count > 0)
+            {
+                if (_here.Contains(HereKey(finding, Owner))) return true;
+                // Sans écrit déclaré (pilote nu : tests, outils), la place seule fait foi, comme avant la 2.2.
+                if (Owner == null)
+                {
+                    var plain = PlainKey(finding);
+                    foreach (var known in _here)
+                        if (known.EndsWith(plain, StringComparison.Ordinal)) return true;
+                }
+            }
             if (MatchesSpot(document, finding)) return true;
             if (finding.Word.Length > 0
                 && (ContainsWord(ProjectIgnored, finding.Word)
@@ -569,9 +622,14 @@ namespace Marabook.Correction
             return false;
         }
 
-        private static string HereKey(Finding finding)
+        private string HereKey(Finding finding, object owner)
         {
-            return finding.RuleId + "|" + finding.ParagraphIndex + "|"
+            return OwnerId(owner) + PlainKey(finding);
+        }
+
+        private static string PlainKey(Finding finding)
+        {
+            return "|" + finding.RuleId + "|" + finding.ParagraphIndex + "|"
                 + finding.Start + "|" + finding.Word;
         }
 

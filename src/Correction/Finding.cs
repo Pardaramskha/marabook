@@ -39,6 +39,8 @@ namespace Marabook.Correction
         public string Detail;        // long, optionnel — panneau déplié
         public List<string> Suggestions = new List<string>();
         public string RuleId = "";   // stable par règle (« repetition »…)
+        // Le NIVEAU lu par l'auteur (2.2.0, lot 1) : posé par le pilote d'après le profil de correction.
+        public ProofLevel Level = ProofLevel.Verify;
         public string CheckerId = "";// l'origine : quel vérificateur l'a produit
         public string Word = "";     // le mot signalé TEL QU'AFFICHÉ (casse
                                      // d'origine) — clé des listes d'ignorés
@@ -69,6 +71,7 @@ namespace Marabook.Correction
                 Detail = Detail,
                 Suggestions = Suggestions,
                 RuleId = RuleId,
+                Level = Level,
                 CheckerId = CheckerId,
                 Word = Word,
                 Suggests = Suggests,

@@ -1112,6 +1112,8 @@ namespace Marabook.Persistence
             if (epoch != null) manifest["epoch"] = epoch; // v46
             if (project.IgnoredRules.Count > 0)
                 manifest["ignoredRules"] = new List<object>(project.IgnoredRules.ToArray());
+            // Le profil de correction (2.2.0) : écrit seulement si le projet a le sien.
+            if (project.ProofProfile != null) manifest["proofProfile"] = project.ProofProfile.ToJson();
             // Les natures libres pour les Marabook d'avant le schéma (1.1.0) : celles
             // du schéma hors livrées, plus l'ancienne liste.
             var legacyKinds = project.RelationSchema.FreeNames();
@@ -1918,6 +1920,9 @@ namespace Marabook.Persistence
                     if (e.BaseSize < 10 || e.BaseSize > 32) e.BaseSize = d.BaseSize;
                     project.Encyclopedia = e;
                 }
+                // Lecture tolérante (2.2.0) : un profil abîmé ou d'une version plus récente garde ce qui se lit ;
+                // ce qui n'est pas un objet vaut « pas de profil » — le projet suit alors l'application.
+                project.ProofProfile = Marabook.Correction.ProofProfile.FromJson(Json.Field(manifest, "proofProfile"));
                 var ignoredRules = Json.AsList(Json.Field(manifest, "ignoredRules"));
                 if (ignoredRules != null)
                     foreach (var entry in ignoredRules)

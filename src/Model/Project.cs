@@ -176,6 +176,10 @@ namespace Marabook.Model
         // règle » du menu d'un signalement grammatical — batch 29) : des
         // sRuleId de Grammalecte, filtrés par le pilote après cache.
         public List<string> IgnoredRules = new List<string>();
+        // Le PROFIL DE CORRECTION du projet (2.2.0, lot 1) : ce que Marabook relève ici, et à quel niveau.
+        // Null = le projet suit celui de l'application. Champ FACULTATIF du .plot (clé « proofProfile », sans
+        // changement de version) : un Marabook d'avant ouvre le projet et l'ignore.
+        public Correction.ProofProfile ProofProfile;
         public string CreatedAt = "";
         public string ModifiedAt = "";
         // L'EMPREINTE d'enregistrement (1.0.3, manifest « saveId ») : un
