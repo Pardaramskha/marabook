@@ -266,7 +266,9 @@ namespace Marabook.Correction
                     }
             }
 
-            // ---- trait d'union
+            // ---- trait d'union : UNE paire par mot, quelle que soit sa capitale (30/12). « Porte-clés » en
+            // tête de phrase et « porte-clés » ailleurs sont la même graphie ; avant, chacune faisait sa paire.
+            var hyphenated = new Dictionary<string, List<Word>>(StringComparer.Ordinal);
             foreach (var word in words.Values)
             {
                 var cut = word.Form.IndexOf('-');
@@ -277,13 +279,25 @@ namespace Marabook.Correction
                 if (Enclitics.Contains(right.ToLowerInvariant()) || Enclitics.Contains(left.ToLowerInvariant())) continue;
                 if (word.Form.Equals("peut-être", StringComparison.OrdinalIgnoreCase)) continue;
                 if (HyphenSenses.Contains(word.Form.ToLowerInvariant())) continue;
+                List<Word> variants;
+                if (!hyphenated.TryGetValue(word.Form.ToLowerInvariant(), out variants)) hyphenated[word.Form.ToLowerInvariant()] = variants = new List<Word>();
+                variants.Add(word);
+            }
+            foreach (var entry in hyphenated)
+            {
+                var cut = entry.Key.IndexOf('-');
+                var word = Merged(entry.Value, sheets);
                 Word spaced;
-                if (bigrams.TryGetValue(left.ToLowerInvariant() + " " + right.ToLowerInvariant(), out spaced))
+                if (bigrams.TryGetValue(entry.Key.Substring(0, cut) + " " + entry.Key.Substring(cut + 1), out spaced)
+                    && !KeptUnderAnyCapital(FamilyHyphen, entry.Value, new List<Word> { spaced }, knowledge))
                     AddPair(FamilyHyphen, word, spaced, word.All, spaced.All, sheets, pairs, seen);
                 List<Word> joined;
-                if (byLower.TryGetValue((left + right).ToLowerInvariant(), out joined))
-                    foreach (var other in joined)
-                        AddPair(FamilyHyphen, word, other, word.All, other.All, sheets, pairs, seen);
+                if (byLower.TryGetValue(entry.Key.Substring(0, cut) + entry.Key.Substring(cut + 1), out joined)
+                    && !KeptUnderAnyCapital(FamilyHyphen, entry.Value, joined, knowledge))
+                {
+                    var other = Merged(joined, sheets);
+                    AddPair(FamilyHyphen, word, other, word.All, other.All, sheets, pairs, seen);
+                }
             }
 
             // ---- noms voisins
@@ -467,6 +481,36 @@ namespace Marabook.Correction
             // la minuscule plus fréquente ne prouve rien, l'auteur choisit (30/12).
             if (family == FamilyCapital && !first.HasSheet && char.IsLower(first.Form[0])) directed = false;
             pairs.Add(new CoherencePair { Family = family, A = first, B = second, Directed = directed, Key = key });
+        }
+
+        /// <summary>Les graphies d'un même mot qui ne diffèrent que par la capitale, réunies en une seule : celle
+        /// d'une fiche, sinon la minuscule, sinon la plus fréquente ; tous leurs passages.</summary>
+        private static Word Merged(List<Word> variants, HashSet<string> sheets)
+        {
+            if (variants.Count == 1) return variants[0];
+            Word best = null;
+            var rank = -1;
+            var merged = new Word();
+            foreach (var variant in variants)
+            {
+                var score = (sheets.Contains(variant.Form) ? 2000000 : 0) + (char.IsLower(variant.Form[0]) ? 1000000 : 0) + variant.All.Count;
+                if (score > rank) { rank = score; best = variant; }
+                merged.All.AddRange(variant.All);
+                merged.Inside += variant.Inside;
+            }
+            merged.Form = best.Form;
+            return merged;
+        }
+
+        /// <summary>L'auteur a-t-il gardé cette paire sous l'une de ses capitales ? Une paire gardée avant le
+        /// 30/12 porte la clé de la graphie d'alors : elle reste gardée.</summary>
+        private static bool KeptUnderAnyCapital(string family, List<Word> xs, List<Word> ys, Knowledge knowledge)
+        {
+            if (knowledge.Kept == null) return false;
+            foreach (var x in xs)
+                foreach (var y in ys)
+                    if (knowledge.Kept.Contains(KeyOf(family, x.Form, y.Form))) return true;
+            return false;
         }
 
         /// <summary>La clé d'une paire, stable d'une analyse à l'autre : c'est elle que « Garder les deux »

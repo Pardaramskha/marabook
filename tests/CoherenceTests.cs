@@ -76,6 +76,11 @@ namespace Marabook.Tests
             t.Equal("rien", Show(Find(k, "Que dit-il ? Il dit il y a longtemps.", "Peut-être viendra-t-elle. Cela peut être long.")), "l'inversion et « peut-être » ne sont pas des paires");
             t.Equal("rien", Show(Find(k, "Ce jour-là, il vit ce jour là-bas.")), "« -là » n'est pas un mot composé");
             t.Equal("rien", Show(Find(k, "Il sauta par-dessus le mur, puis par-dessus la haie.", "Il ôta son pardessus.")), "la préposition et le manteau (30/12)");
+            // 30/12 : la capitale de début de phrase ne fait pas une seconde paire.
+            t.Equal("trait-union porte-clés 3 / porte clés 1", Show(Find(k, "Le porte-clés tinta. Porte-clés en main, il sortit. Un vieux porte-clés.", "Il chercha son porte clés.")), "une paire par mot, quelle que soit la capitale");
+            t.Equal("trait-union grand-père 3 / grandpère 2 (sans sens)", Show(Find(k, "Son grand-père riait. Grand-père dormait, le grand-père aussi.", "Elle aimait son grandpère. Grandpère souriait.")), "…le mot soudé aussi");
+            var keptCapital = new Coherence.Knowledge { Known = k.Known, Kept = new HashSet<string> { Coherence.KeyOf(Coherence.FamilyHyphen, "Porte-clés", "porte clés") } };
+            t.Equal("rien", Show(Find(keptCapital, "Le porte-clés tinta. Porte-clés en main, il sortit.", "Il chercha son porte clés.")), "une paire gardée sous sa capitale d'avant reste gardée");
             var pair = Find(k, "Elle posa son porte-clés. Le porte-clés tinta, un vieux porte-clés.", "Il chercha son porte clés.")[0];
             t.Check(pair.B.Passages[0].Text == "porte clés" && pair.B.Passages[0].Length == 10 && Coherence.Unified(pair, pair.B.Passages[0]) == "porte-clés",
                 "le passage en deux mots couvre les deux mots, et s'unifie d'un seul tenant");
