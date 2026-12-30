@@ -1425,6 +1425,7 @@ namespace Marabook.Persistence
                 if (item.Book.ChapterGoal > 0) book["chapterGoal"] = item.Book.ChapterGoal;
                 if (!item.Book.FlowWarnings) book["flowWarnings"] = false; // v40 : avertissements d'enchaînement débrayés
                 if (item.Book.ChartExcluded.Count > 0) book["chartExcluded"] = new List<object>(item.Book.ChartExcluded.ToArray()); // 2.0.0 : textes écartés du graphique des statistiques
+                if (item.Book.PrintDismissed.Count > 0) book["printDismissed"] = new List<object>(item.Book.PrintDismissed.ToArray()); // 2.2.0 : points écartés du contrôle avant impression (clé facultative)
                 if (item.Book.Deadline.Length > 0) book["deadline"] = item.Book.Deadline; // v23
                 if (item.Book.SizeGoal > 0) book["sizeGoal"] = item.Book.SizeGoal;
                 if (item.Book.SizeUnit != "words") book["sizeUnit"] = item.Book.SizeUnit;
@@ -2642,6 +2643,13 @@ namespace Marabook.Persistence
                         {
                             var excludedText = Json.AsString(excludedId);
                             if (!string.IsNullOrEmpty(excludedText) && !item.Book.ChartExcluded.Contains(excludedText)) item.Book.ChartExcluded.Add(excludedText);
+                        }
+                    var printDismissed = Json.AsList(Json.Field(book, "printDismissed")); // 2.2.0
+                    if (printDismissed != null)
+                        foreach (var dismissedKey in printDismissed)
+                        {
+                            var dismissedText = Json.AsString(dismissedKey);
+                            if (!string.IsNullOrEmpty(dismissedText) && !item.Book.PrintDismissed.Contains(dismissedText)) item.Book.PrintDismissed.Add(dismissedText);
                         }
                     item.Book.Deadline = Json.AsString(Json.Field(book, "deadline")) ?? ""; // v23
                     item.Book.SizeGoal = Math.Max(0, Json.AsInt(Json.Field(book, "sizeGoal"), 0));

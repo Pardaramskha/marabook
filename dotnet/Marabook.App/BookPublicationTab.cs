@@ -32,6 +32,19 @@ namespace Marabook.App
         private Project _project;
         private Func<BinderItem, int> _pageCounter;
         private readonly StackPanel _checklist;
+        // LE CONTRÔLE AVANT IMPRESSION (2.2.0, lot 9) : sous la check-list, à la demande (il met le livre en
+        // pages) — Print.PrintCheck fait le travail, ici on montre.
+        private readonly StackPanel _printList;
+        private readonly TextBlock _printStatus;
+        private readonly Button _printRun;
+        private List<Marabook.Print.PrintPoint> _printPoints;
+        private bool _printRunning, _printShowDismissed;
+        /// <summary>La mise en pages d'un écrit, telle que le PDF la sortira (posée par la fenêtre).</summary>
+        public Func<BinderItem, Marabook.Print.Composition> ComposeText;
+        /// <summary>« Y aller » : ouvrir cet écrit, le curseur à ce paragraphe.</summary>
+        public event Action<BinderItem, int> OpenParagraphRequested;
+        /// <summary>Un point écarté ou rétabli : le projet a changé.</summary>
+        public event Action PrintDismissedChanged;
 
         public event Action<BinderItem> PublishRequested;
         public event Action<BinderItem> EpubRequested; // « Créer un EPUB » (22/09)
@@ -71,17 +84,188 @@ namespace Marabook.App
             Children.Add(BookPanelParts.Caption("Check-list", 0));
             _checklist = new StackPanel();
             Children.Add(_checklist);
+
+            Children.Add(BookPanelParts.Caption("Contrôle avant impression", 22));
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 6) };
+            _printRun = Buttons.IconText("magnifying-glass-bold", "Contrôler le livre",
+                "Met le livre en pages et relève ce que rien d'autre ne signale : titre seul en bas de page, page vide, mot coupé entre deux pages, "
+                + "numéro sur une page sans folio, mentions légales. Le contrôle prévient ; il n'empêche jamais d'exporter", Buttons.Bar, Buttons.Look.Outline);
+            _printRun.Click += delegate { RunPrintCheck(); };
+            bar.Children.Add(_printRun);
+            _printStatus = new TextBlock { Foreground = Chrome.SoftText, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
+            bar.Children.Add(_printStatus);
+            Children.Add(bar);
+            _printList = new StackPanel();
+            Children.Add(_printList);
         }
+
+        // ------------------------------------------------------------ le contrôle avant impression
+
+        /// <summary>Lance le contrôle : un écrit après l'autre, la main rendue à l'interface entre deux.</summary>
+        internal async void RunPrintCheck()
+        {
+            if (_printRunning || _item == null) return;
+            var book = _item;
+            var texts = new List<BinderItem>();
+            BookFlow.Texts(book, texts);
+            _printRunning = true;
+            _printRun.IsEnabled = false;
+            var points = new List<Marabook.Print.PrintPoint>();
+            try
+            {
+                for (var i = 0; i < texts.Count; i++)
+                {
+                    _printStatus.Text = "Contrôle… écrit " + (i + 1) + " sur " + texts.Count;
+                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(delegate { }, Avalonia.Threading.DispatcherPriority.Background);
+                    if (_item != book) return; // un autre livre a pris la place
+                    points.AddRange(Marabook.Print.PrintCheck.RunText(texts[i], _project, ComposeText));
+                }
+                points.AddRange(Marabook.Print.PrintCheck.ScanLegal(book, texts));
+                points.Sort(delegate(Marabook.Print.PrintPoint a, Marabook.Print.PrintPoint b) { return b.Level.CompareTo(a.Level); });
+                _printPoints = points;
+                _printStatus.Text = "Contrôlé à " + DateTime.Now.ToString("HH:mm") + " — " + texts.Count + " écrit" + (texts.Count > 1 ? "s" : "");
+                RebuildPrintList();
+            }
+            finally
+            {
+                _printRunning = false;
+                _printRun.IsEnabled = true;
+            }
+        }
+
+        private void RebuildPrintList()
+        {
+            _printList.Children.Clear();
+            if (_printPoints == null || _item == null) return;
+            var open = new List<Marabook.Print.PrintPoint>();
+            var dismissed = new List<Marabook.Print.PrintPoint>();
+            foreach (var point in _printPoints)
+                (Marabook.Print.PrintCheck.IsDismissed(_item, point) ? dismissed : open).Add(point);
+            if (open.Count == 0)
+            {
+                var none = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
+                var check = Icons.Make("check-square-bold", 14, Chrome.Ok) as Control;
+                if (check != null) { check.Margin = new Thickness(0, 3, 8, 0); DockPanel.SetDock(check, Dock.Left); none.Children.Add(check); }
+                none.Children.Add(new TextBlock { Text = dismissed.Count == 0 ? "Rien à signaler." : "Rien d'autre à signaler.", Foreground = Chrome.Ink });
+                _printList.Children.Add(none);
+            }
+            foreach (var point in open) _printList.Children.Add(PrintRow(point, false));
+            if (dismissed.Count > 0)
+            {
+                var toggle = Buttons.Text((_printShowDismissed ? "Masquer" : "Voir") + " les " + (dismissed.Count > 1 ? dismissed.Count + " points écartés" : "points écartés (1)"),
+                    "Les points écartés le restent pour ce livre, d'un contrôle à l'autre", Buttons.Compact, Buttons.Look.Calm);
+                toggle.HorizontalAlignment = HorizontalAlignment.Left;
+                toggle.Margin = new Thickness(0, 8, 0, 2);
+                toggle.Click += delegate { _printShowDismissed = !_printShowDismissed; RebuildPrintList(); };
+                _printList.Children.Add(toggle);
+                if (_printShowDismissed)
+                    foreach (var point in dismissed) _printList.Children.Add(PrintRow(point, true));
+            }
+        }
+
+        private Control PrintRow(Marabook.Print.PrintPoint point, bool dismissed)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4), Tag = "print-" + point.Kind, Opacity = dismissed ? 0.7 : 1 };
+            var icon = Alerts.Make(14, point.Level == Marabook.Print.PrintCheck.Fault ? AlertLevel.Blocking
+                : point.Level == Marabook.Print.PrintCheck.Verify ? AlertLevel.Check : AlertLevel.Info);
+            if (icon != null)
+            {
+                icon.VerticalAlignment = VerticalAlignment.Top;
+                icon.Margin = new Thickness(0, 3, 8, 0);
+                DockPanel.SetDock(icon, Dock.Left);
+                row.Children.Add(icon);
+            }
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 0, 0, 0) };
+            DockPanel.SetDock(actions, Dock.Right);
+            if (point.Item != null)
+            {
+                var go = Buttons.Text("Y aller", "Ouvre l'écrit à l'endroit concerné", Buttons.Compact, Buttons.Look.Outline);
+                go.Tag = "Y aller";
+                go.Click += delegate
+                {
+                    var handler = OpenParagraphRequested;
+                    if (handler != null) handler(point.Item, Math.Max(0, point.Paragraph));
+                };
+                actions.Children.Add(go);
+            }
+            var set = Buttons.Text(dismissed ? "Rétablir" : "Écarter", dismissed ? "Remet ce point dans la liste" : "Ce point ne sera plus signalé pour ce livre", Buttons.Compact, Buttons.Look.Calm);
+            set.Margin = new Thickness(6, 0, 0, 0);
+            set.Tag = dismissed ? "Rétablir" : "Écarter";
+            set.Click += delegate
+            {
+                if (dismissed) Marabook.Print.PrintCheck.Restore(_item, point);
+                else Marabook.Print.PrintCheck.Dismiss(_item, point);
+                var handler = PrintDismissedChanged;
+                if (handler != null) handler();
+                RebuildPrintList();
+            };
+            actions.Children.Add(set);
+            row.Children.Add(actions);
+            var lines = new StackPanel();
+            var head = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Chrome.Ink };
+            head.Inlines.Add(new Avalonia.Controls.Documents.Run(Marabook.Print.PrintCheck.LevelLabel(point.Level) + " — ") { FontWeight = FontWeight.SemiBold });
+            head.Inlines.Add(new Avalonia.Controls.Documents.Run(point.Text));
+            lines.Children.Add(head);
+            if (!string.IsNullOrEmpty(point.Advice))
+                lines.Children.Add(new TextBlock { Text = point.Advice, Foreground = Chrome.SoftText, FontSize = 11, TextWrapping = TextWrapping.Wrap });
+            row.Children.Add(lines);
+            return row;
+        }
+
+        // — Sonde (lot 9).
+        internal List<Marabook.Print.PrintPoint> PrintPointsForProbe { get { return _printPoints; } }
+        internal bool PrintRunningForProbe { get { return _printRunning; } }
+        internal int PrintRowsForProbe()
+        {
+            var count = 0;
+            foreach (var child in _printList.Children)
+            {
+                var row = child as DockPanel;
+                if (row != null && (row.Tag as string ?? "").StartsWith("print-", StringComparison.Ordinal)) count++;
+            }
+            return count;
+        }
+        internal bool PrintClickForProbe(string kind, string label)
+        {
+            foreach (var child in _printList.Children)
+            {
+                var row = child as DockPanel;
+                if (row == null || (row.Tag as string) != "print-" + kind) continue;
+                foreach (var part in row.Children)
+                {
+                    var actions = part as StackPanel;
+                    if (actions == null || actions.Orientation != Orientation.Horizontal) continue;
+                    foreach (var action in actions.Children)
+                    {
+                        var button = action as Button;
+                        if (button != null && (button.Tag as string) == label)
+                        {
+                            button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        internal void PrintShowDismissedForProbe() { _printShowDismissed = true; RebuildPrintList(); }
 
         public void Load(BinderItem book, Project project, Func<BinderItem, int> pageCounter)
         {
+            if (_item != book)
+            {
+                // Un autre livre : le contrôle d'avant ne le concerne pas.
+                _printPoints = null;
+                _printList.Children.Clear();
+                _printStatus.Text = "Pas encore contrôlé.";
+            }
             _item = book;
             _project = project;
             _pageCounter = pageCounter;
             if (book != null && book.Book == null) book.Book = new BookInfo();
         }
 
-        public void Clear() { _item = null; }
+        public void Clear() { _item = null; _printPoints = null; _printList.Children.Clear(); _printStatus.Text = ""; }
 
         /// <summary>Recalcule la check-list (à l'affichage de l'onglet). Les Tailles
         /// sont parties en tête de l'onglet Statistiques (29/12, Rémi).</summary>

@@ -73,6 +73,13 @@ namespace Marabook.App
         public event Action<BinderItem> PublishRequested;        // « Publier… »
         public event Action<BinderItem> EpubRequested;           // « Créer un EPUB… » (22/09)
         public event Action StylesChanged;                       // l'onglet Styles a édité la feuille
+        public event Action<BinderItem, int> OpenParagraphRequested; // le contrôle avant impression : « Y aller » (2.2.0)
+        /// <summary>La mise en pages d'un écrit pour le contrôle avant impression (2.2.0, lot 9).</summary>
+        public Func<BinderItem, Marabook.Print.Composition> ComposeText
+        {
+            get { return _publication.ComposeText; }
+            set { _publication.ComposeText = value; }
+        }
 
         public BookView()
         {
@@ -162,6 +169,9 @@ namespace Marabook.App
             _tabs.Items.Add(_statsTab);
 
             _publication = new BookPublicationTab();
+            _publication.OpenParagraphRequested += delegate(BinderItem text, int paragraph)
+            { var h = OpenParagraphRequested; if (h != null) h(text, paragraph); };
+            _publication.PrintDismissedChanged += delegate { var h = Changed; if (h != null) h(); };
             _publication.PublishRequested += delegate(BinderItem book)
             { var h = PublishRequested; if (h != null) h(book); };
             _publication.EpubRequested += delegate(BinderItem book)

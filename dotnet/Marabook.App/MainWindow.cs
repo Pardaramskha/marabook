@@ -1095,6 +1095,13 @@ namespace Marabook.App
 
             _bookView = new BookView { IsVisible = false };
             _bookView.PageCounter = PageCountOf; // filtres du corkboard du livre
+            // Le contrôle avant impression (2.2.0, lot 9) : la même mise en pages que le compte des pages.
+            _bookView.ComposeText = delegate(BinderItem text)
+            {
+                return Print.Composer.Compose(Links.Strip(text.Document), _project.Styles.EffectiveFor(text),
+                    BookInfo.CountingPageFor(text, _project), _project, new AvaloniaFontEngine());
+            };
+            _bookView.OpenParagraphRequested += OpenAtParagraph;
             _bookView.ChapterOddEnd = ChapterOddEnd; // la pastille d'enchaînement des tuiles (18/10)
             _bookView.LimitExceeded = LimitExceeded; // le liseré rouge d'une limite dépassée (1.1.0)
             _bookView.Navigate += delegate(BinderItem item) { _binder.SelectItem(item.Id); };
