@@ -102,6 +102,7 @@ namespace Marabook.App
         private DispatcherTimer _deferredTimer; // les réponses différées de la grammaire, une passe par battement (29/11)
         private const int DeferredPassMs = 400, ScrollRestMs = 250;
         private long _lastScrollTick;
+        private bool _scrolledSinceBeat; // la page a défilé depuis le dernier battement des réponses différées
         private int _deferredPasses;
         private Correction.SpellChecker _spellChecker; // null sans dictionnaire
         private readonly Correction.RepetitionChecker _repetitionChecker = new Correction.RepetitionChecker();
@@ -320,7 +321,12 @@ namespace Marabook.App
             _deferredTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(DeferredPassMs) };
             _deferredTimer.Tick += delegate
             {
-                if (Environment.TickCount64 - _lastScrollTick < ScrollRestMs) return; // au prochain battement
+                // La molette se pose quand un battement ENTIER passe sans défilement. L'horloge seule ne suffit
+                // pas : un cran qui gèle l'interface plus de 250 ms (machine lente, gros écrit) laissait croire
+                // à un repos, et la passe tombait au milieu du défilement, sur une machine déjà à la peine.
+                var scrolled = _scrolledSinceBeat;
+                _scrolledSinceBeat = false;
+                if (scrolled || Environment.TickCount64 - _lastScrollTick < ScrollRestMs) return; // au prochain battement
                 _deferredTimer.Stop();
                 _deferredRepaintQueued = false;
                 _deferredPasses++;
@@ -2099,7 +2105,7 @@ namespace Marabook.App
             centerHost.Children.Add(_rulerV);
             centerHost.Children.Add(_rulerH);
             BuildFloating(centerHost); // « Retour en haut » et « Annoter » (02/12)
-            _composed.ScrollChanged += delegate { _lastScrollTick = Environment.TickCount64; UpdateRulers(); SyncTopFloat(); };
+            _composed.ScrollChanged += delegate { _lastScrollTick = Environment.TickCount64; _scrolledSinceBeat = true; UpdateRulers(); SyncTopFloat(); };
             _composed.PanShiftChanged += delegate { UpdateRulers(); SyncCentreFloat(); }; // la page tirée dans le vide (11/12)
             Children.Add(centerHost); // last child fills the remaining space
 
