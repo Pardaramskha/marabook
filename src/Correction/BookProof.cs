@@ -79,6 +79,14 @@ namespace Marabook.Correction
             lock (_gate) _cache.Remove(itemId ?? "");
         }
 
+        /// <summary>Des alertes n'ont plus lieu d'être (leurs mots viennent d'être enseignés) : le cache les
+        /// oublie, sans relire le livre.</summary>
+        public void Forget(Predicate<BookAlert> gone)
+        {
+            lock (_gate)
+                foreach (var entry in _cache.Values) entry.Alerts.RemoveAll(gone);
+        }
+
         /// <summary>L'écrit est-il déjà lu sous cette empreinte ?</summary>
         public bool Has(string itemId, string stamp)
         {
@@ -178,17 +186,21 @@ namespace Marabook.Correction
             host.Owner = text;
             host.ItemIgnored = text.ItemIgnored ?? new List<string>();
             host.ItemHere = text.ItemHere ?? new List<ProofSpot>();
-            host.InvalidateCache();
+            // Le cache du pilote va par CONTENU de paragraphe : il sert d'un écrit à l'autre (les écartés se
+            // filtrent après lui). Chaque passe recueille ce qui est arrivé et relance ce qui manque.
             var findings = host.Run(text.Document, styles);
             var waited = 0;
-            // Deux minutes au plus par écrit : un pont muet ne bloque pas le livre.
-            while (host.PendingDeferred > 0 && waited < 120000)
+            // Cinq minutes au plus par écrit : un pont muet ne bloque pas le livre.
+            while (host.PendingDeferred > 0 && waited < 300000)
             {
-                if (token.IsCancellationRequested) { host.CancelDeferred(); return null; }
-                Thread.Sleep(15);
-                waited += 15;
+                while (host.PendingDeferred > 0 && waited < 300000)
+                {
+                    if (token.IsCancellationRequested) { host.CancelDeferred(); return null; }
+                    Thread.Sleep(10);
+                    waited += 10;
+                }
+                findings = host.Run(text.Document, styles);
             }
-            if (waited > 0) findings = host.Run(text.Document, styles);
             if (host.PendingDeferred > 0) host.CancelDeferred();
             var alerts = new List<BookAlert>();
             var flats = new Dictionary<int, string>();
@@ -408,7 +420,7 @@ namespace Marabook.Correction
                 var same = true;
                 foreach (var alert in group.Alerts)
                     if (!string.Equals(alert.Text, first.Text, StringComparison.OrdinalIgnoreCase)) { same = false; break; }
-                var named = titleOf != null ? titleOf(first.Finding) : null;
+                var named = titleOf != null ? titleOf(first.Finding) : ProofGroups.RuleTitle(first.Finding.RuleId);
                 if (first.Finding.Category == FindingCategory.Spelling && first.Text.Length > 0) group.Title = first.Text;
                 else if (!string.IsNullOrEmpty(named)) group.Title = named;
                 else if (same && first.Text.Length > 0 && first.Text.Length <= 40) group.Title = first.Text;

@@ -1052,12 +1052,12 @@ namespace Marabook.App
                 "Un compte rendu de l'écrit ouvert, en mots simples : longueur des phrases, "
                 + "rythme, dialogue, variété des mots, tics, paragraphes à revoir");
             report.Click += delegate { ShowStyleReport(); };
-            // « Écartés » (2.2.0, lot 2) : ce que le correcteur tait — ici, dans cet écrit, dans le projet — et de
-            // quoi le remettre. Le bouton quitte le panneau pour le ruban ; la page Correction le reprendra (lot 5).
+            // « Écartés » (2.2.0) : ce que le correcteur tait — ici, dans cet écrit, dans le projet — et de quoi le
+            // remettre. Le bouton ouvre la page Correction, onglet Écartés (lot 5).
             var dismissed = OneLine("list-dashes-bold", "Écartés",
                 "Ce que le correcteur ne relève plus — ici, dans cet écrit, dans le projet — et de quoi le remettre");
             dismissed.Tag = "corr-ignored";
-            dismissed.Click += async delegate { await ShowIgnoredList(); };
+            dismissed.Click += delegate { if (DismissedRequested != null) DismissedRequested(); };
             panel.Children.Add(Stacked(options, dismissed));
             panel.Children.Add(Stacked(report, new Border { Height = 1 }));
             return panel;
@@ -1107,6 +1107,7 @@ namespace Marabook.App
             _checkHost.CancelDeferred();
             if (_synonyms != null) _synonyms.Cancel();
             if (_grammarBridge != null) _grammarBridge.Dispose();
+            ShutdownBookProofing();
         }
 
         /// <summary>Les réglages de l'étage style (batch 44) → le vérificateur.</summary>
@@ -2356,10 +2357,8 @@ namespace Marabook.App
 
         // ============================================================ la liste des ignorés (01/12/2026)
 
-        private Task ShowIgnoredList()
-        {
-            return IgnoredListDialog.Show(Ui.OwnerOf(this), _item == null ? null : _item.Title, IgnoredEntries);
-        }
+        /// <summary>Ouvrir la page Correction sur ses « Écartés » (2.2.0, lot 5) : la coquille s'en charge.</summary>
+        public Action DismissedRequested;
 
         /// <summary>Le nom d'une règle ignorée : les trois indices de style ont le leur, une règle de
         /// grammaire n'a que son identifiant.</summary>
@@ -2380,76 +2379,6 @@ namespace Marabook.App
             if (project) NotifyEdited();
             if (settings) Settings.AppSettings.Save();
             RunCheck(); // filtré après cache : aucune invalidation
-        }
-
-        /// <summary>Tout ce qui est ignoré pour l'écrit ouvert, par portée — les lignes de la fenêtre.</summary>
-        internal List<IgnoredListDialog.Entry> IgnoredEntries()
-        {
-            var entries = new List<IgnoredListDialog.Entry>();
-            var host = _checkHost;
-            // — Ici : les signalements tus un à un dans cet écrit, enregistrés avec lui.
-            foreach (var spot in new List<ProofSpot>(host.ItemHere))
-            {
-                var spotRef = spot;
-                var shown = spot.Word.Length > 0 ? spot.Word : spot.Excerpt;
-                var at = _item != null ? spot.ParagraphIn(_item.Document) : -1;
-                entries.Add(new IgnoredListDialog.Entry
-                {
-                    Scope = IgnoredListDialog.ScopeHere,
-                    Label = "« " + shown + " »" + (at >= 0 ? " — paragraphe " + (at + 1) : ""),
-                    Detail = spot.Message,
-                    Restore = delegate { host.UnignoreSpot(spotRef); AfterRestore(true, false); }
-                });
-            }
-            // — Dans tout l'écrit : des mots, des règles (« règle:id »).
-            foreach (var key in new List<string>(host.ItemIgnored))
-            {
-                var keyRef = key;
-                var isRule = key.StartsWith(Correction.CheckerHost.RulePrefix, StringComparison.Ordinal);
-                entries.Add(new IgnoredListDialog.Entry
-                {
-                    Scope = IgnoredListDialog.ScopeItem,
-                    Label = isRule ? RuleName(key.Substring(Correction.CheckerHost.RulePrefix.Length)) : "« " + key + " »",
-                    Detail = isRule ? "Une règle" : "Un mot",
-                    Restore = delegate { host.UnignoreInItem(keyRef); AfterRestore(true, false); }
-                });
-            }
-            // — Dans tout le projet : des mots, puis des règles.
-            foreach (var word in new List<string>(host.ProjectIgnored))
-            {
-                var wordRef = word;
-                entries.Add(new IgnoredListDialog.Entry
-                {
-                    Scope = IgnoredListDialog.ScopeProject,
-                    Label = "« " + word + " »",
-                    Detail = "Un mot",
-                    Restore = delegate { host.UnignoreInProject(wordRef); AfterRestore(true, false); }
-                });
-            }
-            foreach (var rule in new List<string>(host.IgnoredRules))
-            {
-                var ruleRef = rule;
-                entries.Add(new IgnoredListDialog.Entry
-                {
-                    Scope = IgnoredListDialog.ScopeProject,
-                    Label = RuleName(rule),
-                    Detail = "Une règle",
-                    Restore = delegate { host.UnignoreRule(ruleRef); AfterRestore(true, false); }
-                });
-            }
-            // — Dans tous les projets.
-            foreach (var word in new List<string>(host.GlobalIgnored))
-            {
-                var wordRef = word;
-                entries.Add(new IgnoredListDialog.Entry
-                {
-                    Scope = IgnoredListDialog.ScopeEverywhere,
-                    Label = "« " + word + " »",
-                    Detail = "Un mot",
-                    Restore = delegate { host.UnignoreEverywhere(wordRef); AfterRestore(false, true); }
-                });
-            }
-            return entries;
         }
 
         /// <summary>Text undo/redo, claimed by the composed surface when it

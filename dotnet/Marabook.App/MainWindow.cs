@@ -3533,6 +3533,7 @@ namespace Marabook.App
             // L'accueil se ferme avec l'app (c'est sa seule autre sortie).
             if (_welcome != null) _welcome.Release();
             // Quitter n'attend jamais la correction différée (batch 29).
+            if (_correctionPage != null) _correctionPage.Stop(); // l'analyse du livre non plus (2.2.0)
             _editor.ShutdownProofing();
             EndRecovery(); // fermeture propre : témoin et secours retirés (18/09)
             ReleaseLock(); // le verrou du .plot aussi (1.0.3)
@@ -3770,7 +3771,7 @@ namespace Marabook.App
             if (IsReviewsItem(item))
                 return _reviewsView != null && _reviewsView.IsVisible;
             if (IsCorrectionItem(item))
-                return _correctionView != null && _correctionView.IsVisible;
+                return _correctionPage != null && _correctionPage.IsVisible;
             if (IsHelpItem(item))
                 return _helpView != null && _helpView.IsVisible;
             if (item.Kind == ItemKind.Text)
@@ -4084,7 +4085,7 @@ namespace Marabook.App
             _mediaView.IsVisible = false;
             if (_graphView != null) _graphView.IsVisible = false; // le graphe relationnel (1.1.0)
             if (_reviewsView != null) _reviewsView.IsVisible = false; // les Relectures (02/12)
-            if (_correctionView != null) _correctionView.IsVisible = false; // la Correction (2.2.0)
+            if (_correctionPage != null) _correctionPage.IsVisible = false; // la Correction (2.2.0)
             if (_helpView != null) _helpView.IsVisible = false; // le Centre d'aide (21/12)
             if (_atelierView != null && _atelierView.IsVisible) { _atelierView.IsVisible = false; AtelierHidden(); } // l'Atelier (2.0.0) ; quitté, son outil rend son PDF (22/11)
             _placeholder.IsVisible = false;

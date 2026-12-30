@@ -173,6 +173,9 @@ namespace Marabook.Correction
             { "style-dialogue", "Verbe de dialogue répété" }, { "familiar", "Familier" }, { "neologism", "Néologisme" }
         };
 
+        /// <summary>Le nom d'une règle pour l'auteur (celui du panneau), ou null si elle n'en a pas.</summary>
+        public static string RuleTitle(string ruleId) { return HomeTitle(RuleName(ruleId)); }
+
         /// <summary>Le nom d'une règle maison pour l'auteur, ou null.</summary>
         private static string HomeTitle(string ruleId)
         {

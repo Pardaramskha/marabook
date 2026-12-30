@@ -33,7 +33,7 @@ namespace Marabook.App
             Pair<RelationsEditorWindow>("fenetre-relations"), Pair<EncyclopediaExportDialog>("fenetre-encyclopedie"),
             Pair<ExportManagerDialog>("fenetre-export"), Pair<PreferencesDialog>("fenetre-preferences"),
             Pair<JournalDialog>("fenetre-journal"), Pair<SprintDialog>("fenetre-sprint"), Pair<DailyGoalDialog>("fenetre-objectif"),
-            Pair<LexiconEntryDialog>("fenetre-mot"), Pair<UnknownWordsDialog>("fenetre-mots-inconnus"),
+            Pair<LexiconEntryDialog>("fenetre-mot"),
             Pair<PlanEntryDialog>("fenetre-brique"),
             Pair<NewBookDialog>("fenetre-livre-nouveau"), Pair<BookOptionsDialog>("fenetre-livre-options"), Pair<HeaderFooterDialog>("fenetre-entete"),
             Pair<StylesDialog>("fenetre-styles"),

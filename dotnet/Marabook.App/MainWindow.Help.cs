@@ -499,11 +499,7 @@ namespace Marabook.App
                 case "dictionary":
                     if (!_dictionaryView.IsVisible) TutorialSelect(_project.Category(Project.KeyDictionary));
                     if (arg == "new") TutorialOpen(LexiconEntryDialog.OpenForTutorial(this, true));
-                    else if (arg == "unknown")
-                    {
-                        var engine = Correction.SpellDictionary.Default;
-                        if (engine != null) TutorialOpen(UnknownWordsDialog.OpenForTutorial(this, _project, engine));
-                    }
+                    else if (arg == "unknown") ShowCorrection(CorrectionPage.TabNames); // la revue des noms est une page (2.2.0)
                     break;
                 case "fenetre":
                     // Une fenêtre de paramétrage, montrée telle qu'elle s'ouvre (23/12, Rémi : les aides des fenêtres).

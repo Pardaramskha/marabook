@@ -335,7 +335,7 @@ namespace Marabook.App
         /// Sans eux, on mesure la préparation : macOS Intel passait de 20 à 75 ms par frappe, macOS arm64 de
         /// quelques millisecondes à 180 par image (essais à blanc du 30/12). Elles gardent donc l'ancien repos.
         /// tools/sonde.ps1 les joue seules, pour la même raison.</summary>
-        internal static readonly HashSet<string> MeasuringTargets = new HashSet<string> { "dette", "cartes", "panneau" };
+        internal static readonly HashSet<string> MeasuringTargets = new HashSet<string> { "dette", "cartes", "panneau", "correction-livre" };
         internal static bool Restful;
 
         private static MainWindow _frameSource;
