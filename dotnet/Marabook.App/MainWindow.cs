@@ -168,6 +168,17 @@ namespace Marabook.App
             _binderRebuildTimer.Start();
         }
 
+        /// <summary>Sonde (lot S, 30/12/2026) : la reconstruction de la Pile en attente se fait tout de suite.
+        /// Sans cela, un clic de la sonde sur une ligne de la Pile peut tomber sur une ligne que la minuterie
+        /// remplace l'instant d'après. Vrai si une reconstruction attendait.</summary>
+        internal bool FlushBinderRebuildForProbe()
+        {
+            if (_binderRebuildTimer == null || !_binderRebuildTimer.IsEnabled) return false;
+            _binderRebuildTimer.Stop();
+            if (_project != null && _binder != null) _binder.Rebuild();
+            return true;
+        }
+
         private MenuItem _editMenu;
         private MenuItem _undoMenu, _redoMenu, _darkMenu, _binderMenu, _inspectorMenu, _recentMenu, _rulersMenu;
         // La feuille de styles telle qu'elle était AVANT le changement en

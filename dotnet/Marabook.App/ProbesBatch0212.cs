@@ -31,6 +31,8 @@ namespace Marabook.App
             ProbeInput.Press(top, key, modifiers); // sûr en fenêtre visible comme sans écran (25/12)
         }
 
+        private static string _lastHit = "";
+
         private static bool HitsInside(TopLevel top, Control control, out Point center)
         {
             center = new Point();
@@ -38,6 +40,8 @@ namespace Marabook.App
             if (translated == null) return false;
             center = translated.Value;
             var hit = top.InputHitTest(center) as Visual;
+            // Ce qui a répondu à la place : dit dans le libellé d'un contrôle qui échoue (lot S, 30/12).
+            _lastHit = hit == null ? "rien" : hit.GetType().Name + ((hit as Control) != null && (hit as Control).Tag != null ? " « " + (hit as Control).Tag + " »" : "");
             return hit != null && (ReferenceEquals(hit, control) || control.IsVisualAncestorOf(hit));
         }
 
@@ -92,8 +96,12 @@ namespace Marabook.App
                 // La fenêtre de la sonde est plus étroite que la page : on amène son bord droit à l'écran.
                 composed.Offset = new Vector(Math.Max(0, composed.Extent.Width - composed.Viewport.Width), composed.Offset.Y);
                 for (var i = 0; i < 2; i++) await Settle();
+                // Un toast laissé par la cible d'avant (un export réussi) se pose sur ce bord : la sonde l'écarte.
+                // Avant le lot S, les 120 ms de chaque attente lui laissaient le temps de s'effacer tout seul.
+                shell.ClearToastsForProbe();
+                await Settle();
                 Point center;
-                Check(HitsInside(top, floating, out center), "le bouton est entier et reçoit la souris (la colonne lui garde sa place)");
+                Check(HitsInside(top, floating, out center), "le bouton est entier et reçoit la souris (la colonne lui garde sa place ; touché : " + _lastHit + ")");
                 Shot(shell.Editor, "lot0212-annoter-flottant.png");
                 var before = longText.Document.Annotations.Count;
                 await ProbeClick(top, center, MouseButton.Left);
@@ -251,7 +259,8 @@ namespace Marabook.App
                 for (var i = 0; i < 2; i++) await Settle();
                 Check(!topFloat.IsVisible, "encore dans la première page (600 px) : toujours pas");
                 composed.Offset = new Vector(composed.Offset.X, 5200);
-                for (var i = 0; i < 3; i++) await Settle();
+                // Le bouton MONTE du bord du bas : on attend qu'il soit arrivé, pas une durée (lot S, 30/12).
+                await ProbeUntil(delegate { return shell.Editor.TopFloatRestingForProbe; }, 3000);
                 Check(composed.Offset.Y > 5000 && topFloat.IsVisible, "plus bas que la première page : le bouton paraît");
                 Check("Retour en haut".Equals(ToolTip.GetTip(topFloat) as string) && ToolTip.GetPlacement(topFloat) == PlacementMode.Right, "infobulle « Retour en haut », posée à droite");
                 // Correctif du 02/12 : il MONTE du bord du bas, et son bouton remplit le cadre (survol entier).
@@ -285,7 +294,8 @@ namespace Marabook.App
                 await Dispatcher.UIThread.InvokeAsync(delegate { }, DispatcherPriority.Background);
                 var midway = composed.Offset.Y;
                 Check(midway < 5200 && (midway > 0 || !composed.ScrollingToTop), "le clic lance une remontée en douceur (à 160 ms : " + Math.Round(midway) + " px)");
-                for (var i = 0; i < 8; i++) await Settle();
+                // La remontée est une animation, et le bouton redescend sous le bord avant de s'effacer.
+                await ProbeUntil(delegate { return composed.Offset.Y < 1 && !composed.ScrollingToTop && !topFloat.IsVisible; }, 5000);
                 int caretParagraph, caretOffset;
                 composed.GetCaret(out caretParagraph, out caretOffset);
                 Check(composed.Offset.Y < 1 && !composed.ScrollingToTop, "elle finit tout en haut de la première page");
@@ -302,6 +312,7 @@ namespace Marabook.App
                 Check(leftAt > 3000, "l'écrit long est laissé loin dans le texte (" + Math.Round(leftAt) + " px, caret au paragraphe 151)");
                 shell.Binder.SelectItem(shortText.Id);
                 for (var i = 0; i < 6; i++) await Settle();
+                await ProbeUntil(delegate { return !topFloat.IsVisible; }, 3000); // il redescend, puis s'efface
                 Check(ReferenceEquals(shell.Editor.ItemForProbe, shortText) && composed.Offset.Y < 1, "un écrit jamais quitté s'ouvre en haut");
                 Check(longText.View != null && longText.View.Length == 5 && longText.View[0] == 150 && longText.View[1] == 14, "en le quittant, l'écrit long a retenu sa place"
                     + (longText.View == null ? "" : " (caret " + longText.View[0] + ":" + longText.View[1] + ", haut " + longText.View[2] + ":" + longText.View[3] + ", " + longText.View[4] + " px)"));
