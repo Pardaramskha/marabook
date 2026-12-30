@@ -37,7 +37,7 @@ namespace Marabook.App
             Pair<PlanEntryDialog>("fenetre-brique"),
             Pair<NewBookDialog>("fenetre-livre-nouveau"), Pair<BookOptionsDialog>("fenetre-livre-options"), Pair<HeaderFooterDialog>("fenetre-entete"),
             Pair<StylesDialog>("fenetre-styles"),
-            Pair<ProofOptionsDialog>("fenetre-correcteur"), Pair<TypographyOptionsDialog>("fenetre-typographie"),
+            Pair<TypographyOptionsDialog>("fenetre-typographie"),
             Pair<ConjugatorDialog>("fenetre-conjugueur"),
             Pair<SendReviewDialog>("fenetre-envoi-relecture"), Pair<ReviewWindow>("fenetre-relecture")
         };

@@ -190,7 +190,7 @@ namespace Marabook.App
                 var panel = editor.CorrectionPanel;
                 var tagged = panel.GetVisualDescendants().OfType<Control>().Where(delegate(Control c) { return c.Tag is string; }).ToList();
                 Check(editor.FindingCount >= 3, "l'écrit garni relève tezte, fôte et Varenh (" + editor.FindingCount + ")");
-                Check(tagged.Exists(delegate(Control c) { return (string)c.Tag == "corr-options"; }), "un bouton « Options des relevés » en tête du panneau");
+                Check(tagged.Exists(delegate(Control c) { return (string)c.Tag == "corr-options"; }), "un bouton « Réglages de correction » en tête du panneau");
                 Check(!panel.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>().Any(delegate(Avalonia.Controls.Primitives.ToggleButton b) { return (b.Content as string) == "Orthographe"; }), "…plus de bascules de catégorie");
                 var papers = tagged.Count(delegate(Control c) { return (string)c.Tag == "corr-paper"; });
                 Check(papers >= 1, "chaque catégorie relevée a son papier (" + papers + ")");

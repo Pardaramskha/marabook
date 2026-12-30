@@ -761,7 +761,8 @@ namespace Marabook.App
             panel.Children.Add(VerticalRuleTall());
             var options = BigSquare("gear-six-bold", "Options",
                 "Préréglage (Imprimerie nationale, souple, minimal) et règles de la passe typographique");
-            options.Click += delegate { TypographyOptionsDialog.Ask(Ui.OwnerOf(this)); };
+            // Les réglages de frappe valent dès la validation (2.2.0) : avant, ils attendaient le prochain rafraîchissement du correcteur.
+            options.Click += async delegate { if (await TypographyOptionsDialog.Ask(Ui.OwnerOf(this))) RefreshProofing(); };
             panel.Children.Add(options);
             // L'approche et les lignes lâches (29/10, Rémi) : déplacées ici
             // depuis Texte et Mise en page ; masquables par le profil
@@ -999,7 +1000,7 @@ namespace Marabook.App
             var panel = TabPanel();
             var proofToggle = BigSquareToggle("text-a-underline-bold", "Vérifier",
                 "Vérification continue du texte — orthographe, grammaire, "
-                + "typographie et style selon les Options du correcteur");
+                + "typographie et style selon les réglages de correction");
             proofToggle.IsChecked = Settings.AppSettings.ProofEnabled;
             proofToggle.Click += delegate
             {
@@ -1041,13 +1042,11 @@ namespace Marabook.App
             panel.Children.Add(Stacked(_corrDetailsBtn, noProof));
             panel.Children.Add(VerticalRuleTall());
 
-            var options = OneLine("gear-six-bold", "Options du correcteur",
-                "Ce que le correcteur relève : orthographe, grammaire, "
-                + "typographie, style — cochez, décochez");
-            options.Click += async delegate
-            {
-                if (await ProofOptionsDialog.Ask(Ui.OwnerOf(this))) RefreshProofing();
-            };
+            // 2.2.0 : un seul endroit pour régler la correction — la page, plus de fenêtre.
+            var options = OneLine("gear-six-bold", "Réglages de correction",
+                "Ce que Marabook relève, et à quel niveau : faute, à vérifier, style — ouvre la page des réglages");
+            options.Tag = "corr-ribbon-settings";
+            options.Click += delegate { if (CorrectionSettingsRequested != null) CorrectionSettingsRequested(); };
             var report = OneLine("exam-bold", "Bilan de style",
                 "Un compte rendu de l'écrit ouvert, en mots simples : longueur des phrases, "
                 + "rythme, dialogue, variété des mots, tics, paragraphes à revoir");
@@ -1123,15 +1122,12 @@ namespace Marabook.App
                 FontWeight = FontWeight.SemiBold,
                 Margin = new Thickness(0, 0, 0, 6)
             });
-            var options = Buttons.IconText("gear-six-bold", "Options des relevés",
+            var options = Buttons.IconText("gear-six-bold", "Réglages de correction",
                 null,
                 Buttons.Compact, Buttons.Look.Outline);
             options.Tag = "corr-options";
             options.HorizontalAlignment = HorizontalAlignment.Left;
-            options.Click += async delegate
-            {
-                if (await ProofOptionsDialog.Ask(Ui.OwnerOf(this))) RefreshProofing();
-            };
+            options.Click += delegate { if (CorrectionSettingsRequested != null) CorrectionSettingsRequested(); };
             // « Liste des ignorés » (01/12/2026, Rémi) : à côté des options, tout ce que le correcteur
             // tait pour cet écrit — et de quoi le réactiver. La rangée passe à la ligne dans un rail étroit.
             var ignoredList = Buttons.IconText("list-dashes-bold", "Liste des ignorés",
@@ -1343,6 +1339,9 @@ namespace Marabook.App
                 : _project != null ? _project.Lexicon : null;
             _grammarBridge.SetLexicon(Correction.Grammalecte.PersonalLexicon.Build(projectWords, Settings.AppSettings.Lexicon));
         }
+
+        /// <summary>Ouvrir la page des réglages de correction (2.2.0) : la coquille s'en charge.</summary>
+        public Action CorrectionSettingsRequested;
 
         public void RefreshProofing()
         {
