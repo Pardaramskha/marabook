@@ -22,6 +22,7 @@ namespace Marabook.Tests
             YesNo(t);
             Checker(t);
             Vocatives(t);
+            StyleLevel(t);
             OneFaultOneAlert(t);
             Speed(t);
         }
@@ -255,6 +256,24 @@ namespace Marabook.Tests
                 document.Paragraphs.Add(paragraph);
             }
             return document;
+        }
+
+        /// <summary>Le niveau « style » et l'exception « hors-dialogue » (30/12).</summary>
+        private static void StyleLevel(Harness t)
+        {
+            var list = Locutions.Default;
+            var found = list.Find("Il lui lança un regard concerné.");
+            t.Check(found.Count == 1 && found[0].RuleId == "tour-inquiet" && found[0].Category == FindingCategory.Style && found[0].Severity == FindingSeverity.Hint,
+                "un calque est une alerte de style, sous une règle « tour-… »");
+            t.Check(found.Count == 1 && ProofProfile.FamilyOf(found[0]) == ProofFamily.StyleMarks && new ProofProfile().LevelOf(found[0]) == ProofLevel.Style,
+                "…dans la famille du style, jamais en Faute");
+            t.Check(Locutions.RuleLabel("tour-inquiet") != null, "…et elle a un nom");
+            t.Equal(1, list.Find("Il avait quitté le port il y a dix ans de cela.").Count, "« il y a dix ans de cela » dans le récit");
+            t.Equal(0, list.Find("— Je l'ai vu il y a dix ans de cela.").Count, "…pas dans une réplique au tiret");
+            t.Equal(0, list.Find("Elle dit : «\u00A0Je l'ai vu il y a dix ans de cela.\u00A0»").Count, "…ni entre guillemets");
+            t.Equal(1, list.Find("«\u00A0Viens\u00A0», dit-elle. Il était parti il y a dix ans de cela.").Count, "…mais après le guillemet fermant, oui");
+            var odd = Locutions.Parse(new[] { "chat perché\tchat-perché\tExemple.\t\tbizarre" });
+            t.Check(odd.Entries.Count == 0 && odd.Errors.Count == 1 && odd.Errors[0].Contains("style"), "un niveau inconnu est refusé, et le message nomme les trois niveaux");
         }
 
         /// <summary>La virgule d'apostrophe (30/12) : vingt phrases justes d'abord, puis les fautives.</summary>

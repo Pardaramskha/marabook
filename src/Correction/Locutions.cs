@@ -16,6 +16,8 @@ namespace Marabook.Correction
         public string Right = "";
         public string Why = "";
         public bool Doubtful;       // « à vérifier » : discutée par les dictionnaires, ou affaire de sens
+        public bool Style;          // « style » (30/12) : un calque, un pléonasme — jamais une faute ; règle « tour-… »
+        internal bool NarrationOnly; // « hors-dialogue » : un personnage parle comme il veut
         public int Line;
 
         internal readonly List<Regex> Patterns = new List<Regex>();
@@ -61,12 +63,30 @@ namespace Marabook.Correction
 
         /// <summary>Le nom d'une règle de locution ou de petit signe, pour le panneau et le clic droit ;
         /// null si la règle n'est pas d'ici.</summary>
+        public const string StylePrefix = "tour-";
+
+        /// <summary>Ce passage est-il dans un dialogue : une réplique au tiret, ou entre guillemets ?</summary>
+        private static bool InDialogue(string text, int index)
+        {
+            // Une réplique au tiret est un dialogue d'un bout à l'autre ; un paragraphe ouvert par un guillemet
+            // ne l'est que jusqu'à son fermant (« Viens », dit-elle. Puis le récit reprend).
+            var head = text.TrimStart();
+            if (head.Length > 0 && (head[0] == '—' || head[0] == '–')) return true;
+            var depth = 0;
+            for (var i = 0; i < index && i < text.Length; i++)
+            {
+                if (text[i] == '«' || text[i] == '\u201C') depth++;
+                else if ((text[i] == '»' || text[i] == '\u201D') && depth > 0) depth--;
+            }
+            return depth > 0;
+        }
+
         public static string RuleLabel(string ruleId)
         {
             if (string.IsNullOrEmpty(ruleId)) return null;
             var sign = SmallSigns.Label(ruleId);
             if (sign != null) return sign;
-            if (!ruleId.StartsWith("locution-", StringComparison.Ordinal)) return null;
+            if (!ruleId.StartsWith("locution-", StringComparison.Ordinal) && !ruleId.StartsWith(StylePrefix, StringComparison.Ordinal)) return null;
             foreach (var entry in Default.Entries)
                 if (entry.Id == ruleId) return "Locution : « " + Regex.Replace(Regex.Replace(entry.Right, @"\{\d+\}", "…"), @"^(?:… )+", "") + " »";
             return null;
@@ -98,7 +118,8 @@ namespace Marabook.Correction
             if (entry.Wrong.Length == 0 || entry.Right.Length == 0) { error = "forme fautive ou forme juste vide"; return null; }
             var level = cells.Length > 4 ? cells[4].Trim().ToLowerInvariant() : "";
             if (level == "à vérifier" || level == "a verifier" || level == "vérifier") entry.Doubtful = true;
-            else if (level.Length > 0 && level != "faute") { error = "niveau inconnu « " + cells[4].Trim() + " » (faute, ou à vérifier)"; return null; }
+            else if (level == "style") entry.Style = true;
+            else if (level.Length > 0 && level != "faute") { error = "niveau inconnu « " + cells[4].Trim() + " » (faute, à vérifier, ou style)"; return null; }
 
             foreach (var raw in entry.Wrong.Split(new[] { " / " }, StringSplitOptions.RemoveEmptyEntries))
             {
@@ -124,6 +145,7 @@ namespace Marabook.Correction
                 {
                     var item = raw.Trim();
                     if (item.Length == 0) continue;
+                    if (item == "hors-dialogue") { entry.NarrationOnly = true; continue; }
                     if (item.StartsWith("si-avant:", StringComparison.Ordinal))
                     {
                         var words = item.Substring("si-avant:".Length).Trim();
@@ -140,6 +162,8 @@ namespace Marabook.Correction
             // Une forme juste faite de rangs seuls (« {1} {2} ») : le nom vient de la forme fautive.
             if (entry.Id == "locution-") entry.Id = "locution-" + Slug(entry.Wrong.Split(new[] { " / " }, StringSplitOptions.None)[0].Replace("|", " "));
             if (entry.Id == "locution-") { error = "rien ne donne de nom à la règle"; return null; }
+            // Une tournure de style ne porte pas le préfixe des fautes : elle va à la famille du style.
+            if (entry.Style) entry.Id = StylePrefix + entry.Id.Substring("locution-".Length);
             return entry;
         }
 
@@ -263,6 +287,7 @@ namespace Marabook.Correction
                     foreach (Match match in entry.Patterns[v].Matches(text))
                     {
                         if (Excepted(entry, normal, match)) continue;
+                        if (entry.NarrationOnly && InDialogue(text, match.Index)) continue;
                         var corrected = Regex.Replace(entry.Right, @"\{(\d+)\}", delegate(Match reference)
                         {
                             return match.Groups[int.Parse(reference.Groups[1].Value, CultureInfo.InvariantCulture)].Value;
@@ -271,8 +296,8 @@ namespace Marabook.Correction
                         if (corrected == match.Value) continue;
                         var finding = new Finding
                         {
-                            Start = match.Index, Length = match.Length, Category = FindingCategory.Grammar,
-                            Severity = FindingSeverity.Warning, RuleId = entry.Id, CheckerId = LocutionChecker.CheckerId,
+                            Start = match.Index, Length = match.Length, Category = entry.Style ? FindingCategory.Style : FindingCategory.Grammar,
+                            Severity = entry.Style ? FindingSeverity.Hint : FindingSeverity.Warning, RuleId = entry.Id, CheckerId = LocutionChecker.CheckerId,
                             Message = "« " + match.Value + " » : " + corrected,
                             Detail = entry.Why.Length > 0 ? entry.Why : "On écrit « " + corrected + " ».",
                             Doubtful = entry.Doubtful

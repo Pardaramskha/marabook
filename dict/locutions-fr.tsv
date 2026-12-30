@@ -14,7 +14,9 @@
 #   - un bout de phrase : s'il se trouve près de la locution (trente signes), rien n'est relevé ;
 #   - « si-avant: mont*|descend* » : la locution n'est relevée que si l'un de ces mots la précède, dans la
 #     phrase, à six mots au plus.
-# Le niveau : « faute », ou « à vérifier » pour une forme discutée par les dictionnaires ou affaire de sens.
+#   - « hors-dialogue » : rien n'est relevé dans une réplique au tiret ni entre guillemets.
+# Le niveau : « faute », ou « à vérifier » pour une forme discutée par les dictionnaires ou affaire de sens,
+# ou « style » pour un calque ou un pléonasme : jamais une faute, la règle s'appelle alors « tour-… ».
 # Une ligne illisible est ignorée et signalée ; les autres servent. L'identifiant de la règle se tire de la
 # forme juste : « locution-nez-a-nez » ; si elle n'a aucun mot à elle, de la forme fautive.
 nez-à-nez	nez à nez	« Nez à nez » s'écrit sans traits d'union.		faute
@@ -229,3 +231,41 @@ en flagrant délis / en flagrants délits / en flagrant délie	en flagrant déli
 le|son|mon|ton|leur|notre|votre|du|au|un|ce bien être	{1} bien-être	Le nom « bien-être » prend un trait d'union.		faute
 le|son|mon|ton|leur|notre|votre|du|au|un|ce mal être	{1} mal-être	Le nom « mal-être » prend un trait d'union.		faute
 pour|de ça part	{1} sa part	« Pour sa part », « de sa part » : le possessif.		faute
+# --- style : calques de l'anglais, pléonasmes, tours
+regard|air|visage|ton|œil concerné	{1} inquiet	« Concerné » au sens d'inquiet est un calque de l'anglais « concerned ».		style
+mine|voix|expression concernée	{1} inquiète	« Concernée » au sens d'inquiète est un calque de l'anglais « concerned ».		style
+support moral|indéfectible|inconditionnel|sans	soutien {2}	« Support » pour « soutien » est un calque de l'anglais ; le support est ce qui porte un objet.		style
+son|ton|mon|leur|notre|votre support moral|indéfectible|inconditionnel|et	{1} soutien {3}	« Support » pour « soutien » est un calque de l'anglais.		style
+^ définitivement,	assurément,	En tête de phrase, « définitivement » pour « assurément » est un calque de l'anglais « definitely ».		style
+capable de pouvoir	capable de	Pléonasme : être capable, c'est déjà pouvoir.		style
+capables de pouvoir	capables de	Pléonasme : être capable, c'est déjà pouvoir.		style
+mélange mixte	mélange	Pléonasme : un mélange est mixte par nature.		style
+mélanges mixtes	mélanges	Pléonasme : un mélange est mixte par nature.		style
+il y a deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|quarante|cinquante|cent|mille|quelques|plusieurs ans|années|mois|jours|semaines|siècles|heures|minutes|nuits|saisons|hivers|étés de cela	{4} {5} plus tôt	Dans un récit au passé, « il y a… de cela » se compte depuis aujourd'hui ; « plus tôt », « auparavant » se comptent depuis le moment du récit.	hors-dialogue	style
+il y a un an|mois|siècle|jour de cela	un {5} plus tôt	Dans un récit au passé, « il y a… de cela » se compte depuis aujourd'hui ; « plus tôt » se compte depuis le moment du récit.	hors-dialogue	style
+il y a une semaine|heure|année|minute de cela	une {5} plus tôt	Dans un récit au passé, « il y a… de cela » se compte depuis aujourd'hui ; « plus tôt » se compte depuis le moment du récit.	hors-dialogue	style
+ferma l'écart	combla l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermait l'écart	comblait l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermer l'écart	combler l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermé l'écart	comblé l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+ferme l'écart	comble l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermèrent l'écart	comblèrent l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermaient l'écart	comblaient l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+prit place lors|durant|pendant|demain|hier|aujourd'hui	eut lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prenait place lors|durant|pendant|demain|hier|aujourd'hui	avait lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prendra place lors|durant|pendant|demain|hier|aujourd'hui	aura lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prendrait place lors|durant|pendant|demain|hier|aujourd'hui	aurait lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prirent place lors|durant|pendant|demain|hier|aujourd'hui	eurent lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prenaient place lors|durant|pendant|demain|hier|aujourd'hui	avaient lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prend place lors|durant|pendant|demain|hier|aujourd'hui	a lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prennent place lors|durant|pendant|demain|hier|aujourd'hui	ont lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+remmener	ramener	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmena	ramena	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenait	ramenait	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmené	ramené	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenée	ramenée	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenés	ramenés	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmène	ramène	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmènera	ramènera	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenèrent	ramenèrent	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenant	ramenant	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
