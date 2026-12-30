@@ -594,6 +594,7 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
 
 * (23) Le contrôle avant impression
   * Dans un Livre, l'onglet **Publication** porte, sous la check-list, le **contrôle avant impression**. « Contrôler le livre » le met en pages et relève un titre resté seul en bas de page, une page vide, un mot coupé entre deux pages, un numéro sur une page sans folio et les mentions légales à revoir.
+  * Il relève aussi ce qui se voit à l'impression : une ligne aux espaces quatre fois trop larges, une fin de paragraphe réduite à un bout de mot, un ornement resté seul en bas de page, un numéro ou un titre courant sur une page blanche, une dernière page de moins de trois lignes, un nombre de pages qui n'est pas un multiple de quatre, une page de titre dans une autre police que le corps, une image codée en couleur, des espaces fines et insécables mêlées dans les guillemets. Tous sont « À vérifier » : à vous de dire si c'est voulu.
   * « Y aller » ouvre l'écrit au bon endroit. « Écarter » retire un point de la liste pour ce livre. Le contrôle prévient : il n'empêche jamais d'exporter.
 
 # Les relectures

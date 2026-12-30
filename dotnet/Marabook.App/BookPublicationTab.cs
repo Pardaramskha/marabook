@@ -89,7 +89,10 @@ namespace Marabook.App
             var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 6) };
             _printRun = Buttons.IconText("magnifying-glass-bold", "Contrôler le livre",
                 "Met le livre en pages et relève ce que rien d'autre ne signale : titre seul en bas de page, page vide, mot coupé entre deux pages, "
-                + "numéro sur une page sans folio, mentions légales. Le contrôle prévient ; il n'empêche jamais d'exporter", Buttons.Bar, Buttons.Look.Outline);
+                + "numéro sur une page sans folio, mentions légales ; et aussi ligne aux espaces trop larges, fin de paragraphe réduite à un bout de mot, "
+                + "ornement seul en bas de page, numéro ou titre courant sur une page blanche, dernière page de moins de trois lignes, nombre de pages "
+                + "qui n'est pas un multiple de quatre, police des pages de titre, image en couleur, espaces mêlées dans les guillemets. "
+                + "Le contrôle prévient ; il n'empêche jamais d'exporter", Buttons.Bar, Buttons.Look.Outline);
             _printRun.Click += delegate { RunPrintCheck(); };
             bar.Children.Add(_printRun);
             _printStatus = new TextBlock { Foreground = Chrome.SoftText, FontSize = 11, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), TextWrapping = TextWrapping.Wrap };
@@ -111,6 +114,7 @@ namespace Marabook.App
             _printRunning = true;
             _printRun.IsEnabled = false;
             var points = new List<Marabook.Print.PrintPoint>();
+            var pages = new Dictionary<string, int>(StringComparer.Ordinal);
             try
             {
                 for (var i = 0; i < texts.Count; i++)
@@ -118,9 +122,10 @@ namespace Marabook.App
                     _printStatus.Text = "Contrôle… écrit " + (i + 1) + " sur " + texts.Count;
                     await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(delegate { }, Avalonia.Threading.DispatcherPriority.Background);
                     if (_item != book) return; // un autre livre a pris la place
-                    points.AddRange(Marabook.Print.PrintCheck.RunText(texts[i], _project, ComposeText));
+                    points.AddRange(Marabook.Print.PrintCheck.RunText(texts[i], _project, ComposeText, pages));
                 }
                 points.AddRange(Marabook.Print.PrintCheck.ScanLegal(book, texts));
+                points.AddRange(Marabook.Print.PrintCheck.ScanBook(book, _project, texts, pages));
                 points.Sort(delegate(Marabook.Print.PrintPoint a, Marabook.Print.PrintPoint b) { return b.Level.CompareTo(a.Level); });
                 _printPoints = points;
                 _printStatus.Text = "Contrôlé à " + DateTime.Now.ToString("HH:mm") + " — " + texts.Count + " écrit" + (texts.Count > 1 ? "s" : "");

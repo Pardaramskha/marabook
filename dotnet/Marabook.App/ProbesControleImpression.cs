@@ -41,6 +41,16 @@ namespace Marabook.App
                 var points = publication.PrintPointsForProbe ?? new List<PrintPoint>();
                 Check(points.Any(delegate(PrintPoint p) { return p.Kind == PrintCheck.EmptyPage && p.Item == digue && p.Page == 2; }), "la page vide au milieu de l'écrit est relevée, page 2");
                 Check(points.Any(delegate(PrintPoint p) { return p.Kind == PrintCheck.Folio && p.Item == titre && p.Level == PrintCheck.Fault; }), "le numéro sur la page « sans folio » est relevé comme une faute");
+                // 30/12 : les contrôles de mise en pages — la page vide de l'écrit porte son numéro.
+                var blank = points.FirstOrDefault(delegate(PrintPoint p) { return p.Kind == PrintCheck.BlankDecor && p.Item == digue; });
+                Check(blank != null && blank.Level == PrintCheck.Verify && blank.Page == 2, "le numéro imprimé sur la page blanche est relevé, « À vérifier », page 2");
+                var late = points.Count(delegate(PrintPoint p)
+                {
+                    return p.Kind == PrintCheck.LooseLine || p.Kind == PrintCheck.Runt || p.Kind == PrintCheck.LoneOrnament || p.Kind == PrintCheck.BlankDecor || p.Kind == PrintCheck.ShortEnd
+                        || p.Kind == PrintCheck.Sheets || p.Kind == PrintCheck.TitleFont || p.Kind == PrintCheck.ColorImage || p.Kind == PrintCheck.MixedSpaces;
+                });
+                Check(points.All(delegate(PrintPoint p) { return p.Kind != PrintCheck.LooseLine && p.Kind != PrintCheck.Sheets && p.Kind != PrintCheck.BlankDecor || p.Level == PrintCheck.Verify; }),
+                    "les contrôles du 30/12 ne sont jamais des fautes (" + late + " points)");
                 Check(points.Any(delegate(PrintPoint p) { return p.Kind == PrintCheck.Legal && p.Text.Contains("clé de contrôle"); }) && points.Any(delegate(PrintPoint p) { return p.Text.Contains("Imprimerie Exemple"); }),
                     "l'ISBN à la clé fausse et le texte d'exemple resté en place sont relevés");
                 Check(points.Count > 1 && points[0].Level == PrintCheck.Fault && points[points.Count - 1].Level <= points[0].Level && publication.PrintRowsForProbe() == points.Count,
