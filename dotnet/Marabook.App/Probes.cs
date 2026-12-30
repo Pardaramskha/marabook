@@ -329,6 +329,24 @@ namespace Marabook.App
             await Settle();
         }
 
+        /// <summary>Ce que coûte UN repos sur cette machine, sans rien à faire : la médiane de cinq. Une mesure
+        /// de frappe chronomètre « dix frappes et dix repos » puis retranche les repos ; retrancher 120 ms
+        /// d'office comptait pour de la frappe ce que l'horloge de la machine ajoute à chaque repos (macOS de
+        /// la CI : 100 ms « par touche » panneau fermé, contre 19 sous Windows). Jamais moins de 120 ms : la
+        /// mesure n'est jamais plus sévère qu'avant.</summary>
+        internal static async Task<double> RestCost()
+        {
+            var samples = new List<double>();
+            for (var i = 0; i < 5; i++)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                await Rest();
+                samples.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            samples.Sort();
+            return Math.Max(120, samples[2]);
+        }
+
         /// <summary>Les cibles qui mesurent une durée (frappe dans un gros écrit, image du globe animé) : leurs
         /// seuils ont été réglés quand chaque Settle() valait 120 ms de temps mort, et toute leur préparation
         /// (ouverture d'un écrit de 250 pages, pagination, capture du jour) finissait pendant ces temps morts.

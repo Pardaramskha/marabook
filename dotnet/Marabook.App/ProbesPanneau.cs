@@ -239,10 +239,11 @@ namespace Marabook.App
                 shell.SetRightPanelPublic(RightPanel.None);
                 await Settle();
                 composed.PlaceCaretForProbe(0, 3);
+                var restCost = await RestCost(); // le repos réel de cette machine, retranché plus bas
                 watch.Restart();
                 for (var i = 0; i < 10; i++) { composed.TypeText("a"); await Rest(); }
                 watch.Stop();
-                var closedStroke = (watch.ElapsedMilliseconds - 10 * 120) / 10.0;
+                var closedStroke = Math.Max(0, (watch.ElapsedMilliseconds - 10 * restCost) / 10.0);
                 for (var i = 0; i < 10; i++) composed.Undo();
                 shell.SetRightPanelPublic(RightPanel.Correction);
                 await Settle();
@@ -250,12 +251,15 @@ namespace Marabook.App
                 editor.OpenGroupForProbe(editor.GroupingForProbe.At(ProofLevel.Fault)[0], 0);
                 await Settle();
                 composed.PlaceCaretForProbe(0, 3);
+                restCost = await RestCost();
                 watch.Restart();
                 for (var i = 0; i < 10; i++) { composed.TypeText("a"); await Rest(); }
                 watch.Stop();
-                var perStroke = (watch.ElapsedMilliseconds - 10 * 120) / 10.0;
+                var perStroke = Math.Max(0, (watch.ElapsedMilliseconds - 10 * restCost) / 10.0);
                 Console.WriteLine("  [panneau] frappe sur 2 500 alertes : " + closedStroke.ToString("0") + " ms par touche panneau fermé, " + perStroke.ToString("0") + " ms panneau ouvert sur une fiche (repos déduit)");
-                Check(perStroke < 60, "la frappe reste sous 60 ms par touche, panneau ouvert sur 2 500 alertes (" + perStroke.ToString("0") + " ms ; fermé : " + closedStroke.ToString("0") + " ms)");
+                // Même règle que pour l'analyse du livre : sur une machine qui dépasse déjà 60 ms panneau fermé, le
+                // panneau ouvert ne doit pas ralentir la frappe de plus de 10 %.
+                Check(perStroke < 60 || (closedStroke >= 60 && perStroke <= closedStroke * 1.10), "la frappe reste sous 60 ms par touche, panneau ouvert sur 2 500 alertes (" + perStroke.ToString("0") + " ms ; fermé : " + closedStroke.ToString("0") + " ms)");
                 await ProbeUntil(delegate { return editor.FindingCount >= 2500; }, 10000);
                 Check(editor.PanelOpenKeyForProbe != null && PanelTagged(editor, "corr-open").Count == 1, "taper dans un paragraphe dont la fiche est ouverte ne la referme pas");
                 for (var i = 0; i < 10; i++) composed.Undo();
