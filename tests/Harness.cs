@@ -198,6 +198,7 @@ namespace Marabook.Tests
                 UniverseLockTests.Run,    // C112 — 2.0.0 : l'Univers se déverrouille à cinq personnages (26/12)
                 ProofProfileTests.Run,    // C115 — 2.2.0 : le profil de correction — niveaux, familles, conflits, reprise des options, .plot (30/12)
                 ProofGroupsTests.Run,     // C116 — 2.2.0 : le regroupement du panneau — par mot, par règle, noms inconnus, corriger les N (30/12)
+                BookProofTests.Run,       // C119 — 2.2.0 : l'analyse du livre — cache par écrit, annulation, noms inconnus, voisins (30/12)
                 LocutionsTests.Run,       // C118 — 2.2.0 : les locutions (dict/locutions-fr.tsv) et les petits signes (30/12)
                 DialogueProofTests.Run,   // C117 — 2.2.0 : les dialogues à la norme de la maison — incise, guillemets, dernière réplique, deux-points (30/12)
                 BenchTests.Run,           // C114 — 2.2.0 : le banc d'essai du correcteur — banc public, banc privé qui ne dit que des nombres (30/12)
