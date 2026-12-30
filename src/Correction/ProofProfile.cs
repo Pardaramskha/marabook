@@ -192,6 +192,7 @@ namespace Marabook.Correction
             var level = Level(family);
             if (level == ProofLevel.Fault && family == ProofFamily.Grammar
                 && (finding.Suggestions == null || finding.Suggestions.Count != 1)) return ProofLevel.Verify;
+            if (level == ProofLevel.Fault && finding.Doubtful) return ProofLevel.Verify;
             return level;
         }
 

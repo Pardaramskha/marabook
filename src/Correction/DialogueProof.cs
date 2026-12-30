@@ -677,8 +677,9 @@ namespace Marabook.Correction
                 {
                     ParagraphIndex = issue.Paragraph, Start = issue.Start, Length = issue.Length,
                     Category = FindingCategory.Typography, Severity = FindingSeverity.Warning,
-                    Message = issue.Message, Detail = issue.Detail, RuleId = issue.Rule, CheckerId = Id,
-                    Word = texts[issue.Paragraph].Substring(issue.Start, issue.Length)
+                    // Pas de « mot » : écarter une alerte de dialogue « dans cet écrit » tait sa RÈGLE, jamais
+                    // une virgule ou un guillemet partout.
+                    Message = issue.Message, Detail = issue.Detail, RuleId = issue.Rule, CheckerId = Id
                 };
                 finding.Suggestions.Add(issue.Replacement);
                 if (issue.RelatedParagraph >= 0)

@@ -178,7 +178,7 @@ namespace Marabook.Correction
         {
             string home;
             if (HomeTitles.TryGetValue(ruleId ?? "", out home)) return home;
-            return DialogueProof.Label(ruleId);
+            return DialogueProof.Label(ruleId) ?? Locutions.RuleLabel(ruleId);
         }
 
         /// <summary>Le titre d'un groupe : le mot pour l'orthographe ; pour une règle, le passage visé quand il

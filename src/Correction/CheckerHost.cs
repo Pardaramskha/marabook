@@ -169,6 +169,7 @@ namespace Marabook.Correction
                 }
                 kept.Add(finding);
             }
+            DropDoubles(kept);
             // Tri TOTAL (batch 27, lot 0.4) : List.Sort est un introsort
             // INSTABLE — deux signalements au même (paragraphe, offset), cas
             // normal en typographie, s'ordonnaient arbitrairement. Le
@@ -186,6 +187,33 @@ namespace Marabook.Correction
                 return a.Length.CompareTo(b.Length);
             });
             return kept;
+        }
+
+        /// <summary>UNE FAUTE, UNE ALERTE (2.2.0, lot 4). Quand une règle de Marabook à correction exacte
+        /// (locution, petit signe, dialogue) et une autre alerte — Grammalecte, l'orthographe — tombent sur le
+        /// même passage, celle de Marabook l'emporte : elle nomme la faute et porte sa correction. Décidé ici,
+        /// après les filtres : une règle de Marabook que l'auteur a tue laisse parler l'autre.</summary>
+        internal static void DropDoubles(List<Finding> findings)
+        {
+            var home = new List<Finding>();
+            foreach (var finding in findings)
+                if (IsHomeExact(finding)) home.Add(finding);
+            if (home.Count == 0) return;
+            findings.RemoveAll(delegate(Finding other)
+            {
+                if (IsHomeExact(other)) return false;
+                if (other.CheckerId != "grammar" && other.CheckerId != "spelling") return false;
+                foreach (var mine in home)
+                    if (mine.ParagraphIndex == other.ParagraphIndex && other.Start < mine.End && mine.Start < other.End) return true;
+                return false;
+            });
+        }
+
+        private static bool IsHomeExact(Finding finding)
+        {
+            var rule = finding.RuleId ?? "";
+            return rule.StartsWith("locution-", StringComparison.Ordinal) || rule.StartsWith("signe-", StringComparison.Ordinal)
+                || rule.StartsWith("dialogue-", StringComparison.Ordinal);
         }
 
         /// <summary>La passe d'un vérificateur LOCAL sous cache : seuls les

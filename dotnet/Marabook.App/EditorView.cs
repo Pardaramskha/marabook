@@ -109,6 +109,8 @@ namespace Marabook.App
         // les répétitions, les incises et le bilan (moteur d'orthographe).
         private readonly Correction.DialogueChecker _dialogueChecker = new Correction.DialogueChecker();
         // Les dialogues à la norme de la maison (2.2.0, lot 3) : guillemets, dernière réplique, deux-points.
+        // Les locutions et les petits signes (2.2.0, lot 4) : dict/locutions-fr.tsv, lu une fois.
+        private readonly Correction.LocutionChecker _locutionChecker = new Correction.LocutionChecker();
         private readonly Correction.DialogueProofChecker _dialogueProof = new Correction.DialogueProofChecker
         {
             Typography = delegate { return Settings.AppSettings.Typography; }
@@ -210,6 +212,7 @@ namespace Marabook.App
                 _checkHost.Add(_dialogueChecker);
             _dialogueProof.Norm = Settings.AppSettings.EffectiveCorrection.Quote;
             if (Settings.AppSettings.EffectiveCorrection.DialogueOn) _checkHost.Add(_dialogueProof);
+            if (Settings.AppSettings.EffectiveCorrection.LocutionsOn) _checkHost.Add(_locutionChecker);
             // L'orthographe (batch 27) : moteur Hunspell maison sur le
             // dictionnaire embarqué — absent du disque, le vérificateur se
             // retire sans bruit. Les suggestions sont servies À LA DEMANDE.
@@ -1300,6 +1303,7 @@ namespace Marabook.App
                 Settings.AppSettings.StyleEnabled && Settings.AppSettings.StyleDialogue);
             _dialogueProof.Norm = profile.Quote;
             SetCheckerPresent(_dialogueProof, profile.DialogueOn);
+            SetCheckerPresent(_locutionChecker, profile.LocutionsOn);
             _composed.LiveTypography = Settings.AppSettings.TypographyLiveEnabled
                 ? Settings.AppSettings.TypographyLive : null;
             _composed.AutoCapitalize = Settings.AppSettings.AutoCapitalize; // (24/10)
@@ -2365,6 +2369,7 @@ namespace Marabook.App
             if (ruleId == Correction.Grammalecte.StyleChecker.DullVerbRule) return "Verbes ternes";
             if (ruleId == Correction.DialogueChecker.Rule) return "Verbes de dialogue";
             if (Correction.DialogueProof.Label(ruleId) != null) return Correction.DialogueProof.Label(ruleId);
+            if (Correction.Locutions.RuleLabel(ruleId) != null) return Correction.Locutions.RuleLabel(ruleId);
             if (ruleId == "spelling") return "Orthographe";
             return "Règle « " + ruleId + " »";
         }

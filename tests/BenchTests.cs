@@ -116,7 +116,8 @@ namespace Marabook.Tests
                     var seen = seenAt[i] ?? new List<string>();
                     var label = "banc public : « " + sentences[i][0] + " » → " + expected + " (relevé : " + (seen.Count == 0 ? "rien" : string.Join(", ", seen)) + ")";
                     if (expected == "rien") t.Check(seen.Count == 0, label);
-                    else if (!chain.Grammar && expected != "spelling" && expected != "familiar" && expected != "neologism" && !expected.StartsWith("dialogue-", StringComparison.Ordinal)) continue;
+                    else if (!chain.Grammar && expected != "spelling" && expected != "familiar" && expected != "neologism" && !expected.StartsWith("dialogue-", StringComparison.Ordinal)
+                        && !expected.StartsWith("locution-", StringComparison.Ordinal) && !expected.StartsWith("signe-", StringComparison.Ordinal)) continue;
                     else t.Check(seen.Contains(expected), label);
                 }
             }

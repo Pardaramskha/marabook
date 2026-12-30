@@ -104,3 +104,351 @@ Le chien dormait toujours sous la table.	rien
 — Jamais ! Ricana-t-il.	dialogue-capitale-incise	la capitale d'incise ne dépend pas de la norme
 — Jamais ! ricana-t-il.	rien
 @norme	avant
+@norme	aucune
+#
+# ---- Les locutions (2.2.0, lot 4) : pour chaque ligne de dict/locutions-fr.tsv, la phrase fautive puis la phrase juste.
+Ils se retrouvèrent nez-à-nez devant la boulangerie.	locution-nez-a-nez
+Ils se retrouvèrent nez à nez devant la boulangerie.	rien
+Le brouillard se levait petit-à-petit sur la vallée.	locution-petit-a-petit
+Le brouillard se levait petit à petit sur la vallée.	rien
+La salle se vidait peu-à-peu.	locution-peu-a-peu
+La salle se vidait peu à peu.	rien
+Elle avançait pas-à-pas dans le couloir.	locution-pas-a-pas
+Elle avançait pas à pas dans le couloir.	rien
+Ils parlèrent tour-à-tour devant le conseil.	locution-tour-a-tour
+Ils parlèrent tour à tour devant le conseil.	rien
+Les deux sœurs marchaient côte-à-côte.	locution-cote-a-cote
+Les deux sœurs marchaient côte à côte.	rien
+Ils dormaient dos-à-dos sous la tente.	locution-dos-a-dos
+Ils dormaient dos à dos sous la tente.	rien
+Il posa les planches bout-à-bout.	locution-bout-a-bout
+Il posa les planches bout à bout.	rien
+Elle compta les œufs un-à-un.	locution-un-a-un
+Elle compta les œufs un à un.	rien
+Elle éteignit les lampes une-à-une.	locution-une-a-une
+Elle éteignit les lampes une à une.	rien
+Le chien aboya tout-à-coup.	locution-tout-a-coup
+Le chien aboya tout à coup.	rien
+Elle était tout-à-fait certaine de sa réponse.	locution-tout-a-fait
+Elle était tout à fait certaine de sa réponse.	rien
+Je passerai te voir tout-à-l'heure.	locution-tout-a-l-heure
+Je passerai te voir tout à l'heure.	rien
+Viens ici tout-de-suite.	locution-tout-de-suite
+Viens ici tout de suite.	rien
+Elle rangeait les livres au fur-et-à-mesure.	locution-au-fur-et-a-mesure
+Elle rangeait les livres au fur et à mesure.	rien
+Il est resté parce-que la pluie tombait.	locution-parce-que
+Il est resté parce que la pluie tombait.	rien
+Le pain était bon ; par-contre, le fromage manquait.	locution-par-contre
+Le pain était bon ; par contre, le fromage manquait.	rien
+Elle viendra, bien-sûr, avec ses enfants.	locution-bien-sur
+Elle viendra, bien sûr, avec ses enfants.	rien
+Le chat dormait juste en-dessous.	locution-en-dessous
+Le chat dormait juste en dessous.	rien
+Il vivait en-dehors du village.	locution-en-dehors
+Il vivait en dehors du village.	rien
+La mairie se trouve juste en-face.	locution-en-face
+La mairie se trouve juste en face.	rien
+Elle avait oublié quelque-chose dans la voiture.	locution-quelque-chose
+Elle avait oublié quelque chose dans la voiture.	rien
+Le chat sauta par dessus la barrière.	locution-par-dessus
+Le chat sauta par-dessus la barrière.	rien
+Il glissa la lettre par dessous la porte.	locution-par-dessous
+Il glissa la lettre par-dessous la porte.	rien
+Un nuage passait au dessus du clocher.	locution-au-dessus
+Un nuage passait au-dessus du clocher.	rien
+La rivière coulait au dessous du pont.	locution-au-dessous
+La rivière coulait au-dessous du pont.	rien
+La route continuait au delà des collines.	locution-au-dela
+La route continuait au-delà des collines.	rien
+Elle posa son sac là dessus.	locution-la-dessus
+Elle posa son sac là-dessus.	rien
+Il fait trop chaud là dedans.	locution-la-dedans
+Il fait trop chaud là-dedans.	rien
+Sa maison est là bas, près du moulin.	locution-la-bas
+Sa maison est là-bas, près du moulin.	rien
+Les enfants jouent là haut dans le grenier.	locution-la-haut
+Les enfants jouent là-haut dans le grenier.	rien
+Tout allait bien jusque là.	locution-jusque-la
+Tout allait bien jusque-là.	rien
+Reportez-vous au tableau ci dessus.	locution-ci-dessus
+Reportez-vous au tableau ci-dessus.	rien
+Vous trouverez la liste ci dessous.	locution-ci-dessous
+Vous trouverez la liste ci-dessous.	rien
+Il se montrait prudent vis à vis de ses voisins.	locution-vis-a-vis
+Il se montrait prudent vis-à-vis de ses voisins.	rien
+Elle arrivera demain, c'est à dire lundi.	locution-c-est-a-dire
+Elle arrivera demain, c'est-à-dire lundi.	rien
+Nous partirons après demain.	locution-apres-demain
+Nous partirons après-demain.	rien
+Il a neigé avant hier.	locution-avant-hier
+Il a neigé avant-hier.	rien
+Elle avait un rendez vous chez le dentiste.	locution-rendez-vous
+Elle avait un rendez-vous chez le dentiste.	rien
+La pluie avait cessé entre temps.	locution-entre-temps
+La pluie avait cessé entre-temps.	rien
+Il pleuvait beaucoup ce jour là.	locution-la
+Il pleuvait beaucoup ce jour-là.	rien
+Ils s'arrêtèrent à mi chemin pour boire.	locution-a-mi
+Ils s'arrêtèrent à mi-chemin pour boire.	rien
+Elle attendit une demi heure sous la pluie.	locution-demi
+Elle attendit une demi-heure sous la pluie.	rien
+Il accepta à contre cœur de les suivre.	locution-a-contrecoeur
+Il accepta à contrecœur de les suivre.	rien
+Elle répondit sur le champs.	locution-sur-le-champ
+Elle répondit sur-le-champ.	rien
+Son soit disant cousin ne revint jamais.	locution-soi-disant
+Son soi-disant cousin ne revint jamais.	rien
+Un long silence s'en suivit.	locution-s-en
+Un long silence s'ensuivit.	rien
+Elle levait les yeux de temps à autres.	locution-de-temps-a-autre
+Elle levait les yeux de temps à autre.	rien
+Des arbres poussaient de part et d'autres du chemin.	locution-de-part-et-d-autre
+Des arbres poussaient de part et d'autre du chemin.	rien
+Il vendait, entre autre, des outils anciens.	locution-entre-autres
+Il vendait, entre autres, des outils anciens.	rien
+Le projet coûte cher en terme de temps.	locution-en-termes-de
+Le projet coûte cher en termes de temps.	rien
+La lampe s'éteignit tout à coups.	locution-tout-a-coup
+La lampe s'éteignit tout à coup.	rien
+Elle relut à nouveaux la lettre.	locution-a-nouveau
+Elle relut à nouveau la lettre.	rien
+Il parlait sans arrêts depuis le matin.	locution-sans-arret
+Il parlait sans arrêt depuis le matin.	rien
+Elle viendra sans doutes demain.	locution-sans-doute
+Elle viendra sans doute demain.	rien
+Le voyage se passa sans encombres.	locution-sans-encombre
+Le voyage se passa sans encombre.	rien
+Il cherchait quelques chose dans le tiroir.	locution-quelque-chose
+Il cherchait quelque chose dans le tiroir.	rien
+Elle avait rangé la clé quelques part.	locution-quelque-part
+Elle avait rangé la clé quelque part.	rien
+On ne le trouvait nul part.	locution-nulle-part
+On ne le trouvait nulle part.	rien
+Il venait quelque fois le dimanche.	locution-quelquefois
+Il venait quelquefois le dimanche.	rien
+Elle sortait tout les matins à sept heures.	locution-tous-les
+Elle sortait tous les matins à sept heures.	rien
+Il connaissait tout ces chemins par cœur.	locution-tous-ces
+Il connaissait tous ces chemins par cœur.	rien
+Elle salua tous le monde en entrant.	locution-tout-le-monde
+Elle salua tout le monde en entrant.	rien
+Il pleuvait tous le temps cet hiver-là.	locution-tout-le-temps
+Il pleuvait tout le temps cet hiver-là.	rien
+Elle ferma toute les fenêtres.	locution-toutes-les
+Elle ferma toutes les fenêtres.	rien
+La voiture descendit la rue à tout allure.	locution-a-toute
+La voiture descendit la rue à toute allure.	rien
+Il viendra de tout façon.	locution-de-toute-facon
+Il viendra de toute façon.	rien
+Elle voulait partir à tous prix.	locution-a-tout-prix
+Elle voulait partir à tout prix.	rien
+Reviens toute de suite.	locution-tout-de-suite
+Reviens tout de suite.	rien
+Elle repassera toute à l'heure.	locution-tout-a-l-heure
+Elle repassera tout à l'heure.	rien
+Il cherchait des clients tout azimut.	locution-tous-azimuts
+Il cherchait des clients tous azimuts.	rien
+Le chiffre d'affaire a doublé cette année.	locution-d-affaires
+Le chiffre d'affaires a doublé cette année.	rien
+Elle hocha de la tête sans répondre.	locution-la-tete
+Elle hocha la tête sans répondre.	rien
+Il secoua de la tête en soupirant.	locution-la-tete
+Il secoua la tête en soupirant.	rien
+Elle haussa des épaules et sortit.	locution-les-epaules
+Elle haussa les épaules et sortit.	rien
+Le notaire fronça des sourcils en lisant.	locution-les-sourcils
+Le notaire fronça les sourcils en lisant.	rien
+Il monta les marches quatre par quatre.	locution-quatre-a-quatre
+Il monta les marches quatre à quatre.	rien
+Ce prêt devait pallier à ce retard.	locution-palli-a
+Ce prêt devait pallier ce retard.	rien
+Il sortit malgré que la pluie tombât.	locution-bien-que
+Il sortit bien que la pluie tombât.	rien
+Je viendrai si il fait beau.	locution-s
+Je viendrai s'il fait beau.	rien
+Je crois que il viendra demain.	locution-qu
+Je crois qu'il viendra demain.	rien
+Elle sourit lorsque il entra.	locution-lorsqu
+Elle sourit lorsqu'il entra.	rien
+Restons ici puisque il pleut.	locution-puisqu
+Restons ici puisqu'il pleut.	rien
+Elle marcha jusque à la rivière.	locution-jusqu-a
+Elle marcha jusqu'à la rivière.	rien
+Dans son fort intérieur, elle savait qu'il mentait.	locution-for-interieur
+Dans son for intérieur, elle savait qu'il mentait.	rien
+Elle travaillait d'avantage que son frère.	locution-davantage
+Elle travaillait davantage que son frère.	rien
+Le chevalier portait une cote de mailles.	locution-cotte-de-mailles
+Le chevalier portait une cotte de mailles.	rien
+Autant pour moi, je me suis trompé de porte.	locution-au-temps-pour-moi
+Au temps pour moi, je me suis trompé de porte.	rien
+Il viendra quelque soit le temps.	locution-quel-que
+Il viendra quel que soit le temps.	rien
+Et bien, nous partirons sans lui.	locution-eh
+Eh bien, nous partirons sans lui.	rien
+C'est peut être la meilleure solution.	locution-peut-etre
+C'est peut-être la meilleure solution.	rien
+Quand à moi, je préfère rester ici.	locution-quant-a
+Quant à moi, je préfère rester ici.	rien
+Tant qu'à moi, je préfère rester ici.	locution-quant-a
+Quant à lui, il préfère rester ici.	rien
+Elle est venue quant même.	locution-quand-meme
+Elle est venue quand même.	rien
+Il partirait quant bien même il pleuvrait.	locution-quand-bien-meme
+Il partirait quand bien même il pleuvrait.	rien
+Tu aurais pu comme même prévenir.	locution-quand-meme
+Tu aurais pu quand même prévenir.	rien
+Elle fait parti de la chorale du village.	locution-partie
+Elle fait partie de la chorale du village.	rien
+Le maire fut pris à parti par la foule.	locution-a-partie
+Le maire fut pris à partie par la foule.	rien
+Elle sut tirer partie de la situation.	locution-parti
+Elle sut tirer parti de la situation.	rien
+La question resta en suspend.	locution-en-suspens
+La question resta en suspens.	rien
+La chambre était sans dessus dessous.	locution-sens-dessus-dessous
+La chambre était sens dessus dessous.	rien
+Il s'amusait aux dépends de son frère.	locution-aux-depens
+Il s'amusait aux dépens de son frère.	rien
+On l'accusait à tord.	locution-a-tort
+On l'accusait à tort.	rien
+Elle avait tord de s'inquiéter.	locution-tort
+Elle avait tort de s'inquiéter.	rien
+En faite, personne ne l'avait vu.	locution-en-fait
+En fait, personne ne l'avait vu.	rien
+La décision est d'ors et déjà prise.	locution-d-ores-et-deja
+La décision est d'ores et déjà prise.	rien
+Tout le monde vint, hors mis le notaire.	locution-hormis
+Tout le monde vint, hormis le notaire.	rien
+Il ne viendra pas, temps pis.	locution-tant-pis
+Il ne viendra pas, tant pis.	rien
+Elle a réussi, temps mieux.	locution-tant-mieux
+Elle a réussi, tant mieux.	rien
+Il parlait en temps que maire.	locution-en-tant-que
+Il parlait en tant que maire.	rien
+Elle agita la main : à bien tôt !	locution-a-bientot
+Elle agita la main : à bientôt !	rien
+Il refusait de dire quoique ce soit.	locution-quoi-que-ce-soit
+Il refusait de dire quoi que ce soit.	rien
+Quoiqu'il en soit, nous partirons demain.	locution-quoi-qu-il-en-soit
+Quoi qu'il en soit, nous partirons demain.	rien
+Je resterai quoiqu'il arrive.	locution-quoi-qu-il-arrive
+Je resterai quoi qu'il arrive.	rien
+Cela va de soit, répondit-elle.	locution-va-de-soi
+Cela va de soi, répondit-elle.	rien
+Ce fut alors chacun pour soit.	locution-chacun-pour-soi
+Ce fut alors chacun pour soi.	rien
+Il aidait autant que faire ce peut.	locution-faire-se-peut
+Il aidait autant que faire se peut.	rien
+Il restait à peu prêt dix kilomètres.	locution-a-peu-pres
+Il restait à peu près dix kilomètres.	rien
+Elle habitait Lyon au paravant.	locution-auparavant
+Elle habitait Lyon auparavant.	rien
+La plus part des invités étaient partis.	locution-la-plupart
+La plupart des invités étaient partis.	rien
+Il les suivit de bon grès.	locution-de-gre
+Il les suivit de bon gré.	rien
+Elle signa de son plein grès.	locution-de-plein-gre
+Elle signa de son plein gré.	rien
+La barque dérivait au grès du courant.	locution-au-gre
+La barque dérivait au gré du courant.	rien
+Il travaillait au sain de la mairie.	locution-au-sein
+Il travaillait au sein de la mairie.	rien
+Elle chantait à tout bout de champs.	locution-a-tout-bout-de-champ
+Elle chantait à tout bout de champ.	rien
+Elle lut la lettre à haute voie.	locution-a-haute-voix
+Elle lut la lettre à haute voix.	rien
+Ils parlaient à voie basse dans le couloir.	locution-a-voix-basse
+Ils parlaient à voix basse dans le couloir.	rien
+Le projet fut mis sur une voix de garage.	locution-voie-de-garage
+Le projet fut mis sur une voie de garage.	rien
+Les travaux sont en bonne voix.	locution-en-bonne-voie
+Les travaux sont en bonne voie.	rien
+Elle était entrain de lire quand il entra.	locution-en-train-de
+Elle était en train de lire quand il entra.	rien
+Les draps séchaient à l'aire libre.	locution-a-l-air-libre
+Les draps séchaient à l'air libre.	rien
+Il avait l'aire fatigué ce matin.	locution-l-air
+Il avait l'air fatigué ce matin.	rien
+Elle vérifia la porte par acquis de conscience.	locution-par-acquit-de-conscience
+Elle vérifia la porte par acquit de conscience.	rien
+Il fallut vider la fosse sceptique.	locution-fosse-septique
+Il fallut vider la fosse septique.	rien
+Le clocher servait de point de repaire.	locution-de-repere
+Le clocher servait de point de repère.	rien
+La sorcière prépara un filtre d'amour.	locution-philtre-d-amour
+La sorcière prépara un philtre d'amour.	rien
+Ils marchaient cote à cote sur la plage.	locution-cote-a-cote
+Ils marchaient côte à côte sur la plage.	rien
+Elle habitait à coté de la gare.	locution-cote
+Elle habitait à côté de la gare.	rien
+Il resta à ses cotés toute la nuit.	locution-cotes
+Il resta à ses côtés toute la nuit.	rien
+Il gagnera à coup sur.	locution-a-coup-sur
+Il gagnera à coup sûr.	rien
+Bien sur que nous viendrons.	locution-bien-sur
+Bien sûr que nous viendrons.	rien
+Des fleurs poussaient ça et là.	locution-ca-et-la
+Des fleurs poussaient çà et là.	rien
+Et voila, tout est prêt.	locution-voila
+Et voilà, tout est prêt.	rien
+L'orage éclata sans crier garde.	locution-sans-crier-gare
+L'orage éclata sans crier gare.	rien
+Elle était en but aux moqueries.	locution-en-butte
+Elle était en butte aux moqueries.	rien
+En définitif, personne ne vint.	locution-en-definitive
+En définitive, personne ne vint.	rien
+Il faisait fit des conseils de sa mère.	locution-fi
+Il faisait fi des conseils de sa mère.	rien
+La fatigue va de paire avec le froid.	locution-de-pair
+La fatigue va de pair avec le froid.	rien
+C'était une cuisinière hors paire.	locution-hors-pair
+C'était une cuisinière hors pair.	rien
+Elle le vit enfin en chaire et en os.	locution-en-chair-et-en-os
+Elle le vit enfin en chair et en os.	rien
+Ce bruit lui donna la chaire de poule.	locution-chair-de-poule
+Ce bruit lui donna la chair de poule.	rien
+La fête eut lieu sous les hospices du maire.	locution-sous-les-auspices
+La fête eut lieu sous les auspices du maire.	rien
+Il avait laissé la porte ouverte à dessin.	locution-a-dessein
+Il avait laissé la porte ouverte à dessein.	rien
+Une tâche d'encre couvrait la page.	locution-tache
+Une tache d'encre couvrait la page.	rien
+Des tâches d'huile marquaient le sol.	locution-taches
+Des taches d'huile marquaient le sol.	rien
+#
+# ---- Les petits signes (2.2.0, lot 4).
+— Que voulez-vous ? demanda-telle.	signe-t-inversion	le « t » collé au pronom
+— Que voulez-vous ? demanda-t-elle.	rien
+— Assez, fit-t-il en se levant.	signe-t-inversion	pas de « t » après un verbe fini par t
+— Assez, fit-il en se levant.	rien
+Où va-il chercher tout cela ?	signe-t-inversion	le « t » oublié
+Où va-t-il chercher tout cela ?	rien
+A t'il seulement lu la lettre ?	signe-t-inversion	une apostrophe à la place du trait d'union
+A-t-il seulement lu la lettre ?	rien
+Va-t'en avant qu'il revienne.	rien	l'apostrophe de « t'en » est juste
+Elle sourit lorsque lorsqu'il entra dans la cuisine.	signe-liaison-doublee	le mot entier, puis élidé
+Elle sourit lorsqu'il entra dans la cuisine.	rien
+Je crois que qu'il dort encore.	signe-liaison-doublee
+Je crois qu'il dort encore.	rien
+Nous nous retrouverons demain devant la gare.	rien	« nous nous » est voulu
+Il a fallu faire faire un double de la clé.	rien	« faire faire » est voulu
+Quand pars tu pour Lisbonne ?	signe-trait-union	inversion sans trait d'union
+Quand pars-tu pour Lisbonne ?	rien
+Si tu pars tu verras la mer.	rien	le sujet est déjà dit
+Que fait il dans le jardin ?	signe-trait-union
+Que fait-il dans le jardin ?	rien
+Sers toi, il reste du gâteau.	signe-trait-union	impératif sans trait d'union
+Sers-toi, il reste du gâteau.	rien
+Voulez vous un peu de thé ?	signe-trait-union
+Voulez-vous un peu de thé ?	rien
+Entre toi et moi, rien n'a changé.	rien	« entre » est ici une préposition
+Est ce que le train est déjà parti ?	signe-trait-union
+Est-ce que le train est déjà parti ?	rien
+C'est-ce que je voulais vous dire.	signe-cest-ce-que	le trait d'union n'appartient qu'à la question
+C'est ce que je voulais vous dire.	rien
+— Oui je viendrai demain.	signe-virgule-oui-non
+— Oui, je viendrai demain.	rien
+— Non merci.	rien	« non merci » se passe de virgule
+— Si tu viens, apporte du pain.	rien	« si » ouvre une condition

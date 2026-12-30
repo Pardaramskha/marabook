@@ -84,6 +84,8 @@ namespace Marabook.Tests
             // Les dialogues, à la norme du profil d'office (guillemet avant l'incise).
             _dialogues = new DialogueProofChecker { Norm = ProofProfile.Roman().Quote };
             _host.Add(new Guard(this, _dialogues));
+            // Les locutions et les petits signes (lot 4).
+            _host.Add(new Guard(this, new LocutionChecker()));
             if (File.Exists(GrammalecteBridge.PythonPath) && File.Exists(GrammalecteBridge.ScriptPath))
             {
                 var checkers = new List<GrammarChecker>();
@@ -1051,8 +1053,17 @@ namespace Marabook.Tests
             "spelling", Neologisms.Rule, Familiar.Rule, "repetition", DialogueChecker.Rule, StyleChecker.AdverbRule, StyleChecker.DullVerbRule,
             // Les dialogues (lot 3).
             DialogueProof.RuleOpen, DialogueProof.RuleStray, DialogueProof.RuleNested, DialogueProof.RuleLast,
-            DialogueProof.RuleComma, DialogueProof.RuleColon, DialogueProof.RuleCapital, DialogueProof.RulePoint, DialogueProof.RuleEarly
+            DialogueProof.RuleComma, DialogueProof.RuleColon, DialogueProof.RuleCapital, DialogueProof.RulePoint, DialogueProof.RuleEarly,
+            // Les petits signes (lot 4).
+            SmallSigns.RuleEuphonic, SmallSigns.RuleDoubled, SmallSigns.RuleHyphen, SmallSigns.RuleCestCe, SmallSigns.RuleYesNo
         };
+
+        /// <summary>Les règles de locution (lot 4) portent le nom de leur forme juste, lu dans le fichier
+        /// LIVRÉ (dict/locutions-fr.tsv) : jamais un mot du texte.</summary>
+        static Bench()
+        {
+            foreach (var entry in Locutions.Default.Entries) HomeRules.Add(entry.Id);
+        }
 
         /// <summary>Le nom d'une règle tel que la console peut le montrer. Un identifiant bien formé ne
         /// suffit pas : un vérificateur fautif pourrait ranger là UN mot du texte. Passent les règles maison
