@@ -13,7 +13,7 @@ namespace Marabook.Tests
     /// correcteur, aucune de leurs clés n'est écrite — le fichier reste celui qu'un Marabook d'avant sait lire.</summary>
     public static class Compat22Tests
     {
-        private static readonly string[] NewKeys = { "\"notebook\"", "\"proofSeen\"", "\"coherenceKept\"", "\"printDismissed\"", "\"proofProfile\"" };
+        private static readonly string[] NewKeys = { "\"notebook\"", "\"proofSeen\"", "\"coherenceKept\"", "\"printDismissed\"", "\"proofProfile\"", "\"glossary\"" };
 
         public static void Run(Harness t)
         {
@@ -36,7 +36,15 @@ namespace Marabook.Tests
                 var again = PlotFile.Load(path);
                 var after = Count(again);
                 t.Check(after.Key == before.Key && after.Value == before.Value, "réenregistré puis rouvert : mêmes éléments, mêmes mots (" + after.Key + ", " + after.Value + ")");
-                t.Check(again.Notebook.Count == 0 && again.ProofSeen.Count == 0 && again.CoherenceKept.Count == 0, "…sans carnet, sans mémoire d'analyse, sans paire gardée");
+                t.Check(again.Notebook.Count == 0 && again.ProofSeen.Count == 0 && again.CoherenceKept.Count == 0 && again.Glossary.Count == 0, "…sans carnet, sans mémoire d'analyse, sans paire gardée, sans glossaire");
+                // Le glossaire du livre fait l'aller-retour, et sa clé n'est écrite que s'il sert.
+                again.Glossary.Add(new GlossaryEntry { Right = "détente", Wrong = "gâchette" });
+                PlotFile.Save(again, path);
+                var withGlossary = PlotFile.Load(path);
+                t.Check(withGlossary.Glossary.Count == 1 && withGlossary.Glossary[0].Right == "détente" && withGlossary.Glossary[0].Wrong == "gâchette" && Manifest(path).Contains("\"glossary\""),
+                    "le glossaire du livre s'enregistre et se relit");
+                withGlossary.Glossary.Clear();
+                PlotFile.Save(withGlossary, path);
                 var manifest = Manifest(path);
                 var written = new List<string>();
                 foreach (var key in NewKeys) if (manifest.Contains(key)) written.Add(key);

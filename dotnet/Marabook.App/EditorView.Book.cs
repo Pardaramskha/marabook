@@ -40,6 +40,11 @@ namespace Marabook.App
                 var bookNames = ProjectNames();
                 host.Add(new LocutionChecker { Names = delegate { return bookNames; } });
             }
+            if (profile.CoherenceOn && _project != null && _project.Glossary.Count > 0)
+            {
+                var glossary = new List<GlossaryEntry>(_project.Glossary);
+                host.Add(new GlossaryChecker { Entries = delegate { return glossary; } });
+            }
             var projectWords = _project != null ? new List<LexiconEntry>(_project.Lexicon) : new List<LexiconEntry>();
             var globalWords = new List<LexiconEntry>(Settings.AppSettings.Lexicon);
             if (_spellEngine != null)

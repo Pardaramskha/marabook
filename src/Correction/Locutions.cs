@@ -84,6 +84,7 @@ namespace Marabook.Correction
         public static string RuleLabel(string ruleId)
         {
             if (string.IsNullOrEmpty(ruleId)) return null;
+            if (ruleId == Glossary.Rule) return Glossary.RuleTitle;
             var sign = SmallSigns.Label(ruleId);
             if (sign != null) return sign;
             if (!ruleId.StartsWith("locution-", StringComparison.Ordinal) && !ruleId.StartsWith(StylePrefix, StringComparison.Ordinal)) return null;

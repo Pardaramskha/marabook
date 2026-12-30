@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using Marabook.Model;
 
 namespace Marabook.Correction
 {
@@ -84,6 +85,8 @@ namespace Marabook.Correction
             public ICollection<string> Sheets;
             /// <summary>Les paires que l'auteur a choisi de garder (CoherencePair.Key).</summary>
             public ICollection<string> Kept;
+            /// <summary>Le glossaire du livre : il tranche une paire avant la fiche et le nombre.</summary>
+            public IList<GlossaryEntry> Glossary;
         }
 
         private sealed class Occurrence
@@ -432,6 +435,16 @@ namespace Marabook.Correction
                     AddPair(FamilyName, x, y, x.All, y.All, sheets, pairs, seen);
                 }
 
+            // Le glossaire du livre l'emporte (30/12) : « détente, pas gâchette » donne son sens à la paire.
+            if (knowledge.Glossary != null && knowledge.Glossary.Count > 0)
+                foreach (var pair in pairs)
+                {
+                    if (pair.Family == FamilyReform) continue;
+                    var choice = Glossary.Choice(knowledge.Glossary, pair.Family, pair.A.Form, pair.B.Form);
+                    if (choice == 0) continue;
+                    if (choice < 0) { var swap = pair.A; pair.A = pair.B; pair.B = swap; }
+                    pair.Directed = true;
+                }
             pairs.RemoveAll(delegate(CoherencePair pair) { return knowledge.Kept != null && knowledge.Kept.Contains(pair.Key); });
             pairs.Sort(delegate(CoherencePair a, CoherencePair b)
             {

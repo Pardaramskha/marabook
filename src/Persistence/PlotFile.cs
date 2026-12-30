@@ -1115,6 +1115,14 @@ namespace Marabook.Persistence
             // Les paires gardées de la cohérence (2.2.0) : écrites seulement s'il y en a.
             if (project.CoherenceKept.Count > 0)
                 manifest["coherenceKept"] = new List<object>(project.CoherenceKept.ToArray());
+            // Le glossaire du livre (2.2.0) : écrit seulement s'il a des entrées.
+            if (project.Glossary.Count > 0)
+            {
+                var glossary = new List<object>();
+                foreach (var entry in project.Glossary)
+                    glossary.Add(new Dictionary<string, object> { { "ecrire", entry.Right ?? "" }, { "pas", entry.Wrong ?? "" } });
+                manifest["glossary"] = glossary;
+            }
             // Le carnet de corrections (2.2.0) : écrit seulement s'il a des lignes.
             if (project.Notebook.Count > 0)
             {
@@ -2013,6 +2021,14 @@ namespace Marabook.Persistence
                 if (coherenceKept != null)
                     foreach (var entry in coherenceKept)
                         if (entry is string && !project.CoherenceKept.Contains((string)entry)) project.CoherenceKept.Add((string)entry);
+                var glossary = Json.AsList(Json.Field(manifest, "glossary"));
+                if (glossary != null)
+                    foreach (var entry in glossary)
+                    {
+                        var right = Json.AsString(Json.Field(entry, "ecrire"));
+                        var wrong = Json.AsString(Json.Field(entry, "pas"));
+                        if (!string.IsNullOrEmpty(right) && !string.IsNullOrEmpty(wrong)) project.Glossary.Add(new GlossaryEntry { Right = right, Wrong = wrong });
+                    }
                 var ignoredRules = Json.AsList(Json.Field(manifest, "ignoredRules"));
                 if (ignoredRules != null)
                     foreach (var entry in ignoredRules)

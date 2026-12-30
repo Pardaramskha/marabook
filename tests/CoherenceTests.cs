@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Marabook.Correction;
+using Marabook.Model;
 
 namespace Marabook.Tests
 {
@@ -18,6 +19,62 @@ namespace Marabook.Tests
             Direction(t);
             Kept(t);
             Harmony(t);
+            GlossaryRules(t);
+        }
+
+        private static string Fixed(string text, params GlossaryEntry[] entries)
+        {
+            var findings = Glossary.Find(text, entries);
+            findings.Sort(delegate(Finding x, Finding y) { return y.Start.CompareTo(x.Start); });
+            foreach (var finding in findings) text = text.Substring(0, finding.Start) + finding.Suggestions[0] + text.Substring(finding.End);
+            return text;
+        }
+
+        /// <summary>Le glossaire du livre (30/12) : « détente, pas gâchette ».</summary>
+        private static void GlossaryRules(Harness t)
+        {
+            string error;
+            var entry = Glossary.Parse("détente, pas gâchette", out error);
+            t.Check(entry != null && entry.Right == "détente" && entry.Wrong == "gâchette" && error == null, "« détente, pas gâchette » se lit");
+            var quoted = Glossary.Parse("« détente », pas « gâchette ».", out error);
+            t.Check(quoted != null && quoted.Right == "détente" && quoted.Wrong == "gâchette", "…avec ses guillemets aussi");
+            var arrow = Glossary.Parse("gâchette → détente", out error);
+            t.Check(arrow != null && arrow.Right == "détente" && arrow.Wrong == "gâchette", "…et à la flèche");
+            t.Check(Glossary.Parse("détente", out error) == null && error != null, "un seul mot : refusé, et dit pourquoi");
+            t.Check(Glossary.Parse("détente, pas détente", out error) == null && error != null, "deux fois le même mot : refusé");
+            t.Check(Glossary.Parse("", out error) == null && Glossary.Parse(null, out error) == null, "une ligne vide : refusée");
+            if (entry == null) return;
+
+            // Ce qui ne doit rien donner.
+            var right = new[]
+            {
+                "Il pressa la détente.", "La détente était dure.", "Un moment de détente.", "Il n'y avait pas de gâchis.", "Elle gâcha tout.", "Le gâcheur de plâtre jura.",
+                "Il lâcha prise.", "Les détentes étaient dures.", "La porte grinça.", "Il visa, puis tira.", "Rien ne pressait.", "Le gâchis était complet.",
+                "Elle regarda l'arme.", "Le canon fumait encore.", "Il rechargea.", "Marthe baissa le fusil.", "Odalric ne dit rien.", "La culasse claqua.", "Il épaula.", "Le coup partit."
+            };
+            foreach (var sentence in right) t.Equal(0, Glossary.Find(sentence, new[] { entry }).Count, "glossaire, rien à dire : " + sentence);
+            t.Equal("Il pressa la détente.", Fixed("Il pressa la gâchette.", entry), "le mot écarté devient le mot voulu");
+            t.Equal("Les détentes étaient dures.", Fixed("Les gâchettes étaient dures.", entry), "…le pluriel suit");
+            t.Equal("Détente dure, pensa-t-il. DÉTENTE !", Fixed("Gâchette dure, pensa-t-il. GÂCHETTE !", entry), "…la capitale et les capitales aussi");
+            var found = Glossary.Find("Il pressa la gâchette.", new[] { entry });
+            t.Check(found.Count == 1 && found[0].RuleId == Glossary.Rule && ProofProfile.FamilyOf(found[0]) == ProofFamily.Coherence && ProofGroups.IsExact(found[0])
+                && Locutions.RuleLabel(found[0].RuleId) == "Glossaire du livre", "une règle « coherence-glossaire », de la famille Cohérence, que « Corriger les N » sait appliquer");
+            var two = new GlossaryEntry { Right = "au travers", Wrong = "à travers" };
+            t.Equal("Il passa au travers du bois.", Fixed("Il passa à travers du bois.", two), "une entrée en plusieurs mots");
+            var capital = new GlossaryEntry { Right = "Guerre", Wrong = "guerre" };
+            t.Equal("Il maudit la Guerre. La Guerre dura.", Fixed("Il maudit la guerre. La Guerre dura.", capital), "« Guerre, pas guerre » : la capitale seule compte");
+            var checker = new GlossaryChecker { Entries = delegate { return new List<GlossaryEntry> { entry }; } };
+            var paragraph = new TextParagraph();
+            paragraph.Runs.Add(new TextRun { Text = "Il pressa la gâchette." });
+            t.Equal(1, checker.CheckParagraph(paragraph, null).Count, "le vérificateur relève le mot écarté");
+            t.Equal(0, new GlossaryChecker().CheckParagraph(paragraph, null).Count, "sans glossaire, rien");
+
+            // Le glossaire l'emporte sur la cohérence : la fiche et le nombre s'effacent.
+            var k = Knowledge("Capitainerie");
+            var texts = new[] { "On le conduisit à la Capitainerie. Il attendit devant la Capitainerie.", "Le soir, la Capitainerie ferma.", "Il repassa devant la capitainerie." };
+            t.Equal("capitale Capitainerie 3 / capitainerie 1", Show(Find(k, texts)), "sans glossaire : la fiche et le nombre");
+            k.Glossary = new List<GlossaryEntry> { new GlossaryEntry { Right = "capitainerie", Wrong = "Capitainerie" } };
+            t.Equal("capitale capitainerie 1 / Capitainerie 3", Show(Find(k, texts)), "avec « capitainerie, pas Capitainerie » : le glossaire l'emporte");
         }
 
         /// <summary>L'harmonisation (30/12) : orthographe de 1990 par famille, noms en plusieurs mots, nom à

@@ -19,6 +19,13 @@ namespace Marabook.Model
     /// sg. — et marquée « migration nécessaire » (NeedsReview) tant que
     /// l'utilisateur ne l'a pas revue dans le dialogue ; les mots nus des
     /// premiers .plot deviennent des entrées « autre » à revoir de même.</summary>
+    /// <summary>Une entrée du glossaire du livre : le mot voulu, le mot écarté.</summary>
+    public sealed class GlossaryEntry
+    {
+        public string Right = "";
+        public string Wrong = "";
+    }
+
     public class LexiconEntry
     {
         /// <summary>La version du format persisté ; absente = ancien format.</summary>
