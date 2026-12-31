@@ -74,6 +74,18 @@ namespace Marabook.App
                 var centre = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), prefs);
                 if (!centre.HasValue) continue;
                 await Task.Delay(120);
+                // LE DIALOGUE IMMOBILE (31/12/2026) : sur un poste lent, sa mise en place n'était pas finie au
+                // premier survol — le bouton glissait sous la souris, et sa bulle se refermait (macOS de la CI,
+                // la première cible seulement). On attend deux lectures égales de sa place, trois secondes au plus.
+                for (var wait = 0; wait < 15; wait++)
+                {
+                    await Task.Delay(200);
+                    var again = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), prefs);
+                    if (!again.HasValue) break;
+                    var still = Math.Abs(again.Value.X - centre.Value.X) < 0.5 && Math.Abs(again.Value.Y - centre.Value.Y) < 0.5;
+                    centre = again;
+                    if (still) break;
+                }
                 foreach (var stray in prefs.GetVisualDescendants().OfType<Control>().Where(delegate(Control control) { return ToolTip.GetIsOpen(control); }).ToList()) ToolTip.SetIsOpen(stray, false); // une bulle ouverte par la vraie souris, s'il y en avait une
                 opens = closes = 0;
                 seen = 0;
@@ -141,7 +153,8 @@ namespace Marabook.App
                     await Task.Delay(500);
                     continue;
                 }
-                Check(opens == 1 && closes == 0 && open, "survolé d'une main qui tremble, « " + ToolTip.GetTip(target) + " » s'ouvre une fois et reste ouverte tant qu'on la survole (ouvertures " + opens + ", fermetures " + closes + ")");
+                Check(opens == 1 && closes == 0 && open, "survolé d'une main qui tremble, « " + ToolTip.GetTip(target) + " » s'ouvre une fois et reste ouverte tant qu'on la survole (ouvertures " + opens + ", fermetures " + closes + " ; sous le pointeur : "
+                    + string.Join(", ", hits.Select(delegate(System.Collections.Generic.KeyValuePair<string, int> pair) { return pair.Key + " ×" + pair.Value; })) + " ; " + trembling.ElapsedMilliseconds + " ms)");
                 RawMove(prefs, device, new Point(3, prefs.Bounds.Height - 3));
                 await Task.Delay(500);
             }
