@@ -26,7 +26,8 @@ namespace Marabook.App
         public event Action AppearanceChanged;
         /// <summary>Les onglets (1.1.0) : la bascule ou le plafond a changé.</summary>
         public event Action TabsChanged;
-        public event Action ProofingChanged;
+        /// <summary>« Ouvrir les réglages de correction » (2.2.0) : la coquille montre la page.</summary>
+        public event Action CorrectionRequested;
         public event Action ShortcutsChanged;
         public event Action GlobalStylesChanged;
 
@@ -530,54 +531,20 @@ namespace Marabook.App
             panel.Children.Add(TriggerRow("Cadratin — (le demi-cadratin suivi de « - » le donne aussi)", AppSettings.Typography.EmDashTrigger,
                 delegate(string value) { AppSettings.Typography.EmDashTrigger = value; AppSettings.TypographyLive.EmDashTrigger = value; }));
 
-            panel.Children.Add(Caption("Grammaire (Grammalecte)", 18));
-            var master = new CheckBox
+            // 2.2.0 : ce que Marabook relève se règle à UN endroit, la page « Réglages de correction ».
+            panel.Children.Add(Caption("Ce que Marabook relève", 18));
+            panel.Children.Add(Note("Orthographe, grammaire, dialogues, typographie, style : chaque famille a son niveau — faute, à vérifier, style ou rien — dans la page « Réglages de correction ». Les réglages fins de Grammalecte s'y trouvent aussi."));
+            var open = Buttons.IconText("gear-six-bold", "Ouvrir les réglages de correction", "Ferme les Préférences et ouvre la page des réglages de correction", Buttons.Bar, Buttons.Look.Outline);
+            open.Tag = "prefs-open-correction";
+            open.HorizontalAlignment = HorizontalAlignment.Left;
+            open.Margin = new Thickness(0, 8, 0, 0);
+            open.Click += delegate
             {
-                Content = "Vérification grammaticale (Grammalecte, en différé)",
-                IsChecked = AppSettings.GrammarEnabled,
-                Margin = new Thickness(0, 6, 0, 0)
-            };
-            ToolTip.SetTip(master, "Grammalecte tourne dans un sous-processus : ses signalements arrivent quelques instants après la frappe,\nsans jamais ralentir l'orthographe ni la saisie.");
-            master.IsCheckedChanged += delegate
-            {
-                AppSettings.GrammarEnabled = master.IsChecked == true;
-                AppSettings.Save();
-                var handler = ProofingChanged;
+                var handler = CorrectionRequested;
+                Close();
                 if (handler != null) handler();
             };
-            panel.Children.Add(master);
-            panel.Children.Add(Note("Les options reprennent les noms de Grammalecte. Celles marquées « couvert par Marabook » sont éteintes parce qu'un vérificateur maison tient déjà ce terrain (répétitions réglées pour le roman, typographie du compositeur, mots composés de l'orthographe) — les rallumer produit des signalements en double.", 6, 4));
-
-            var options = new StackPanel();
-            string group = null;
-            foreach (var option in Correction.Grammalecte.GrammalecteOptions.Catalog)
-            {
-                if (option.Group != group)
-                {
-                    group = option.Group;
-                    options.Children.Add(Caption(group, 10));
-                }
-                var optionRef = option;
-                bool overridden;
-                var value = AppSettings.GrammarOptions.TryGetValue(option.Name, out overridden) ? overridden : option.MarabookDefault;
-                var check = new CheckBox
-                {
-                    Content = option.Label + " (" + option.Name + ")" + (option.OverriddenByPolicy ? " — couvert par Marabook" : ""),
-                    IsChecked = value,
-                    Margin = new Thickness(0, 3, 0, 0)
-                };
-                check.IsCheckedChanged += delegate
-                {
-                    var chosen = check.IsChecked == true;
-                    if (chosen == optionRef.MarabookDefault) AppSettings.GrammarOptions.Remove(optionRef.Name);
-                    else AppSettings.GrammarOptions[optionRef.Name] = chosen;
-                    AppSettings.Save();
-                    var handler = ProofingChanged;
-                    if (handler != null) handler();
-                };
-                options.Children.Add(check);
-            }
-            panel.Children.Add(options);
+            panel.Children.Add(open);
 
             return panel;
         }

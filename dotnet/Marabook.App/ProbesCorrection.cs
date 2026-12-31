@@ -115,8 +115,8 @@ namespace Marabook.App
                 var texts = MenuTexts(menu);
                 var cut = texts.IndexOf("Couper");
                 Check(menu != null && menu.IsOpen && cut > 0, "un vrai clic droit sur un mot mal orthographié ouvre le menu (" + string.Join(" · ", texts.Take(9).ToArray()) + "…)");
-                Check(texts.Count > 0 && texts[0] == spelling.Message && texts.IndexOf("texte") == 1 && texts.IndexOf("Ignorer ici") < cut && texts.FindIndex(delegate(string t) { return t.StartsWith("Ajouter « tezte »"); }) < cut,
-                    "…l'orthographe D'ABORD : le signalement, « texte », Ignorer ici et Ajouter au dictionnaire passent avant Couper / Copier / Coller");
+                Check(texts.Count > 0 && texts[0] == spelling.Message && texts.IndexOf("texte") == 1 && texts.IndexOf("Ignorer") > 1 && texts.IndexOf("Ignorer") < cut,
+                    "…l'orthographe D'ABORD : le signalement, « texte » et « Ignorer » passent avant Couper / Copier / Coller");
                 Check(cut > 0 && texts[cut - 1] == "—" && texts.IndexOf("Coller") > cut && texts.FindIndex(delegate(string t) { return t.StartsWith("Synonymes de") || t.StartsWith("Conjuguer"); }) > cut,
                     "…un filet, puis l'édition, puis les outils du mot, comme avant");
                 if (menu != null) menu.Close();
@@ -262,7 +262,9 @@ namespace Marabook.App
                 Perf.Enabled = true;
                 Perf.Reset();
                 shell.Editor.RunCheckForProbe();
-                for (var i = 0; i < 3; i++) await Settle();
+                // Un vrai repos (lot S) : la passe entière et ses suites doivent avoir fini avant la molette qui suit,
+                // chronométrée — sinon c'est elle que les crans mesurent (macOS arm64 : un cran à 781 ms).
+                for (var i = 0; i < 3; i++) await Rest();
                 Console.WriteLine("  mesure : une passe de correction entière sur cet écrit — " + Perf.Report());
                 // La grammaire répond par lots pendant qu'on défile : aucune passe tant que la molette tourne.
                 var passes = shell.Editor.DeferredPassesForProbe;

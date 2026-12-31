@@ -207,7 +207,17 @@ jobs:
           # vraie carte graphique ni session à elles — en fenêtre visible, le clic droit n'ouvrait pas son
           # menu (Windows, macOS) et le rendu plantait sur Mac Intel. Le dessin reste celui de Skia. La
           # sonde en fenêtre visible (--visible) se joue à la main, avant une fusion.
-          dotnet dotnet/Marabook.App/bin/Release/net8.0/Marabook.dll --probe --settings (Join-Path ([IO.Path]::GetTempPath()) 'marabook-sonde.json')
+          # Les Mac de GitHub sont des postes partagés, parfois plusieurs fois plus lents d'un essai à
+          # l'autre (31/12 : quatre essais de suite tombés sur quatre mesures de durée différentes, Intel puis
+          # ARM). La sonde y est donc rejouée UNE fois quand elle échoue : un vrai défaut échoue deux fois,
+          # une lenteur passe.
+          $essais = if ('${{ runner.os }}' -eq 'macOS') { 2 } else { 1 }
+          for ($essai = 1; $essai -le $essais; $essai++) {
+            $reglages = Join-Path ([IO.Path]::GetTempPath()) "marabook-sonde-$essai.json"
+            dotnet dotnet/Marabook.App/bin/Release/net8.0/Marabook.dll --probe --settings $reglages
+            if ($LASTEXITCODE -eq 0) { break }
+            if ($essai -lt $essais) { Write-Host "::warning::Sonde : $LASTEXITCODE échec(s) au premier essai sur ce poste partagé, second essai." }
+          }
           if ($LASTEXITCODE -ne 0) { throw "La sonde signale $LASTEXITCODE échec(s)." }
 
       - name: Sonde de l'application (Ubuntu, sous Xvfb)

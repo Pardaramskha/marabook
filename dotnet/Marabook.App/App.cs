@@ -28,6 +28,8 @@ namespace Marabook.App
             if (Launch.SettingsPath != null) AppSettings.PathOverride = Launch.SettingsPath;
             // Une sonde ou une capture n'écrit jamais dans le secours de l'utilisateur.
             if (Launch.Isolated) Persistence.RecoveryStore.Root =System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-recovery");
+            // Ni dans ses copies horodatées (relecture du lot S, 30/12) : chaque sonde y laissait cinq dossiers.
+            if (Launch.Isolated) Persistence.Backups.Root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "marabook-sonde-sauvegardes");
             AppSettings.Load();
             if (Launch.Dark) AppSettings.DarkTheme = true;
             Chrome.Toggle(AppSettings.DarkTheme);

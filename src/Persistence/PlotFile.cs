@@ -280,7 +280,13 @@ namespace Marabook.Persistence
         //      ids "toc-title-<id>", "toc-entry-<id>", "toc-part-<id>" (portée
         //      document), réécrits d'après les réglages. Un vieux Marabook
         //      ouvre en lecture seule (réécrite, la table perdrait ses réglages).
-        private const int FormatVersion = 49;
+        //  50. LA CORRECTION DE LA 2.2.0 (31/12/2026, décidé par Rémi) : aucune clé nouvelle au-delà de
+        //      celles que la 2.2 écrivait déjà en v49, toutes facultatives et omises tant qu'elles ne
+        //      servent pas — le carnet de corrections, les paires de cohérence gardées, le glossaire du
+        //      livre, les points écartés du contrôle avant impression, et sur un livre "proofExcluded" =
+        //      les ids des écrits exclus des relevés de correction. La version monte pour qu'un Marabook
+        //      d'avant ouvre en lecture seule : réécrit par lui, le projet les perdrait sans rien dire.
+        private const int FormatVersion = 50;
 
         private static Dictionary<string, object> BuildTocSettings(TocSettings toc)
         {
@@ -1112,6 +1118,60 @@ namespace Marabook.Persistence
             if (epoch != null) manifest["epoch"] = epoch; // v46
             if (project.IgnoredRules.Count > 0)
                 manifest["ignoredRules"] = new List<object>(project.IgnoredRules.ToArray());
+            // Les paires gardées de la cohérence (2.2.0) : écrites seulement s'il y en a.
+            if (project.CoherenceKept.Count > 0)
+                manifest["coherenceKept"] = new List<object>(project.CoherenceKept.ToArray());
+            // Le glossaire du livre (2.2.0) : écrit seulement s'il a des entrées.
+            if (project.Glossary.Count > 0)
+            {
+                var glossary = new List<object>();
+                foreach (var entry in project.Glossary)
+                    glossary.Add(new Dictionary<string, object> { { "ecrire", entry.Right ?? "" }, { "pas", entry.Wrong ?? "" } });
+                manifest["glossary"] = glossary;
+            }
+            // Le carnet de corrections (2.2.0) : écrit seulement s'il a des lignes.
+            if (project.Notebook.Count > 0)
+            {
+                var notebook = new List<object>();
+                foreach (var entry in project.Notebook)
+                {
+                    var line = new Dictionary<string, object>();
+                    line["id"] = entry.Id;
+                    line["item"] = entry.ItemId;
+                    if (entry.ItemTitle.Length > 0) line["title"] = entry.ItemTitle;
+                    line["passage"] = entry.Passage;
+                    if (entry.Before.Length > 0) line["before"] = entry.Before;
+                    if (entry.After.Length > 0) line["after"] = entry.After;
+                    if (entry.Rank > 0) line["rank"] = entry.Rank;
+                    if (entry.Twins > 1) line["twins"] = entry.Twins;
+                    if (entry.Proposal.Length > 0) line["proposal"] = entry.Proposal;
+                    if (entry.Note.Length > 0) line["note"] = entry.Note;
+                    if (entry.Author.Length > 0) line["author"] = entry.Author;
+                    if (entry.Origin.Length > 0) line["origin"] = entry.Origin;
+                    if (entry.Rule.Length > 0) line["rule"] = entry.Rule;
+                    if (entry.NoteId.Length > 0) line["noteId"] = entry.NoteId;
+                    line["state"] = entry.State;
+                    if (entry.Manual) line["manual"] = true;
+                    if (entry.Created.Length > 0) line["created"] = entry.Created;
+                    notebook.Add(line);
+                }
+                manifest["notebook"] = notebook;
+            }
+            // Ce que la dernière analyse a vu (2.2.0) : des empreintes, par écrit.
+            if (project.ProofSeen.Count > 0)
+            {
+                var seen = new Dictionary<string, object>();
+                foreach (var pair in project.ProofSeen)
+                {
+                    var one = new Dictionary<string, object>();
+                    one["p"] = string.Join(",", new List<string>(pair.Value.Paragraphs).ToArray());
+                    one["a"] = string.Join(",", new List<string>(pair.Value.Alerts).ToArray());
+                    seen[pair.Key] = one;
+                }
+                manifest["proofSeen"] = seen;
+            }
+            // Le profil de correction (2.2.0) : écrit seulement si le projet a le sien.
+            if (project.ProofProfile != null) manifest["proofProfile"] = project.ProofProfile.ToJson();
             // Les natures libres pour les Marabook d'avant le schéma (1.1.0) : celles
             // du schéma hors livrées, plus l'ancienne liste.
             var legacyKinds = project.RelationSchema.FreeNames();
@@ -1379,6 +1439,8 @@ namespace Marabook.Persistence
                 if (item.Book.ChapterGoal > 0) book["chapterGoal"] = item.Book.ChapterGoal;
                 if (!item.Book.FlowWarnings) book["flowWarnings"] = false; // v40 : avertissements d'enchaînement débrayés
                 if (item.Book.ChartExcluded.Count > 0) book["chartExcluded"] = new List<object>(item.Book.ChartExcluded.ToArray()); // 2.0.0 : textes écartés du graphique des statistiques
+                if (item.Book.ProofExcluded.Count > 0) book["proofExcluded"] = new List<object>(item.Book.ProofExcluded.ToArray()); // 2.2.0 : écrits exclus des relevés de correction
+                if (item.Book.PrintDismissed.Count > 0) book["printDismissed"] = new List<object>(item.Book.PrintDismissed.ToArray()); // 2.2.0 : points écartés du contrôle avant impression (clé facultative)
                 if (item.Book.Deadline.Length > 0) book["deadline"] = item.Book.Deadline; // v23
                 if (item.Book.SizeGoal > 0) book["sizeGoal"] = item.Book.SizeGoal;
                 if (item.Book.SizeUnit != "words") book["sizeUnit"] = item.Book.SizeUnit;
@@ -1389,6 +1451,7 @@ namespace Marabook.Persistence
             if (!string.IsNullOrEmpty(item.Notes)) node["notes"] = item.Notes;
             if (item.Icon != null) node["icon"] = item.Icon;
             if (item.Status != null) node["status"] = item.Status;
+            if (!string.IsNullOrEmpty(item.Author)) node["author"] = item.Author; // 2.2.0 : l'auteur de l'écrit, s'il a le sien
             if (item.CardColor != null) node["cardColor"] = item.CardColor;
             if (item.Pinned) node["pinned"] = true; // v18 — omis au défaut
             if (item.ImageId != null) node["image"] = item.ImageId;
@@ -1918,6 +1981,61 @@ namespace Marabook.Persistence
                     if (e.BaseSize < 10 || e.BaseSize > 32) e.BaseSize = d.BaseSize;
                     project.Encyclopedia = e;
                 }
+                // Lecture tolérante (2.2.0) : un profil abîmé ou d'une version plus récente garde ce qui se lit ;
+                // ce qui n'est pas un objet vaut « pas de profil » — le projet suit alors l'application.
+                project.ProofProfile = Marabook.Correction.ProofProfile.FromJson(Json.Field(manifest, "proofProfile"));
+                // Lecture tolérante : une ligne sans écrit ou sans passage est laissée, un état inconnu vaut « à faire ».
+                var notebook = Json.AsList(Json.Field(manifest, "notebook"));
+                if (notebook != null)
+                    foreach (var line in notebook)
+                    {
+                        var passage = Json.AsString(Json.Field(line, "passage"));
+                        var itemId = Json.AsString(Json.Field(line, "item"));
+                        if (string.IsNullOrEmpty(passage) || itemId == null) continue;
+                        var entry = new NotebookEntry
+                        {
+                            ItemId = itemId, Passage = passage,
+                            ItemTitle = Json.AsString(Json.Field(line, "title")) ?? "",
+                            Before = Json.AsString(Json.Field(line, "before")) ?? "",
+                            After = Json.AsString(Json.Field(line, "after")) ?? "",
+                            Rank = Math.Max(0, Json.AsInt(Json.Field(line, "rank"), 0)),
+                            Twins = Math.Max(1, Json.AsInt(Json.Field(line, "twins"), 1)),
+                            Proposal = Json.AsString(Json.Field(line, "proposal")) ?? "",
+                            Note = Json.AsString(Json.Field(line, "note")) ?? "",
+                            Author = Json.AsString(Json.Field(line, "author")) ?? "",
+                            Origin = Json.AsString(Json.Field(line, "origin")) ?? "",
+                            Rule = Json.AsString(Json.Field(line, "rule")) ?? "",
+                            NoteId = Json.AsString(Json.Field(line, "noteId")) ?? "",
+                            Manual = Json.Field(line, "manual") is bool && (bool)Json.Field(line, "manual"),
+                            Created = Json.AsString(Json.Field(line, "created")) ?? ""
+                        };
+                        var id = Json.AsString(Json.Field(line, "id"));
+                        if (!string.IsNullOrEmpty(id)) entry.Id = id;
+                        var state = Json.AsString(Json.Field(line, "state"));
+                        entry.State = Array.IndexOf(NotebookEntry.States, state) >= 0 ? state : NotebookEntry.Todo;
+                        project.Notebook.Add(entry);
+                    }
+                var proofSeen = Json.Field(manifest, "proofSeen") as Dictionary<string, object>;
+                if (proofSeen != null)
+                    foreach (var pair in proofSeen)
+                    {
+                        var seen = new ProofSeen();
+                        foreach (var hash in (Json.AsString(Json.Field(pair.Value, "p")) ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) seen.Paragraphs.Add(hash);
+                        foreach (var hash in (Json.AsString(Json.Field(pair.Value, "a")) ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)) seen.Alerts.Add(hash);
+                        project.ProofSeen[pair.Key] = seen;
+                    }
+                var coherenceKept = Json.AsList(Json.Field(manifest, "coherenceKept"));
+                if (coherenceKept != null)
+                    foreach (var entry in coherenceKept)
+                        if (entry is string && !project.CoherenceKept.Contains((string)entry)) project.CoherenceKept.Add((string)entry);
+                var glossary = Json.AsList(Json.Field(manifest, "glossary"));
+                if (glossary != null)
+                    foreach (var entry in glossary)
+                    {
+                        var right = Json.AsString(Json.Field(entry, "ecrire"));
+                        var wrong = Json.AsString(Json.Field(entry, "pas"));
+                        if (!string.IsNullOrEmpty(right) && !string.IsNullOrEmpty(wrong)) project.Glossary.Add(new GlossaryEntry { Right = right, Wrong = wrong });
+                    }
                 var ignoredRules = Json.AsList(Json.Field(manifest, "ignoredRules"));
                 if (ignoredRules != null)
                     foreach (var entry in ignoredRules)
@@ -2409,6 +2527,7 @@ namespace Marabook.Persistence
             item.Notes = Json.AsString(Json.Field(obj, "notes")) ?? "";
             item.Icon = Json.AsString(Json.Field(obj, "icon"));
             item.Status = Json.AsString(Json.Field(obj, "status"));
+            item.Author = Json.AsString(Json.Field(obj, "author")) ?? "";
             item.CardColor = Json.AsString(Json.Field(obj, "cardColor"));
             item.Pinned = Json.AsBool(Json.Field(obj, "pinned"), false); // v18
             item.ImageId = Json.AsString(Json.Field(obj, "image"));
@@ -2547,6 +2666,20 @@ namespace Marabook.Persistence
                         {
                             var excludedText = Json.AsString(excludedId);
                             if (!string.IsNullOrEmpty(excludedText) && !item.Book.ChartExcluded.Contains(excludedText)) item.Book.ChartExcluded.Add(excludedText);
+                        }
+                    var proofExcluded = Json.AsList(Json.Field(book, "proofExcluded")); // 2.2.0
+                    if (proofExcluded != null)
+                        foreach (var excludedId in proofExcluded)
+                        {
+                            var excludedText = Json.AsString(excludedId);
+                            if (!string.IsNullOrEmpty(excludedText) && !item.Book.ProofExcluded.Contains(excludedText)) item.Book.ProofExcluded.Add(excludedText);
+                        }
+                    var printDismissed = Json.AsList(Json.Field(book, "printDismissed")); // 2.2.0
+                    if (printDismissed != null)
+                        foreach (var dismissedKey in printDismissed)
+                        {
+                            var dismissedText = Json.AsString(dismissedKey);
+                            if (!string.IsNullOrEmpty(dismissedText) && !item.Book.PrintDismissed.Contains(dismissedText)) item.Book.PrintDismissed.Add(dismissedText);
                         }
                     item.Book.Deadline = Json.AsString(Json.Field(book, "deadline")) ?? ""; // v23
                     item.Book.SizeGoal = Math.Max(0, Json.AsInt(Json.Field(book, "sizeGoal"), 0));

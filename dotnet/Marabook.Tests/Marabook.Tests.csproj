@@ -40,6 +40,10 @@
          MarabookTests.exe les trouve à la racine du dépôt. -->
     <None Include="..\..\dict\**" Link="dict\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\grammalecte\**" Link="grammalecte\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Le banc public du correcteur (2.2.0, lot 0) et le Python embarqué de Windows : sans lui, à côté de
+         l'exécutable, les suites du pont Grammalecte et le banc se taisaient sur le poste de qui développe. -->
+    <None Include="..\..\tests\banc\**" Link="banc\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\python\**" Link="python\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="$([MSBuild]::IsOSPlatform('Windows')) And Exists('..\..\python\python.exe')" />
     <None Include="..\..\VERSION" Link="VERSION" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

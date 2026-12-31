@@ -3194,7 +3194,7 @@ namespace Marabook.App
             }
             if (shown == 0) menu.Items.Add(new MenuItem { Header = "Aucune suggestion", IsEnabled = false });
             menu.Items.Add(new Separator());
-            var here = new MenuItem { Header = "Ignorer ici" };
+            var here = new MenuItem { Header = "Ignorer" };
             here.Click += delegate { _spellIgnoredHere.Add(Correction.FrenchTokenizer.Fold(finding.Word)); RunSpell(); };
             menu.Items.Add(here);
             var inProject = new MenuItem

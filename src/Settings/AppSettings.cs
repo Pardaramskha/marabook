@@ -427,32 +427,114 @@ namespace Marabook.Settings
         // les choix d'options de l'utilisateur PAR-DESSUS la politique de
         // recouvrement du lot C (clé = nom d'option Grammalecte). Une entrée
         // absente = le défaut Marabook s'applique.
-        public static bool GrammarEnabled = true;
+        //
+        // 2.2.0, lot 1 : toutes ces options vivent désormais dans UN objet, le PROFIL DE CORRECTION
+        // (Correction.ProofProfile). Les noms d'avant restent, comme des lectures du profil en vigueur —
+        // celui du projet ouvert s'il a le sien, sinon celui de l'application : il n'y a plus qu'une source.
+        /// <summary>Le profil de correction de l'application : celui que suit un projet sans profil.</summary>
+        public static Correction.ProofProfile AppCorrection = DefaultCorrection();
+        /// <summary>Le profil du projet ouvert, ou null : posé par la fenêtre à l'ouverture d'un projet.</summary>
+        public static Correction.ProofProfile ProjectCorrection;
+        /// <summary>Les profils enregistrés par l'auteur (« Enregistrer sous… »).</summary>
+        public static List<Correction.ProofProfile> CorrectionProfiles = new List<Correction.ProofProfile>();
+        /// <summary>Le profil EN VIGUEUR.</summary>
+        public static Correction.ProofProfile EffectiveCorrection { get { return ProjectCorrection ?? AppCorrection; } }
+
+        /// <summary>Les réglages d'office : ceux d'avant la 2.2, tels quels (orthographe, grammaire, familier
+        /// et néologismes allumés ; typographie et style à la demande).</summary>
+        public static Correction.ProofProfile DefaultCorrection()
+        {
+            return Correction.ProofProfile.FromLegacy(true, true, false, false, true, true, true, true, true, true, 100, null, null);
+        }
+
+        private static void SetFamily(Correction.ProofFamily family, bool on, Correction.ProofLevel level)
+        {
+            var profile = EffectiveCorrection;
+            if (!on) profile.SetLevel(family, Correction.ProofLevel.None);
+            else if (profile.Level(family) == Correction.ProofLevel.None) profile.SetLevel(family, level);
+        }
+
+        private static void SetFamiliarSub(string sub, bool on)
+        {
+            var profile = EffectiveCorrection;
+            profile.SetOff(sub, !on);
+            var any = !profile.IsOff(Correction.ProofProfile.SubFamiliar) || !profile.IsOff(Correction.ProofProfile.SubNeologisms);
+            SetFamily(Correction.ProofFamily.Familiar, any, Correction.ProofLevel.Style);
+        }
+
+        public static bool GrammarEnabled
+        {
+            get { return EffectiveCorrection.GrammarOn; }
+            set { SetFamily(Correction.ProofFamily.Grammar, value, Correction.ProofLevel.Fault); }
+        }
         // Options du correcteur (batch 33) : ce qu'il RELÈVE — orthographe et
         // grammaire actives par défaut, typographie et style à la demande.
-        public static bool SpellEnabled = true;
+        public static bool SpellEnabled
+        {
+            get { return EffectiveCorrection.SpellingOn; }
+            set { SetFamily(Correction.ProofFamily.Spelling, value, Correction.ProofLevel.Fault); }
+        }
         // Le familier et les néologismes (1.0.5) : deux catégories en indice,
         // actives par défaut — le familier a son vérificateur, les
         // néologismes sont une lecture de l'orthographe (un mot inconnu bien
         // formé n'est plus une faute ; coupé, il rougit comme avant).
-        public static bool FamiliarEnabled = true;
-        public static bool NeologismsEnabled = true;
-        public static bool TypographyEnabled;
-        public static bool StyleEnabled;
+        public static bool FamiliarEnabled
+        {
+            get { return EffectiveCorrection.FamiliarOn; }
+            set { SetFamiliarSub(Correction.ProofProfile.SubFamiliar, value); }
+        }
+        public static bool NeologismsEnabled
+        {
+            get { return EffectiveCorrection.NeologismsOn; }
+            set { SetFamiliarSub(Correction.ProofProfile.SubNeologisms, value); }
+        }
+        public static bool TypographyEnabled
+        {
+            get { return EffectiveCorrection.TypographyOn; }
+            set { SetFamily(Correction.ProofFamily.Typography, value, Correction.ProofLevel.Verify); }
+        }
+        public static bool StyleEnabled
+        {
+            get { return EffectiveCorrection.StyleOn; }
+            set { SetFamily(Correction.ProofFamily.StyleMarks, value, Correction.ProofLevel.Style); }
+        }
         // L'étage style (batch 44) : sous l'interrupteur Style, ce qu'il
         // relève — répétitions (les nôtres), adverbes en -ment et verbes
         // ternes (le dictionnaire morphologique de Grammalecte) ; la liste
         // des verbes ternes appartient à l'auteur.
-        public static bool StyleRepetitions = true;
-        public static bool StyleAdverbs = true;
-        public static bool StyleDullVerbs = true;
+        public static bool StyleRepetitions
+        {
+            get { return !EffectiveCorrection.IsOff(Correction.ProofProfile.SubRepetitions); }
+            set { EffectiveCorrection.SetOff(Correction.ProofProfile.SubRepetitions, !value); }
+        }
+        public static bool StyleAdverbs
+        {
+            get { return !EffectiveCorrection.IsOff(Correction.ProofProfile.SubAdverbs); }
+            set { EffectiveCorrection.SetOff(Correction.ProofProfile.SubAdverbs, !value); }
+        }
+        public static bool StyleDullVerbs
+        {
+            get { return !EffectiveCorrection.IsOff(Correction.ProofProfile.SubDullVerbs); }
+            set { EffectiveCorrection.SetOff(Correction.ProofProfile.SubDullVerbs, !value); }
+        }
         public static List<string> DullVerbs
-            = new List<string>(Correction.Grammalecte.StyleChecker.DefaultDullVerbs);
+        {
+            get { return EffectiveCorrection.DullVerbs; }
+            set { EffectiveCorrection.DullVerbs = value ?? new List<string>(Correction.Grammalecte.StyleChecker.DefaultDullVerbs); }
+        }
         // b45 : les verbes de dialogue (incises), le rayon des répétitions
         // (en mots), et la typographie À LA FRAPPE — ses propres règles,
         // à côté de celles de la passe.
-        public static bool StyleDialogue = true;
-        public static int RepetitionRadius = 100;
+        public static bool StyleDialogue
+        {
+            get { return !EffectiveCorrection.IsOff(Correction.ProofProfile.SubDialogueVerbs); }
+            set { EffectiveCorrection.SetOff(Correction.ProofProfile.SubDialogueVerbs, !value); }
+        }
+        public static int RepetitionRadius
+        {
+            get { return EffectiveCorrection.RepetitionRadius; }
+            set { EffectiveCorrection.RepetitionRadius = Correction.ProofProfile.ClampRadius(value); }
+        }
         public static bool TypographyLiveEnabled = true;
         // La majuscule automatique en début de phrase (24/10, 1.0.6) : la
         // lettre d'un mot tapé en tête de phrase prend sa capitale (accents
@@ -474,7 +556,10 @@ namespace Marabook.Settings
         // La passe typographique (batch 34, port de Typonanny) : préréglage et règles.
         public static Correction.TypographyOptions Typography = new Correction.TypographyOptions();
         public static Dictionary<string, bool> GrammarOptions
-            = new Dictionary<string, bool>();
+        {
+            get { return EffectiveCorrection.GrammarOptions; }
+            set { EffectiveCorrection.GrammarOptions = value ?? new Dictionary<string, bool>(); }
+        }
         // Mots ignorés par les correcteurs sur TOUS les projets (« ignorer
         // partout ») — le pendant global de Project.ProofIgnored.
         public static List<string> ProofIgnored = new List<string>();
@@ -908,6 +993,10 @@ namespace Marabook.Settings
                         if (!string.IsNullOrEmpty(text) && RecentSpecialChars.Count < 12) RecentSpecialChars.Add(text);
                     }
                 }
+                // 2.2.0 : les clés d'avant se lisent d'abord, dans un profil neuf (la REPRISE — rien ne se rallume,
+                // rien ne s'éteint) ; puis le profil enregistré, s'il existe, l'emporte.
+                ProjectCorrection = null;
+                AppCorrection = DefaultCorrection();
                 GrammarEnabled = Json.AsBool(Json.Field(root, "grammarEnabled"), true);
                 SpellEnabled = Json.AsBool(Json.Field(root, "spellEnabled"), true);
                 FamiliarEnabled = Json.AsBool(Json.Field(root, "familiarEnabled"), true);
@@ -924,9 +1013,9 @@ namespace Marabook.Settings
                 if (dullVerbs.Count > 0) DullVerbs = dullVerbs;
                 Typography = Correction.TypographyOptions.FromJson(Json.AsObject(Json.Field(root, "typography")));
                 StyleDialogue = Json.AsBool(Json.Field(root, "styleDialogue"), true);
-                RepetitionRadius = (int)Json.AsDouble(Json.Field(root, "repetitionRadius"), 100);
-                if (RepetitionRadius < 20) RepetitionRadius = 20;
-                if (RepetitionRadius > 500) RepetitionRadius = 500;
+                // La clé d'avant la 2.2, dans l'ancienne unité (mots retenus) : convertie. Le profil de
+                // correction, s'il est enregistré, l'emporte plus bas.
+                RepetitionRadius = Correction.ProofProfile.ConvertRadius((int)Json.AsDouble(Json.Field(root, "repetitionRadius"), 100));
                 TypographyLiveEnabled = Json.AsBool(Json.Field(root, "typographyLiveEnabled"), true);
                 AutoCapitalize = Json.AsBool(Json.Field(root, "autoCapitalize"), true);
                 var live = Json.AsObject(Json.Field(root, "typographyLive"));
@@ -939,6 +1028,16 @@ namespace Marabook.Settings
                         if (pair.Value is bool)
                             GrammarOptions[pair.Key] = (bool)pair.Value;
                 }
+                var savedCorrection = Correction.ProofProfile.FromJson(Json.Field(root, "correctionProfile"));
+                if (savedCorrection != null) AppCorrection = savedCorrection;
+                CorrectionProfiles = new List<Correction.ProofProfile>();
+                var savedProfiles = Json.AsList(Json.Field(root, "correctionProfiles"));
+                if (savedProfiles != null)
+                    foreach (var entry in savedProfiles)
+                    {
+                        var savedProfile = Correction.ProofProfile.FromJson(entry);
+                        if (savedProfile != null) CorrectionProfiles.Add(savedProfile);
+                    }
                 var proofIgnored = Json.AsList(Json.Field(root, "proofIgnored"));
                 if (proofIgnored != null)
                 {
@@ -1134,26 +1233,36 @@ namespace Marabook.Settings
                 root["textDragDrop"] = TextDragDrop;
                 if (Math.Abs(ScrollSpeed - 1) > 0.001) root["scrollSpeed"] = ScrollSpeed;
                 if (RecentSpecialChars.Count > 0) root["recentSpecialChars"] = new List<object>(RecentSpecialChars.ToArray());
-                root["grammarEnabled"] = GrammarEnabled;
-                root["spellEnabled"] = SpellEnabled;
-                root["familiarEnabled"] = FamiliarEnabled;
-                root["neologismsEnabled"] = NeologismsEnabled;
-                root["typographyEnabled"] = TypographyEnabled;
-                root["styleEnabled"] = StyleEnabled;
-                root["styleRepetitions"] = StyleRepetitions;
-                root["styleAdverbs"] = StyleAdverbs;
-                root["styleDullVerbs"] = StyleDullVerbs;
-                root["dullVerbs"] = new List<object>(DullVerbs.ToArray());
+                // Le profil de correction (2.2.0) — et, en MIROIR, les clés d'avant : une 2.1.1 relancée sur ces
+                // réglages retrouve ses options. Toujours le profil de l'APPLICATION, jamais celui d'un projet.
+                var correction = AppCorrection;
+                root["correctionProfile"] = correction.ToJson();
+                if (CorrectionProfiles.Count > 0)
+                {
+                    var saved = new List<object>();
+                    foreach (var savedProfile in CorrectionProfiles) saved.Add(savedProfile.ToJson());
+                    root["correctionProfiles"] = saved;
+                }
+                root["grammarEnabled"] = correction.GrammarOn;
+                root["spellEnabled"] = correction.SpellingOn;
+                root["familiarEnabled"] = correction.FamiliarOn;
+                root["neologismsEnabled"] = correction.NeologismsOn;
+                root["typographyEnabled"] = correction.TypographyOn;
+                root["styleEnabled"] = correction.StyleOn;
+                root["styleRepetitions"] = !correction.IsOff(Correction.ProofProfile.SubRepetitions);
+                root["styleAdverbs"] = !correction.IsOff(Correction.ProofProfile.SubAdverbs);
+                root["styleDullVerbs"] = !correction.IsOff(Correction.ProofProfile.SubDullVerbs);
+                root["dullVerbs"] = new List<object>(correction.DullVerbs.ToArray());
                 root["typography"] = Typography.ToJson();
-                root["styleDialogue"] = StyleDialogue;
-                root["repetitionRadius"] = RepetitionRadius;
+                root["styleDialogue"] = !correction.IsOff(Correction.ProofProfile.SubDialogueVerbs);
+                root["repetitionRadius"] = Correction.ProofProfile.LegacyRadius(correction.RepetitionRadius);
                 root["typographyLiveEnabled"] = TypographyLiveEnabled;
                 root["autoCapitalize"] = AutoCapitalize;
                 root["typographyLive"] = TypographyLive.ToJson();
-                if (GrammarOptions.Count > 0)
+                if (correction.GrammarOptions.Count > 0)
                 {
                     var grammarOptions = new Dictionary<string, object>();
-                    foreach (var pair in GrammarOptions)
+                    foreach (var pair in correction.GrammarOptions)
                         grammarOptions[pair.Key] = pair.Value;
                     root["grammarOptions"] = grammarOptions;
                 }

@@ -24,6 +24,13 @@ namespace Marabook.App
     /// sur la ligne, « Appliquer » à droite. MARABOOK_PROBE_ONLY=relecture la joue seule.</summary>
     public static partial class Probes
     {
+        /// <summary>Une façon d'ignorer du clic droit (31/12/2026) : « Ignorer », puis les autres portées, à plat.</summary>
+        private static MenuItem DismissEntry(ContextMenu menu, string label)
+        {
+            if (MenuEntry(menu, delegate(string t) { return t == "Ignorer"; }) == null) return null;
+            return MenuEntry(menu, delegate(string t) { return t == label; });
+        }
+
         private static MenuItem MenuEntry(ContextMenu menu, Func<string, bool> match)
         {
             if (menu == null) return null;
@@ -227,8 +234,11 @@ namespace Marabook.App
                 await Settle();
                 var row = shell.Editor.FindingRowForProbe(typo);
                 var fix = row.GetLogicalDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "corr-fix".Equals(b.Tag); });
-                Check(fix != null && fix.Content is Avalonia.Controls.Shapes.Path && "Corriger : supprimer".Equals(ToolTip.GetTip(fix) as string),
-                    "dans le détail des corrections, une faute de typographie porte UNE COCHE (« Corriger : supprimer »), pas un bouton vide");
+                // 2.2.0, lot 2 : la fiche du panneau porte un bouton « Corriger » ; ce qu'il fait se lit dans son infobulle et dans le passage.
+                var passage = row.GetLogicalDescendants().OfType<TextBlock>().FirstOrDefault(delegate(TextBlock b) { return "corr-passage".Equals(b.Tag); });
+                Check(fix != null && "Corriger".Equals(Buttons.NameOf(fix)) && "Corriger : supprimer".Equals(ToolTip.GetTip(fix) as string)
+                    && passage != null && (passage.Inlines.Text ?? "").Contains("(supprimer)"),
+                    "dans la fiche du panneau, une faute de typographie porte « Corriger » et dit « supprimer », pas un bouton vide");
                 menu = await RightClickAtCaret(shell, top);
                 var fixEntry = MenuEntry(menu, delegate(string t) { return t == "Corriger : supprimer"; });
                 Check(fixEntry != null && fixEntry.Icon != null, "…et dans le clic droit, une coche et « Corriger : supprimer », pas une ligne vide");
@@ -258,7 +268,7 @@ namespace Marabook.App
                 var depth = composed.UndoDepthForProbe;
                 var notices = composed.HistoryNoticesForProbe;
                 menu = await RightClickAtCaret(shell, top);
-                var ignoreRule = MenuEntry(menu, delegate(string t) { return t == "Ignorer cette règle"; });
+                var ignoreRule = DismissEntry(menu, "Ne plus relever cette règle");
                 if (ignoreRule != null) ignoreRule.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 if (menu != null) menu.Close();
                 await Settle();
@@ -266,48 +276,46 @@ namespace Marabook.App
                 composed.Undo();
                 await Settle();
                 Check(!project.IgnoredRules.Contains("sonde_accord"), "Ctrl+Z la retire : la règle est de nouveau signalée");
-                Check(composed.LastHistoryLabelForProbe == "Annulé : Règle ignorée" && shell.LastHistoryNoticeForProbe == "Annulé : Règle ignorée" && shell.HistoryToastsForProbe == 1,
+                Check(composed.LastHistoryLabelForProbe == "Annulé : Règle écartée" && shell.LastHistoryNoticeForProbe == "Annulé : Règle écartée" && shell.HistoryToastsForProbe == 1,
                     "…et une notification le dit (« " + shell.LastHistoryNoticeForProbe + " »)");
                 composed.Redo();
                 await Settle();
-                Check(project.IgnoredRules.Contains("sonde_accord") && shell.LastHistoryNoticeForProbe == "Rétabli : Règle ignorée" && shell.HistoryToastsForProbe == 1,
+                Check(project.IgnoredRules.Contains("sonde_accord") && shell.LastHistoryNoticeForProbe == "Rétabli : Règle écartée" && shell.HistoryToastsForProbe == 1,
                     "Ctrl+Y l'ignore de nouveau ; une seule notification à la fois (" + shell.HistoryToastsForProbe + ")");
                 composed.Undo();
                 await Settle();
 
-                row = shell.Editor.FindingRowForProbe(spelling);
-                var everywhere = row.GetLogicalDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "corr-ignore-item".Equals(b.Tag); });
-                if (everywhere != null) everywhere.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var everywhere = shell.Editor.DismissChoicesForProbe(spelling).FirstOrDefault(delegate(DismissChoice c) { return c.Label == "Dans cet écrit"; });
+                if (everywhere != null) everywhere.Run();
                 await Settle();
-                Check(everywhere != null && text.ProofIgnored.Contains("marabout"), "« Ignorer partout » inscrit le mot dans la liste de l'écrit");
+                Check(everywhere != null && text.ProofIgnored.Contains("marabout"), "« ⋮ › Ignorer dans cet écrit » inscrit le mot dans la liste de l'écrit");
                 composed.Undo();
                 await Settle();
-                Check(!text.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot ignoré dans cet écrit", "Ctrl+Z l'en retire (« " + shell.LastHistoryNoticeForProbe + " »)");
+                Check(!text.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot écarté dans cet écrit", "Ctrl+Z l'en retire (« " + shell.LastHistoryNoticeForProbe + " »)");
 
                 composed.SetFindings(new List<Correction.Finding> { grammar, spelling });
                 await Settle();
                 composed.PlaceCaretForProbe(0, spelling.Start + 2);
                 await Settle();
                 menu = await RightClickAtCaret(shell, top);
-                var inProject = MenuEntry(menu, delegate(string t) { return t == "Ignorer « marabout » dans ce projet"; });
+                var inProject = DismissEntry(menu, "Ignorer dans tout le projet");
                 if (inProject != null) inProject.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 if (menu != null) menu.Close();
                 await Settle();
                 var wasIgnored = project.ProofIgnored.Contains("marabout");
                 composed.Undo();
                 await Settle();
-                Check(inProject != null && wasIgnored && !project.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot ignoré dans le projet",
+                Check(inProject != null && wasIgnored && !project.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot écarté dans le projet",
                     "« Ignorer … dans ce projet » se défait de même");
 
-                row = shell.Editor.FindingRowForProbe(spelling);
-                var here = row.GetLogicalDescendants().OfType<Button>().FirstOrDefault(delegate(Button b) { return "corr-ignore".Equals(b.Tag); });
+                var here = shell.Editor.DismissChoicesForProbe(spelling).FirstOrDefault(delegate(DismissChoice c) { return c.Label == "Ici seulement"; });
                 depth = composed.UndoDepthForProbe;
-                if (here != null) here.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (here != null) here.Run();
                 await Settle();
                 var pushed = composed.UndoDepthForProbe == depth + 1;
                 composed.Undo();
                 await Settle();
-                Check(here != null && pushed && shell.LastHistoryNoticeForProbe == "Annulé : Signalement ignoré", "« Ignorer » (ici seulement) aussi (« " + shell.LastHistoryNoticeForProbe + " »)");
+                Check(here != null && pushed && shell.LastHistoryNoticeForProbe == "Annulé : Signalement écarté", "« Ignorer » (ici seulement) aussi (« " + shell.LastHistoryNoticeForProbe + " »)");
                 composed.SetFindings(null);
                 composed.SuggestionProvider = providerBefore;
 

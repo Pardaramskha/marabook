@@ -77,6 +77,8 @@ namespace Marabook.App
         public BinderItem AtelierItem;
         /// <summary>Les Relectures (02/12) : la deuxième page de la section Outils — pas un item du projet non plus.</summary>
         public BinderItem ReviewsItem;
+        /// <summary>La Correction (2.2.0) : une page de la section Outils, après les Relectures.</summary>
+        public BinderItem CorrectionItem;
         /// <summary>Le Centre d'aide (21/12) : la troisième page de la section Outils.</summary>
         public BinderItem HelpItem;
         // Épingler sur le côté (b47) : la coquille tient l'épingle ; la Pile
@@ -579,7 +581,7 @@ namespace Marabook.App
         {
             if (item == null) return null;
             if (item.IsCategory && (item.CategoryKey == MainWindow.GraphKey || item.CategoryKey == MainWindow.ProfilerKey)) return "Encyclopédie";
-            if (item.IsCategory && (item.CategoryKey == MainWindow.AtelierKey || item.CategoryKey == MainWindow.ReviewsKey || item.CategoryKey == MainWindow.HelpKey)) return "Outils";
+            if (item.IsCategory && (item.CategoryKey == MainWindow.AtelierKey || item.CategoryKey == MainWindow.ReviewsKey || item.CategoryKey == MainWindow.CorrectionKey || item.CategoryKey == MainWindow.HelpKey)) return "Outils";
             var section = SectionOf(item.RootCategory());
             return section == null ? null : section.Name;
         }
@@ -707,6 +709,7 @@ namespace Marabook.App
                     {
                         if (AtelierItem != null) pages.Add(AtelierItem);
                         if (ReviewsItem != null) pages.Add(ReviewsItem);
+                        if (CorrectionItem != null) pages.Add(CorrectionItem);
                         if (HelpItem != null) pages.Add(HelpItem);
                     }
                     else if (section.Name == "Encyclopédie" && GraphItem != null && Profiles.Enabled(Profiles.Graph))
@@ -1612,7 +1615,7 @@ namespace Marabook.App
         private bool UnfoldFor(string id)
         {
             // L'Atelier n'est pas du projet (22/11) : sa section, Outils, est repliée au lancement — elle se déplie pour lui.
-            if ((AtelierItem != null && id == AtelierItem.Id) || (ReviewsItem != null && id == ReviewsItem.Id) || (HelpItem != null && id == HelpItem.Id))
+            if ((AtelierItem != null && id == AtelierItem.Id) || (ReviewsItem != null && id == ReviewsItem.Id) || (CorrectionItem != null && id == CorrectionItem.Id) || (HelpItem != null && id == HelpItem.Id))
             {
                 if (!CollapsedSections.Remove("Outils")) return false;
                 Rebuild();
@@ -1869,6 +1872,17 @@ namespace Marabook.App
             {
                 var active = _project.ActiveScope() == item;
                 plan.Toggle(MenuPlan.State, "Projet actif", active, delegate { SetActiveScope(active ? null : item); });
+            }
+            // Exclure des relevés de correction (31/12/2026, Rémi) : un brouillon, un hors-livre gardé dans
+            // le livre — la correction du livre ne le lit plus. Une bascule annulable, cochée quand il est exclu.
+            if (item.Kind == ItemKind.Text && item.Document != null && rootKey != Project.KeyTrash)
+            {
+                var proofBook = item.EnclosingBook();
+                if (proofBook != null && proofBook.Book != null)
+                {
+                    var excluded = ProofScope.IsExcluded(item);
+                    plan.Toggle(MenuPlan.State, "Exclure des relevés de correction", excluded, delegate { SetProofExcluded(item, !excluded); });
+                }
             }
             // Épingler sur l'Accueil (batch 41) : une bascule annulable.
             plan.Toggle(MenuPlan.State, "Épingler à l'accueil", item.Pinned, delegate { TogglePin(item); });
@@ -2407,6 +2421,13 @@ namespace Marabook.App
         }
 
         /// <summary>Le projet actif (1.0.5-a) : posé ou retiré, annulable.</summary>
+        /// <summary>Exclut un écrit des relevés de correction de son livre, ou l'y remet — par l'historique.</summary>
+        public void SetProofExcluded(BinderItem item, bool excluded)
+        {
+            if (item == null || ProofScope.IsExcluded(item) == excluded) return;
+            RunAndSelect(new DelegateAction(delegate { ProofScope.SetExcluded(item, excluded); }, delegate { ProofScope.SetExcluded(item, !excluded); }), null, null);
+        }
+
         public void SetActiveScope(BinderItem item)
         {
             if (_project == null) return;

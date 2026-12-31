@@ -67,11 +67,11 @@ namespace Marabook.App
             left.Children.Add(options);
             // Les mots inconnus du projet (1.0.5, Rémi) : tout ce que
             // l'orthographe rougit, en une liste à cocher — apprendre en lot.
-            var unknown = _unknownButton = Buttons.IconText("magnifying-glass-bold", "Mots inconnus…",
-                "Relever tous les mots que le correcteur ne connaît pas dans les écrits et les fiches, et en apprendre plusieurs d'un coup",
+            var unknown = _unknownButton = Buttons.IconText("magnifying-glass-bold", "Noms inconnus",
+                "Les noms inconnus de tout le livre, à enseigner d'un coup",
                 Buttons.Bar, Buttons.Look.Outline);
             unknown.Margin = new Thickness(8, 0, 0, 0);
-            unknown.Click += delegate { ShowUnknownWords(); };
+            unknown.Click += delegate { if (UnknownWordsRequested != null) UnknownWordsRequested(); };
             left.Children.Add(unknown);
             // Le filtre par nature (29/09) : toutes, ou une seule (nom propre,
             // nom commun, adjectif…) ; et la taille de page — 25 par défaut.
@@ -141,23 +141,23 @@ namespace Marabook.App
         internal Control NewEntryButtonForTutorial { get { return _newEntryButton; } }
         internal Control UnknownButtonForTutorial { get { return _unknownButton; } }
 
-        public async void ShowUnknownWords()
+        /// <summary>Les noms inconnus se revoient sur la page Correction (2.2.0, lot 5).</summary>
+        public Action UnknownWordsRequested;
+
+        /// <summary>Ces mots rejoignent le dictionnaire du projet, comme entrées « autre » à préciser.</summary>
+        public void Teach(IList<string> words)
         {
-            if (_project == null) return;
-            var engine = Correction.SpellDictionary.Default;
-            if (engine == null)
-            {
-                MessageDialog.Show(Ui.OwnerOf(this), "Le dictionnaire embarqué est introuvable : rien à relever.", "Marabook", MessageButtons.OK, MessageIcon.Information);
-                return;
-            }
-            var choice = await UnknownWordsDialog.Ask(Ui.OwnerOf(this), _project, engine);
-            if (choice == null || choice.Words.Count == 0) return;
-            var list = Target(choice.ProjectScope);
-            if (list == null) return;
-            foreach (var word in choice.Words)
-                if (LexiconEntry.Find(list, word) == null) list.Add(LexiconEntry.Simple(word));
+            if (_project == null || words == null) return;
+            var added = false;
+            foreach (var word in words)
+                if (!string.IsNullOrEmpty(word) && LexiconEntry.Find(_project.Lexicon, word) == null)
+                {
+                    _project.Lexicon.Add(LexiconEntry.Simple(word));
+                    added = true;
+                }
+            if (!added) return;
             Rebuild();
-            RaiseChanged(choice.ProjectScope);
+            RaiseChanged(true);
         }
 
         private List<LexiconEntry> Target(bool projectScope)

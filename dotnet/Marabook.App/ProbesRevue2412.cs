@@ -151,7 +151,8 @@ namespace Marabook.App
                     var typed = ProbeFlat(dialogue).Replace('\u00A0', ' ').Replace('\u202F', ' ');
                     Check(typed == "— Tu viens ? demanda-t-il.\n« Viens ! » dit-elle.\nElle hesita… puis partit.\nIl dort ! Puis il se lève.",
                         "tapées dans un écrit neuf : l'incise garde sa minuscule (tiret, guillemets, « … »), « Puis » prend sa capitale dans la narration (" + typed.Replace("\n", " ⏎ ") + ")");
-                    await Task.Delay(2500); // le correcteur passe : « hesita… » se souligne
+                    // Le correcteur passe, « hesita… » se souligne : on ne l'attend que pour la photo (lot S, 30/12).
+                    if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("MARABOOK_PROBE_SHOTS"))) await Task.Delay(2500);
                     for (var i = 0; i < 3; i++) await Settle();
                     Shot(page, "revue2412-dialogues.png");
                 }
@@ -167,7 +168,15 @@ namespace Marabook.App
                 // Un accueil resté ouvert d'une sonde d'avant se referme AVANT les fenêtres ci-dessous (25/12) : en fenêtre
                 // visible, c'est à lui que le système rendait le focus quand l'aide se fermait, pas à l'éditeur.
                 var kept = ProbeOpenWindows().OfType<WelcomeWindow>().FirstOrDefault(); // (resté d'une sonde d'avant)
-                if (kept != null) ProbeButtonNames(kept, "l'accueil resté ouvert");
+                if (kept == null)
+                {
+                    // Jouée seule, aucune sonde n'a laissé d'accueil : la cible en ouvre un, pour que le contrôle
+                    // de ses boutons se joue toujours (lot S, 30/12 : il ne se jouait que par chance d'ordre).
+                    kept = new WelcomeWindow(shell, true);
+                    kept.Show();
+                    for (var i = 0; i < 3; i++) await Settle();
+                }
+                ProbeButtonNames(kept, "l'accueil resté ouvert");
                 foreach (var old in ProbeOpenWindows().OfType<WelcomeWindow>()) old.Release();
                 await Settle();
                 var openers = new List<KeyValuePair<string, Action>>

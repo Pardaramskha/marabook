@@ -313,6 +313,12 @@ namespace Marabook.Tests
         {
             var project = Project.CreateNew();
             project.Author = "Autrice d'essai";
+            // 2.2.0 : le profil de correction du projet, hors de ses valeurs d'office.
+            project.ProofProfile = Marabook.Correction.ProofProfile.House();
+            project.ProofProfile.Name = "Maison d'essai";
+            project.ProofProfile.SetOff(Marabook.Correction.ProofProfile.SubAdverbs, true);
+            project.ProofProfile.GrammarOptions["nbsp"] = true;
+            project.ProofProfile.RepetitionRadius = 60;
             project.GlobalStylesStamp = "20260922-abc"; // v28
             project.CustomColors.Add("#AA3366");
             project.CustomColors.Add("#004488");

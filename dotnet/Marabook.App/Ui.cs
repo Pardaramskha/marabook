@@ -84,6 +84,14 @@ namespace Marabook.App
 
         /// <summary>Un geste au format des réglages (« Ctrl+Shift+N ») tel qu'il
         /// se lit sur ce système : « Ctrl+Maj+N », ou « ⇧⌘N » sur macOS.</summary>
+        /// <summary>Une infobulle dont le texte vient d'ailleurs (l'explication d'une règle, un titre) : elle
+        /// passe à la ligne au lieu de s'étirer sur tout l'écran (31/12/2026, Rémi).</summary>
+        public static object WrappedTip(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.Length <= 70) return text;
+            return new Avalonia.Controls.TextBlock { Text = text, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 380 };
+        }
+
         public static string Keys(string gesture)
         {
             return Settings.AppSettings.DisplayGesture(gesture);

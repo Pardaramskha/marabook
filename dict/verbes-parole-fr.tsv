@@ -1,0 +1,380 @@
+# Les verbes de parole de Marabook (2.2.0, lot 3) : ceux qui font une incise (« dit-il », « répondit Marc »).
+# Une ligne par verbe, colonnes séparées par une tabulation :
+#   l'infinitif (sans « se » ni « s' ») ; « annonce » si le verbe appelle les deux-points devant une
+#   réplique (Il dit : « … »), sinon « - » ; puis, pour un verbe irrégulier, ses formes.
+# Sans formes, le verbe se conjugue par règle : premier groupe (-er) ou deuxième groupe (-ir, « gémissait »).
+# Une forme précédée de « + » s'AJOUTE aux formes fabriquées ; une forme suivie de « ° » est un participe
+# passé (« a-t-il dit »). Aucune forme de première personne du pluriel : une incise ne s'y écrit guère.
+#
+# ---- irréguliers
+dire	annonce	dit dis dirent disait disaient disent disais dit°
+redire	-	redit redis redirent redisait redisaient redisent redit°
+répondre	annonce	répond réponds répondit répondis répondirent répondait répondaient répondent répondais répondu°
+faire	-	fait fit fis firent faisait faisaient font faisais fait°
+reprendre	-	reprend reprends reprit repris reprirent reprenait reprenaient reprennent repris°
+admettre	-	admet admets admit admis admirent admettait admettaient admettent admis°
+promettre	-	promet promets promit promis promirent promettait promettaient promettent promis°
+émettre	-	émet émets émit émis émirent émettait émettaient émettent émis°
+interrompre	-	interrompt interromps interrompit interrompis interrompirent interrompait interrompaient interrompent interrompu°
+poursuivre	-	poursuit poursuis poursuivit poursuivis poursuivirent poursuivait poursuivaient poursuivent poursuivi°
+convenir	-	convient conviens convint convins convinrent convenait convenaient conviennent convenu°
+intervenir	-	intervient interviens intervint intervins intervinrent intervenait intervenaient interviennent intervenu°
+prévenir	-	prévient préviens prévint prévins prévinrent prévenait prévenaient préviennent prévenu°
+soutenir	-	soutient soutiens soutint soutins soutinrent soutenait soutenaient soutiennent soutenu°
+reconnaître	-	reconnaît reconnait reconnais reconnut reconnus reconnurent reconnaissait reconnaissaient reconnaissent reconnu°
+sourire	-	sourit souris sourirent souriait souriaient sourient souri°
+rire	-	rit ris rirent riait riaient rient ri°
+plaindre	-	plaint plains plaignit plaignis plaignirent plaignait plaignaient plaignent plaint°
+enquérir	-	enquiert enquiers enquit enquis enquirent enquérait enquéraient enquièrent enquis°
+conclure	-	conclut conclus conclurent concluait concluaient concluent conclu°
+mentir	-	ment mens mentit mentis mentirent mentait mentaient mentent menti°
+consentir	-	consent consens consentit consentis consentirent consentait consentaient consentent consenti°
+apprendre	-	apprend apprends apprit appris apprirent apprenait apprenaient apprennent appris°
+lire	-	lit lis lut lus lurent lisait lisaient lisent lu°
+écrire	annonce	écrit écris écrivit écrivis écrivirent écrivait écrivaient écrivent écrit°
+traduire	-	traduit traduis traduisit traduisis traduisirent traduisait traduisaient traduisent traduit°
+déduire	-	déduit déduis déduisit déduisis déduisirent déduisait déduisaient déduisent déduit°
+vouloir	-	voulut voulurent
+savoir	-	sut surent
+entendre	-	entendit entendirent entendait
+offrir	-	offrit offrirent offrait
+gémir	-	gémit gémis gémirent gémissait gémissaient gémissent gémi°
+glapir	-	glapit glapis glapirent glapissait glapissaient glapissent glapi°
+rugir	-	rugit rugis rugirent rugissait rugissaient rugissent rugi°
+mugir	-	mugit mugis mugirent mugissait mugissaient mugissent mugi°
+vagir	-	vagit vagis vagirent vagissait vagissaient vagissent vagi°
+bondir	-	bondit bondis bondirent bondissait bondissaient bondissent bondi°
+frémir	-	frémit frémis frémirent frémissait frémissaient frémissent frémi°
+avertir	-	avertit avertis avertirent avertissait avertissaient avertissent averti°
+renchérir	-	renchérit renchéris renchérirent renchérissait renchérissaient renchérissent renchéri°
+réagir	-	réagit réagis réagirent réagissait réagissaient réagissent réagi°
+réfléchir	-	réfléchit réfléchis réfléchirent réfléchissait réfléchissaient réfléchissent réfléchi°
+rougir	-	rougit rougis rougirent rougissait rougissaient rougissent rougi°
+blêmir	-	blêmit blêmis blêmirent blêmissait blêmissaient blêmissent blêmi°
+pâlir	-	pâlit pâlis pâlirent pâlissait pâlissaient pâlissent pâli°
+fléchir	-	fléchit fléchis fléchirent fléchissait fléchissaient fléchissent fléchi°
+ébahir	-	ébahit ébahis ébahirent ébahissait ébahissaient ébahissent ébahi°
+attendrir	-	attendrit attendris attendrirent attendrissait attendrissaient attendrissent attendri°
+adoucir	-	adoucit adoucis adoucirent adoucissait adoucissaient adoucissent adouci°
+raidir	-	raidit raidis raidirent raidissait raidissaient raidissent raidi°
+rembrunir	-	rembrunit rembrunis rembrunirent rembrunissait rembrunissaient rembrunissent rembruni°
+réjouir	-	réjouit réjouis réjouirent réjouissait réjouissaient réjouissent réjoui°
+ahurir	-	ahurit ahuris ahurirent ahurissait ahurissaient ahurissent ahuri°
+vomir	-	vomit vomis vomirent vomissait vomissaient vomissent vomi°
+#
+# ---- premier groupe
+demander	annonce
+ajouter	annonce
+déclarer	annonce
+annoncer	annonce
+répliquer	annonce
+rétorquer	annonce
+murmurer	-
+chuchoter	-
+souffler	-
+soupirer	-
+crier	-
+écrier	-
+exclamer	-
+hurler	-
+lancer	-
+lâcher	-
+cracher	-
+grogner	-
+grommeler	-	+grommelle +grommelles +grommellent
+marmonner	-
+maugréer	-
+bougonner	-
+ronchonner	-
+balbutier	-
+bafouiller	-
+bégayer	-	+bégaie +bégaies +bégaient
+articuler	-
+prononcer	-
+énoncer	-
+réciter	-
+répéter	-
+insister	-
+continuer	-
+enchaîner	-
+enchainer	-
+commencer	-
+terminer	-
+achever	-	+achève +achèves +achèvent
+compléter	-
+préciser	-
+expliquer	-
+indiquer	-
+remarquer	-
+observer	-
+noter	-
+constater	-
+commenter	-
+objecter	-
+protester	-
+contester	-
+riposter	-
+rappeler	-	+rappelle +rappelles +rappellent
+appeler	-	+appelle +appelles +appellent
+interpeller	-
+questionner	-
+interroger	-
+supplier	-
+implorer	-
+prier	-
+ordonner	-
+commander	-
+exiger	-
+intimer	-
+conseiller	-
+suggérer	-
+proposer	-
+avancer	-
+risquer	-
+hasarder	-
+tenter	-
+assurer	-
+affirmer	-
+confirmer	-
+approuver	-
+acquiescer	-
+concéder	-
+avouer	-
+confesser	-
+confier	-
+révéler	-
+raconter	-
+relater	-
+rapporter	-
+narrer	-
+plaisanter	-
+ironiser	-
+railler	-
+moquer	-
+ricaner	-
+rigoler	-
+pouffer	-
+glousser	-
+siffler	-
+sangloter	-
+pleurnicher	-
+renifler	-
+haleter	-	+halète +halètes +halètent
+bâiller	-
+tonner	-
+tempêter	-
+gronder	-
+fulminer	-
+rager	-
+pester	-
+jurer	-
+aboyer	-	+aboie +aboies +aboient
+beugler	-
+brailler	-
+vociférer	-
+gueuler	-
+scander	-
+clamer	-
+proclamer	-
+chantonner	-
+fredonner	-
+chanter	-
+susurrer	-
+minauder	-
+roucouler	-
+couiner	-
+piailler	-
+geindre	-	geint geins geignit geignirent geignait geignaient geignent geint°
+penser	-
+songer	-
+estimer	-
+juger	-
+calculer	-
+supposer	-
+deviner	-
+imaginer	-
+espérer	-
+étonner	-
+inquiéter	-
+émerveiller	-
+indigner	-
+emporter	-
+énerver	-
+agacer	-
+impatienter	-
+excuser	-
+empourprer	-
+esclaffer	-
+amuser	-
+alarmer	-
+affoler	-
+exaspérer	-
+entêter	-
+obstiner	-
+résigner	-
+désoler	-
+lamenter	-
+rebiffer	-
+récrier	-
+étrangler	-
+saluer	-
+remercier	-
+féliciter	-
+encourager	-
+rassurer	-
+menacer	-
+accuser	-
+corriger	-
+rectifier	-
+nuancer	-
+tempérer	-
+trancher	-
+décréter	-
+décider	-
+résumer	-
+traduire	-	traduit traduisit traduisirent traduisait traduit°
+couper	-
+opiner	-
+nier	-
+refuser	-
+accepter	-
+hésiter	-
+tiquer	-
+souligner	-
+relever	-	+relève +relèves +relèvent
+signaler	-
+détailler	-
+énumérer	-
+compter	-
+épeler	-	+épelle +épelles +épellent
+entonner	-
+tousser	-
+toussoter	-
+grimacer	-
+grincer	-
+gémir	-	gémit gémirent gémissait gémissaient gémissent gémi°
+#
+# ---- ajouts (30/12) : verbes d'incise moins courants
+défendre	-	défend défends défendit défendis défendirent défendait défendaient défendent défendu°
+démentir	-	dément démens démentit démentis démentirent démentait démentaient démentent démenti°
+repartir	-	repartit repartirent repartait repartaient
+décrire	-	décrit décris décrivit décrivis décrivirent décrivait décrivaient décrivent décrit°
+comprendre	-	comprend comprends comprit compris comprirent comprenait comprenaient comprennent compris°
+enjoindre	-	enjoint enjoins enjoignit enjoignirent enjoignait enjoignaient enjoignent enjoint°
+maudire	-	maudit maudis maudirent maudissait maudissaient maudissent maudit°
+finir	-	finit finis finirent finissait finissaient finissent fini°
+garantir	-	garantit garantis garantirent garantissait garantissaient garantissent garanti°
+surenchérir	-	surenchérit surenchéris surenchérirent surenchérissait surenchérissaient surenchérissent surenchéri°
+compatir	-	compatit compatis compatirent compatissait compatissaient compatissent compati°
+applaudir	-	applaudit applaudis applaudirent applaudissait applaudissaient applaudissent applaudi°
+cingler	-
+asséner	-
+assener	-	+assène +assènes +assènent
+éructer	-
+glisser	-
+badiner	-
+plaider	-
+héler	-
+jeter	-	+jette +jettes +jettent
+marteler	-	+martèle +martèles +martèlent
+abonder	-
+éluder	-
+exulter	-
+renfrogner	-
+arguer	-
+quémander	-
+relancer	-
+embrayer	-	+embraie +embraies +embraient
+débuter	-
+oser	-
+certifier	-
+insurger	-
+offusquer	-
+exploser	-
+éclater	-
+enrager	-
+irriter	-
+expirer	-
+pleurer	-
+hoqueter	-	+hoquette +hoquettes +hoquettent
+bredouiller	-
+marmotter	-
+râler	-
+céder	-
+capituler	-
+appuyer	-	+appuie +appuies +appuient
+extasier	-
+enthousiasmer	-
+taquiner	-
+informer	-
+apostropher	-
+sommer	-
+recommander	-
+exposer	-
+réaliser	-
+consoler	-
+apaiser	-
+calmer	-
+ânonner	-
+psalmodier	-
+déclamer	-
+claironner	-
+trompeter	-	+trompette +trompettes +trompettent
+époumoner	-
+égosiller	-
+feuler	-
+siffloter	-
+chevroter	-
+rengorger	-
+vanter	-
+fanfaronner	-
+triompher	-
+jubiler	-
+attrister	-
+déplorer	-
+regretter	-
+apitoyer	-	+apitoie +apitoies +apitoient
+paniquer	-
+étouffer	-
+pointer	-
+signifier	-
+alerter	-
+exhorter	-
+presser	-
+inviter	-
+complimenter	-
+flatter	-
+reprocher	-
+blâmer	-
+sermonner	-
+réprimander	-
+tancer	-
+houspiller	-
+insulter	-
+invectiver	-
+dévoiler	-
+réclamer	-
+revendiquer	-
+solliciter	-
+interposer	-
+tergiverser	-
+citer	-
+dicter	-
+présenter	-
+philosopher	-
+pérorer	-
+grelotter	-
+frissonner	-
+trembler	-
+tressaillir	-	tressaillit tressaillirent tressaillait tressaillaient
+sursauter	-
+bondir	-	bondit bondirent bondissait
+aviser	-
+émerger	-
+réveiller	-
+décontenancer	-
+dérider	-
+égayer	-	+égaie +égaies +égaient
+radoucir	-	radoucit radoucirent radoucissait radoucissaient
+enhardir	-	enhardit enhardirent enhardissait enhardissaient
+ravir	-	ravit ravirent ravissait
