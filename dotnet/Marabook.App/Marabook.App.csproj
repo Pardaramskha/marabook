@@ -16,8 +16,8 @@
     <LangVersion>latest</LangVersion>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <ApplicationIcon>..\..\tools\app.ico</ApplicationIcon>
-    <Version>2.1.0</Version>
-    <InformationalVersion>2.1.0</InformationalVersion>
+    <Version>2.2.0</Version>
+    <InformationalVersion>2.2.0</InformationalVersion>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <!-- CS4014 : les boîtes de message lancées sans await (« feu et oublie »)
@@ -74,6 +74,9 @@
          sonde de l'intégration continue tourne sur bin/ — sans cette copie,
          l'orthographe y était muette (0 relevé). -->
     <None Include="..\..\dict\*" Link="dict\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Le moteur de grammaire suit CHAQUE compilation (30/12) : sans cette ligne, un module ajouté au pont
+         (marabook_context.py) manque à l'application lancée depuis bin/, et le pont s'en passe en silence. -->
+    <None Include="..\..\grammalecte\**" Exclude="..\..\grammalecte\**\__pycache__\**" Link="grammalecte\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

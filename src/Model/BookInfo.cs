@@ -72,6 +72,12 @@ namespace Marabook.Model
         // courts pour l'échelle des chapitres (BookChart). Persisté
         // ("chartExcluded", omis = aucun).
         public System.Collections.Generic.List<string> ChartExcluded = new System.Collections.Generic.List<string>();
+        /// <summary>Les points du contrôle avant impression que l'auteur a écartés, pour ce livre (2.2.0,
+        /// lot 9) : les clés de Print.PrintCheck. Clé facultative « printDismissed » du .plot.</summary>
+        public System.Collections.Generic.List<string> PrintDismissed = new System.Collections.Generic.List<string>();
+        /// <summary>Les écrits EXCLUS des relevés de correction de ce livre (31/12/2026, 2.2.0) : leurs
+        /// identifiants (ProofScope). Clé facultative « proofExcluded » du .plot.</summary>
+        public System.Collections.Generic.List<string> ProofExcluded = new System.Collections.Generic.List<string>();
 
         // b48 « objectifs et temps » (v23) : l'ÉCHÉANCE du livre (« yyyy-MM-dd »,
         // vide = aucune) et l'objectif de TAILLE (0 = aucun) en mots ou en

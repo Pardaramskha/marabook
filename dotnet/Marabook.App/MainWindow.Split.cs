@@ -130,6 +130,7 @@ namespace Marabook.App
             MarkDirty();
             var item = _split.Item;
             if (item == null) return;
+            if (item.Kind == ItemKind.Text) CorrectionRereadLater(); // la page Correction à gauche suit (31/12)
             _pageCountCache.Remove(item.Id);
             if (_sidePin != null && _sidePin == item) { _pinTimer.Stop(); _pinTimer.Start(); }
             _statsTimer.Stop();

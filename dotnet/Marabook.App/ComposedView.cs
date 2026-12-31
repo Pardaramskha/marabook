@@ -17,6 +17,17 @@ using Marabook.Print;
 
 namespace Marabook.App
 {
+    /// <summary>Une façon d'ignorer une alerte (2.2.0) : un libellé, un geste, ou un sous-menu.</summary>
+    public sealed class DismissChoice
+    {
+        public readonly string Label;
+        public readonly Action Run;
+        public readonly List<DismissChoice> Children = new List<DismissChoice>();
+        /// <summary>Le libellé hors de son sous-menu « Écarter » (le menu « ⋮ », 31/12/2026) : avec son verbe.</summary>
+        public string Long;
+        public DismissChoice(string label, Action run) { Label = label; Run = run; Long = label; }
+    }
+
     /// <summary>The home-grown editing engine's view: the document composed by
     /// the 4b motor — real justification ranges, French hyphenation, keeps —
     /// page by page, and EDITABLE: caret, click and drag selection, typing
@@ -252,6 +263,7 @@ namespace Marabook.App
         /// pour le taire ; null = jamais (un seul écrit à l'écran).</summary>
         public Func<bool> CaretHidden;
         internal bool CaretShownForProbe { get { return _caretBar.IsVisible; } }
+        internal int CaretParagraphForProbe { get { return _caretParagraph; } }
         /// <summary>Sonde (29/11) : le milieu du caret, dans la fenêtre — où cliquer pour viser un mot.</summary>
         internal Point? CaretPointForProbe()
         {
@@ -1612,79 +1624,18 @@ namespace Marabook.App
                     apply.Click += delegate { ApplySuggestion(findingRef, suggestionRef); };
                     section.Add(apply);
                 }
-                var here = new MenuItem
+                // « Ignorer » (31/12/2026, Rémi) : ce passage seulement, puis les autres portées en dessous — les
+                // mêmes gestes, dans le même ordre, que le panneau de correction et son menu « ⋮ ».
+                var dismissProvider = DismissChoices;
+                if (dismissProvider != null)
                 {
-                    Header = "Ignorer ici"
-                };
-                here.Click += delegate
-                {
-                    var handler = FindingIgnoreHere;
-                    if (handler != null) handler(findingRef);
-                };
-                section.Add(here);
-                // « Ignorer cette règle » (batch 29) : réservé au
-                // grammatical — un RuleId d'orthographe (« spelling ») ou de
-                // répétition couvrirait TOUT le vérificateur.
-                var ruleLabel = RuleLabel(findingRef);
-                if (ruleLabel != null)
-                {
-                    var rule = new MenuItem
+                    var dismissChoices = dismissProvider(findingRef);
+                    for (var d = 0; d < dismissChoices.Count; d++)
                     {
-                        Header = ruleLabel
-                    };
-                    rule.Click += delegate
-                    {
-                        var handler = FindingIgnoreRule;
-                        if (handler != null) handler(findingRef);
-                    };
-                    section.Add(rule);
-                }
-                // Un indice de style morphologique (adverbe, verbe terne) ne
-                // propose pas d'ignorer LE MOT dans le projet : cela
-                // éteindrait aussi son orthographe et ses répétitions.
-                if (findingRef.Word.Length > 0 && findingRef.CheckerId != "style")
-                {
-                    var inProject = new MenuItem
-                    {
-                        Header = "Ignorer « " + findingRef.Word + " » dans ce projet"
-                    };
-                    inProject.Click += delegate
-                    {
-                        var handler = FindingIgnoreProject;
-                        if (handler != null) handler(findingRef);
-                    };
-                    section.Add(inProject);
-                }
-                // « Ajouter au dictionnaire » ENSEIGNE un mot (dictionnaires
-                // personnels du lot D) — rien à voir avec « ignorer », qui
-                // TAIT un signalement. Deux portées, comme les ignorés.
-                if (findingRef.CheckerId == "spelling" && findingRef.Word.Length > 0)
-                {
-                    var learn = new MenuItem
-                    {
-                        Header = "Ajouter « " + findingRef.Word + " » au dictionnaire"
-                    };
-                    var inProject = new MenuItem
-                    {
-                        Header = "De ce projet"
-                    };
-                    inProject.Click += delegate
-                    {
-                        var handler = FindingLearn;
-                        if (handler != null) handler(findingRef, true);
-                    };
-                    learn.Items.Add(inProject);
-                    var everywhere = new MenuItem
-                    {
-                        Header = "De tous les projets"
-                    };
-                    everywhere.Click += delegate
-                    {
-                        var handler = FindingLearn;
-                        if (handler != null) handler(findingRef, false);
-                    };
-                    learn.Items.Add(everywhere);
-                    section.Add(learn);
+                        var dismissEntry = DismissItem(dismissChoices[d], true);
+                        if (d == 0) { dismissEntry.Header = "Ignorer"; dismissEntry.Tag = "menu-dismiss"; }
+                        section.Add(dismissEntry);
+                    }
                 }
                 section.Add(new Separator());
                 // L'ORTHOGRAPHE D'ABORD (29/11/2026, Rémi, en pleine correction) : sur un mot mal écrit, on
@@ -1889,24 +1840,6 @@ namespace Marabook.App
             }
             if (words == 1 && linked) compound = selected.Trim('.', ',', ';', ':', '!', '?', '«', '»', '"', '(', ')', '…', ' ', ' ', ' ');
             return words >= 2;
-        }
-
-        /// <summary>Le libellé de « ne plus signaler cette règle » — la
-        /// grammaire (règle de Grammalecte) et les indices de style (b45),
-        /// en mots simples ; null quand la règle ne se tait pas ainsi.</summary>
-        private static string RuleLabel(Correction.Finding finding)
-        {
-            if (finding.RuleId.Length == 0) return null;
-            switch (finding.RuleId)
-            {
-                case Correction.Grammalecte.StyleChecker.AdverbRule:
-                    return "Ne plus signaler les adverbes en -ment (ce projet)";
-                case Correction.Grammalecte.StyleChecker.DullVerbRule:
-                    return "Ne plus signaler les verbes ternes (ce projet)";
-                case Correction.DialogueChecker.Rule:
-                    return "Ne plus signaler les verbes de dialogue (ce projet)";
-            }
-            return finding.CheckerId == "grammar" ? "Ignorer cette règle" : null;
         }
 
         /// <summary>Le mot (lettres/chiffres) sous l'offset, ou null.</summary>
@@ -4197,16 +4130,21 @@ namespace Marabook.App
         // du pilote) — la composition porte l'index par paragraphe du rendu.
         private List<Correction.Finding> _findings;
 
-        /// <summary>« Ignorer ici » / « Ignorer dans ce projet » choisis au
-        /// menu contextuel — le pilote (EditorView) applique et relance.</summary>
-        public event Action<Correction.Finding> FindingIgnoreHere;
-        public event Action<Correction.Finding> FindingIgnoreProject;
-        /// <summary>« Ignorer cette règle » — grammatical seulement (batch 29).</summary>
-        public event Action<Correction.Finding> FindingIgnoreRule;
+        /// <summary>Les façons d'écarter une alerte (2.2.0) : posées par EditorView, partagées avec le panneau.</summary>
+        public Func<Correction.Finding, List<DismissChoice>> DismissChoices;
 
-        /// <summary>« Ajouter au dictionnaire » (batch 27, lot D) —
-        /// portée : true = projet, false = partout.</summary>
-        public event Action<Correction.Finding, bool> FindingLearn;
+        internal static MenuItem DismissItem(DismissChoice choice) { return DismissItem(choice, false); }
+
+        /// <summary>full : le libellé entier (« Ignorer dans cet écrit »), pour un menu sans titre au-dessus.</summary>
+        internal static MenuItem DismissItem(DismissChoice choice, bool full)
+        {
+            var item = new MenuItem { Header = full ? choice.Long : choice.Label };
+            if (choice.Children.Count > 0)
+                foreach (var child in choice.Children) item.Items.Add(DismissItem(child));
+            else if (choice.Run != null)
+                item.Click += delegate { choice.Run(); };
+            return item;
+        }
 
         /// <summary>Les suggestions d'un signalement, calculées À LA DEMANDE
         /// (jamais pendant la passe — posé par EditorView, cache côté
@@ -4324,7 +4262,9 @@ namespace Marabook.App
             return true;
         }
 
-        public void SelectRange(int paragraphIndex, int start, int end)
+        public void SelectRange(int paragraphIndex, int start, int end) { SelectRange(paragraphIndex, start, end, true); }
+
+        public void SelectRange(int paragraphIndex, int start, int end, bool focus)
         {
             if (_item == null
                 || paragraphIndex >= _item.Document.Paragraphs.Count) return;
@@ -4336,13 +4276,35 @@ namespace Marabook.App
             _caretOffset = Math.Min(end, flatLength);
             _caretDesiredX = -1;
             UpdateCaretVisual();
-            Focus();
+            if (focus) Focus();
         }
 
         /// <summary>Sélectionne la plage d'un signalement.</summary>
         public void GoToFinding(Correction.Finding finding)
         {
             SelectRange(finding.ParagraphIndex, finding.Start, finding.End);
+        }
+
+        /// <summary>Montre le passage d'une alerte SANS prendre le clavier (2.2.0) : le panneau de correction
+        /// fait défiler le texte en gardant le focus sur sa fiche.</summary>
+        public void ShowFinding(Correction.Finding finding)
+        {
+            SelectRange(finding.ParagraphIndex, finding.Start, finding.End, false);
+        }
+
+        /// <summary>« Corriger les N » (2.2.0) : UNE étape d'annulation pour tous les remplacements, déjà
+        /// triés de la fin vers le début ; chacun revérifie son texte avant d'écrire.</summary>
+        public int ApplyReplacements(List<Correction.ProofGroups.Replacement> replacements)
+        {
+            if (_item == null || replacements == null || replacements.Count == 0) return 0;
+            PushUndo(false);
+            var touched = new HashSet<int>();
+            var count = Correction.ProofGroups.Apply(_item.Document, replacements, touched);
+            foreach (var index in touched) _engine.RecomposeParagraph(index);
+            ClampCaret();
+            ClearSelection();
+            AfterEdit(0);
+            return count;
         }
 
         // ---------------------------------------------- bulles portées (B.4)
@@ -4480,10 +4442,14 @@ namespace Marabook.App
             offset = _caretOffset;
         }
 
+        public Action<Correction.Finding, string> SuggestionApplying;
+
         /// <summary>Remplace la plage d'un signalement par une suggestion.
         /// Public : le panneau Correction (EditorView) applique en un clic.</summary>
         public void ApplySuggestion(Correction.Finding finding, string suggestion)
         {
+            // 2.2.0, lot 7 : une alerte que l'auteur corrige entre au carnet — avant que le texte ne change.
+            if (SuggestionApplying != null) SuggestionApplying(finding, suggestion);
             ReplaceRange(finding.ParagraphIndex, finding.Start, finding.Length, suggestion);
         }
 

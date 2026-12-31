@@ -273,8 +273,7 @@ namespace Marabook.App
                         var x1 = OffsetX(line, Math.Max(finding.Start, line.Start), left);
                         var x2 = OffsetX(line, Math.Min(finding.End, line.End), left);
                         if (x2 - x1 < 1.5) continue;
-                        DrawSquiggle(dc, x1, x2,
-                            placed.Y + line.Ascent + 2.2, FindingPen(finding));
+                        DrawMark(dc, x1, x2, placed.Y + line.Ascent + 2.2, finding.Level);
                     }
                 }
 
@@ -607,7 +606,40 @@ namespace Marabook.App
         /// pour le style.</summary>
         public static Pen FindingPen(Correction.Finding finding)
         {
-            return FindingPen(finding.Category, finding.RuleId);
+            return LevelPen(finding.Level);
+        }
+
+        // LES TROIS NIVEAUX (2.2.0, lot 2) : la couleur ET le trait. Faute : un ondulé. À vérifier : des
+        // tirets. Style : des points. Qui ne distingue pas les couleurs distingue encore les traits. Les
+        // encres viennent de Chrome (ProofLevels) : elles suivent le thème et les skins.
+        private static readonly Pen[] LevelPens = new Pen[4];
+
+        public static Pen LevelPen(Correction.ProofLevel level)
+        {
+            var index = (int)level;
+            if (LevelPens[index] == null)
+            {
+                var brush = ProofLevels.Brush(level);
+                LevelPens[index] = level == Correction.ProofLevel.Verify
+                    ? new Pen(brush, 1.3, new DashStyle(new double[] { 3, 2 }, 0), PenLineCap.Flat, PenLineJoin.Round)
+                    : level == Correction.ProofLevel.Style
+                        ? new Pen(brush, 1.5, new DashStyle(new double[] { 0.1, 2.2 }, 0), PenLineCap.Round, PenLineJoin.Round)
+                        : new Pen(brush, 1.1, null, PenLineCap.Round, PenLineJoin.Round);
+            }
+            return LevelPens[index];
+        }
+
+        /// <summary>Le trait d'un niveau, pour la sonde : « ondulé », « tirets » ou « points ».</summary>
+        internal static string LevelStroke(Correction.ProofLevel level)
+        {
+            return level == Correction.ProofLevel.Fault ? "ondulé" : level == Correction.ProofLevel.Verify ? "tirets" : "points";
+        }
+
+        private static void DrawMark(DrawingContext dc, double x1, double x2, double y, Correction.ProofLevel level)
+        {
+            var pen = LevelPen(level);
+            if (level == Correction.ProofLevel.Fault) DrawSquiggle(dc, x1, x2, y, pen);
+            else dc.DrawLine(pen, new Point(x1, y + 0.4), new Point(x2, y + 0.4));
         }
 
         public static Pen FindingPen(Correction.FindingCategory category, string ruleId)

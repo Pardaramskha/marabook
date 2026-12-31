@@ -23,6 +23,7 @@ namespace Marabook.Tests
             t.Suite("C5 — chaîne de correction");
             BasicRepetition(t);
             RadiusBounds(t);
+            AllWordsCommonAndNames(t);
             CaseAccentAndElision(t);
             StopWordsAndShortWords(t);
             NoProofRespected(t);
@@ -361,8 +362,8 @@ namespace Marabook.Tests
 
         private static void BasicRepetition(Harness t)
         {
-            // « marabout » : mots comptés marabout(1) mange(2) marabout(3)
-            // → distance 2, seule la SECONDE occurrence est signalée.
+            // « marabout » : TOUS les mots comptent depuis le 30/12 — Le(1) marabout(2) mange(3) Le(4)
+            // marabout(5) → distance 3 (2 quand « Le » ne comptait pas), seule la SECONDE occurrence est signalée.
             var document = Document("Le marabout mange.", "Le marabout dort.");
             var findings = Host(new RepetitionChecker()).Run(document, null);
             t.Equal(1, findings.Count, "une répétition signalée, pas deux");
@@ -370,7 +371,7 @@ namespace Marabook.Tests
             t.Equal(3, findings[0].Start, "position calculée à la main (« Le m… »)");
             t.Equal(8, findings[0].Length, "la longueur du mot");
             t.Equal("marabout", findings[0].Word, "le mot tel qu'affiché");
-            t.Check(findings[0].Message.Contains("2 mots plus haut"),
+            t.Check(findings[0].Message.Contains("3 mots plus haut"),
                 "le message porte la distance (" + findings[0].Message + ")");
             t.Equal(FindingCategory.Style, findings[0].Category, "catégorie style");
             t.Equal("repetition", findings[0].RuleId, "règle stable");
@@ -386,6 +387,31 @@ namespace Marabook.Tests
             var near = Document("Marabout plume bec marabout.");
             t.Equal(1, Host(checker).Run(near, null).Count,
                 "dans le rayon : signalé");
+        }
+
+        /// <summary>30/12/2026 : le rayon compte tous les mots ; les mots courants et les noms propres du
+        /// projet ne sont pas des répétitions.</summary>
+        private static void AllWordsCommonAndNames(Harness t)
+        {
+            // Cinq mots entre les deux, dont quatre mots-outils : hors d'un rayon de 5, dans un rayon de 6.
+            var text = Document("Marabout sur le toit de la maison, marabout encore.");
+            t.Equal(0, Host(new RepetitionChecker { Radius = 5 }).Run(text, null).Count, "les mots-outils comptent dans la distance : hors rayon");
+            var found = Host(new RepetitionChecker { Radius = 7 }).Run(text, null);
+            t.Check(found.Count == 1 && found[0].Message.Contains("7 mots plus haut"), "…dans le rayon, et la distance dite est celle de la page");
+            t.Equal(40, new RepetitionChecker().Radius, "rayon d'office : 40 mots");
+            // Les mots courants.
+            var common = Document("Il voulait plus de pain, plus de vin, et la chose lui plaisait, chose rare.");
+            t.Equal(2, Host(new RepetitionChecker()).Run(common, null).Count, "sans liste, « plus » et « chose » sont signalés");
+            t.Equal(0, Host(new RepetitionChecker { Common = RepetitionChecker.CommonSet(ProofProfile.DefaultCommonWords) }).Run(common, null).Count, "avec la liste d'office, ils se taisent");
+            t.Equal(1, Host(new RepetitionChecker { Common = RepetitionChecker.CommonSet(new[] { "Très", "plus" }) }).Run(common, null).Count, "la liste de l'auteur décide : « chose » revient");
+            // Les noms propres du projet.
+            var names = RepetitionChecker.NameSet(new[] { "Odalric Vannier", "la Capitainerie", "Rose" });
+            t.Check(names.Contains("odalric") && names.Contains("vannier") && names.Contains("capitainerie") && !names.Contains("la"), "les mots à capitale des fiches et du dictionnaire");
+            var story = Document("Odalric posa la rose. Odalric regarda la rose, puis Vannier sourit à Vannier.");
+            var checker = new RepetitionChecker { Names = delegate { return names; } };
+            var kept = Host(checker).Run(story, null);
+            t.Check(kept.Count == 1 && kept[0].Word == "rose", "un nom du projet n'est pas une répétition ; le nom commun homonyme, sans capitale, le reste");
+            t.Equal(3, Host(new RepetitionChecker()).Run(story, null).Count, "…sans les noms du projet, tout est signalé");
         }
 
         private static void CaseAccentAndElision(Harness t)

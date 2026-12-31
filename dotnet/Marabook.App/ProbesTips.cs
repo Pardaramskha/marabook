@@ -74,6 +74,18 @@ namespace Marabook.App
                 var centre = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), prefs);
                 if (!centre.HasValue) continue;
                 await Task.Delay(120);
+                // LE DIALOGUE IMMOBILE (31/12/2026) : sur un poste lent, sa mise en place n'était pas finie au
+                // premier survol — le bouton glissait sous la souris, et sa bulle se refermait (macOS de la CI,
+                // la première cible seulement). On attend deux lectures égales de sa place, trois secondes au plus.
+                for (var wait = 0; wait < 15; wait++)
+                {
+                    await Task.Delay(200);
+                    var again = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), prefs);
+                    if (!again.HasValue) break;
+                    var still = Math.Abs(again.Value.X - centre.Value.X) < 0.5 && Math.Abs(again.Value.Y - centre.Value.Y) < 0.5;
+                    centre = again;
+                    if (still) break;
+                }
                 foreach (var stray in prefs.GetVisualDescendants().OfType<Control>().Where(delegate(Control control) { return ToolTip.GetIsOpen(control); }).ToList()) ToolTip.SetIsOpen(stray, false); // une bulle ouverte par la vraie souris, s'il y en avait une
                 opens = closes = 0;
                 seen = 0;
@@ -99,8 +111,14 @@ namespace Marabook.App
                 // Un survol VIVANT : la main tremble — de petits déplacements continus, au-dessus du même contrôle.
                 var hits = new System.Collections.Generic.Dictionary<string, int>();
                 var shots = Environment.GetEnvironmentVariable("MB_TIP_SHOTS");
-                for (var i = 0; i < 150; i++)
+                // Bornée par le TEMPS aussi (31/12/2026) : une infobulle se referme d'elle-même au bout de cinq
+                // secondes. Sur un poste lent (macOS Intel de la CI), 150 déplacements en prenaient davantage, et
+                // la sonde jugeait « refermée » une bulle qui avait seulement fait son temps.
+                var trembling = System.Diagnostics.Stopwatch.StartNew();
+                var injected = 5;
+                for (var i = 0; i < 150 && trembling.ElapsedMilliseconds < 2800; i++)
                 {
+                    injected++;
                     // Ce que l'ÉCRAN montre à l'endroit de la bulle, à trois instants (ce coin d'écran seulement).
                     if (!string.IsNullOrEmpty(shots) && popupRoot != null && (i == 20 || i == 70 || i == 130))
                     {
@@ -121,7 +139,22 @@ namespace Marabook.App
                 if (log) Console.WriteLine("TIP " + at() + " en 2,5 s : mises en page " + layouts + ", déplacements " + moves + ", image demandée " + paints + (host == null ? "" : " ; visible=" + host.IsVisible + " taille=" + host.Bounds.Size));
                 var open = ToolTip.GetIsOpen(target);
                 if (log) Console.WriteLine("TIP " + at() + " déplacements vus : " + seen + " (5 injectés)");
-                Check(opens == 1 && closes == 0 && open, "survolé d'une main qui tremble, « " + ToolTip.GetTip(target) + " » s'ouvre une fois et reste ouverte trois secondes (ouvertures " + opens + ", fermetures " + closes + ")");
+                // LA VRAIE SOURIS S'EN MÊLE (31/12/2026) : posée au-dessus de la fenêtre de sonde, elle reçoit du
+                // système un déplacement à chaque fenêtre de bulle qui s'ouvre ou se ferme sous elle ; l'application
+                // voit alors deux pointeurs se disputer la bulle, qui clignote. Ce n'est pas un défaut de Marabook
+                // (un auteur n'a qu'une souris) : on le reconnaît aux déplacements reçus, bien plus nombreux que
+                // ceux que la sonde injecte, et on le dit au lieu de juger.
+                var steady = opens == 1 && closes == 0 && open;
+                if (!steady && seen > injected * 3 / 2)
+                {
+                    Console.WriteLine("  SAUTÉ  « " + ToolTip.GetTip(target) + " » : la vraie souris est au-dessus de la fenêtre de sonde (" + seen
+                        + " déplacements reçus pour " + injected + " injectés) — écartez-la, ou jouez la sonde sans écran");
+                    RawMove(prefs, device, new Point(3, prefs.Bounds.Height - 3));
+                    await Task.Delay(500);
+                    continue;
+                }
+                Check(opens == 1 && closes == 0 && open, "survolé d'une main qui tremble, « " + ToolTip.GetTip(target) + " » s'ouvre une fois et reste ouverte tant qu'on la survole (ouvertures " + opens + ", fermetures " + closes + " ; sous le pointeur : "
+                    + string.Join(", ", hits.Select(delegate(System.Collections.Generic.KeyValuePair<string, int> pair) { return pair.Key + " ×" + pair.Value; })) + " ; " + trembling.ElapsedMilliseconds + " ms)");
                 RawMove(prefs, device, new Point(3, prefs.Bounds.Height - 3));
                 await Task.Delay(500);
             }

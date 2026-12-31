@@ -147,7 +147,7 @@ namespace Marabook.App
             public IToolHost Tools { get { return _shell.AtelierForProbe.HostForProbe; } }
             public void Check(bool condition, string label) { Probes.Check(condition, label); }
             public void Info(string text) { Console.WriteLine("  " + text); }
-            public Task Settle() { return Probes.Settle(); }
+            public Task Settle() { return Probes.Rest(); } // le contrat des modules : le repos de 120 ms d'avant le lot S
             public void Shot(Control visual, string name) { Probes.Shot(visual, name); }
             public ITool CurrentTool { get { return _shell.AtelierForProbe.ModuleToolForProbe; } }
             public string AtelierScreen { get { return _shell.AtelierForProbe.Tool; } }

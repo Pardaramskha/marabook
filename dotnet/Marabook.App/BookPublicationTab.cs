@@ -32,7 +32,6 @@ namespace Marabook.App
         private Project _project;
         private Func<BinderItem, int> _pageCounter;
         private readonly StackPanel _checklist;
-
         public event Action<BinderItem> PublishRequested;
         public event Action<BinderItem> EpubRequested; // « Créer un EPUB » (22/09)
         /// <summary>La rangée « Publier… », « Créer un EPUB… » — posée dans le bandeau du livre par BookView.</summary>

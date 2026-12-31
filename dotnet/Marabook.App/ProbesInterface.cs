@@ -181,8 +181,12 @@ namespace Marabook.App
                 }
                 // — l'Atelier : un outil ramène à l'Atelier
                 shell.ShowAtelier();
+                // Une cible jouée avant celle-ci peut avoir laissé l'Atelier sur un outil : on part de son accueil.
+                shell.AtelierForProbe.ShowForProbe(AtelierView.ToolHome);
                 for (var i = 0; i < 3; i++) await Settle();
-                Check(ProbeBacks(shell).Count == 0, "l'accueil de l'Atelier n'a pas de bouton de retour");
+                var atelierBacks = ProbeBacks(shell);
+                Check(atelierBacks.Count == 0, "l'accueil de l'Atelier n'a pas de bouton de retour" + (atelierBacks.Count == 0 ? "" : " (trouvé dans : "
+                    + string.Join(" › ", atelierBacks[0].GetVisualAncestors().Take(6).Select(delegate(Visual v) { return v.GetType().Name; })) + ")"));
                 shell.AtelierForProbe.ShowForProbe(AtelierView.ToolConjugator);
                 var box = AtelierView.ParentOf(AtelierView.ToolConjugator);
                 await ProbeBack(shell, "outil de l'Atelier", AtelierView.ScreenByKey(box).Title, delegate { return shell.AtelierForProbe.ToolForProbe == box; }, "interface-retour-atelier");

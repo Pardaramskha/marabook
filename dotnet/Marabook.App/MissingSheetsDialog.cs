@@ -21,6 +21,19 @@ namespace Marabook.App
     /// dictionnaire ».</summary>
     public class MissingSheetsDialog : Window
     {
+        private static Border Pill(string text, IBrush ink)
+        {
+            return new Border
+            {
+                Background = Chrome.AccentTint,
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(7, 1, 7, 1),
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock { Text = "● " + text, Foreground = ink, FontSize = 10.5 }
+            };
+        }
+
         public sealed class Choice
         {
             public string Name;
@@ -175,9 +188,9 @@ namespace Marabook.App
                     Margin = new Thickness(10, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Bottom
                 });
-                if (name.HasSheet) line.Children.Add(UnknownWordsDialog.Pill("fiche éponyme créée", Chrome.Ok));
-                if (name.InLexicon) line.Children.Add(UnknownWordsDialog.Pill("présent dans le dictionnaire", Chrome.Accent));
-                if (name.CommonWord) line.Children.Add(UnknownWordsDialog.Pill("nom commun employé comme nom", Chrome.SoftText));
+                if (name.HasSheet) line.Children.Add(Pill("fiche éponyme créée", Chrome.Ok));
+                if (name.InLexicon) line.Children.Add(Pill("présent dans le dictionnaire", Chrome.Accent));
+                if (name.CommonWord) line.Children.Add(Pill("nom commun employé comme nom", Chrome.SoftText));
                 text.Children.Add(line);
                 text.Children.Add(new TextBlock { Text = name.Context, Foreground = Chrome.FaintText, FontSize = 11, TextWrapping = TextWrapping.Wrap, FontStyle = FontStyle.Italic });
                 row.Children.Add(text);

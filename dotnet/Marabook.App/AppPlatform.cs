@@ -115,6 +115,12 @@ namespace Marabook.App
             }
         }
 
+        /// <summary>Faux en sonde (30/12) : seul un Python livré à côté de l'application compte. Depuis que
+        /// grammalecte/ est copié à côté de l'application compilée, la sonde trouvait sous Linux et macOS le
+        /// python3 du système et démarrait un vrai moteur — jamais sous Windows, où rien n'est livré à côté
+        /// d'une compilation. Les contrôles de la sonde posent leurs alertes à la main : la même chose partout.</summary>
+        public static bool SystemPythonAllowed = true;
+
         public string PythonExecutable(string baseFolder)
         {
             if (IsWindows) return Path.Combine(baseFolder, "python", "python.exe");
@@ -126,6 +132,7 @@ namespace Marabook.App
             // (codesign refuse ses dossiers à nom pointé dans Contents/MacOS).
             var inResources = Path.GetFullPath(Path.Combine(baseFolder, "..", "Resources", "python", "bin", "python3"));
             if (File.Exists(inResources)) return inResources;
+            if (!SystemPythonAllowed) return bundled;
             // Le pont vérifie File.Exists : un nom nu ne passe pas — le python3
             // du PATH, résolu en chemin complet (P4).
             var path = Environment.GetEnvironmentVariable("PATH") ?? "";

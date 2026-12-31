@@ -1,0 +1,274 @@
+# Les locutions de Marabook (2.2.0, lot 4) : des confusions françaises connues, une par ligne.
+# Cinq colonnes séparées par une tabulation :
+#   1. la forme fautive ; 2. la forme juste ; 3. l'explication, lue par l'auteur ; 4. les exceptions ; 5. le niveau.
+#
+# La forme fautive s'écrit en mots, sans expression régulière :
+#   - une lettre vaut sa majuscule, l'apostrophe droite vaut la courbe, l'espace vaut l'insécable ;
+#   - « hoch* » : le mot commence par « hoch » et finit comme il veut (hocha, hochait, hochant) ;
+#   - « mont*|descend* » : l'un ou l'autre ;
+#   - « ^ » en tête : la forme ouvre une phrase ou une réplique ;
+#   - « forme une / forme deux » (barre oblique entre espaces) : plusieurs écritures de la même faute.
+# La forme juste reprend un mot de la forme fautive par son rang : « {1} la tête » garde le verbe tel qu'il
+# était conjugué. Collé, il se colle : « s'en{2} », « à mi-{3} ». La capitale du passage est rendue.
+# Les exceptions, séparées par « ; » :
+#   - un bout de phrase : s'il se trouve près de la locution (trente signes), rien n'est relevé ;
+#   - « si-avant: mont*|descend* » : la locution n'est relevée que si l'un de ces mots la précède, dans la
+#     phrase, à six mots au plus.
+#   - « hors-dialogue » : rien n'est relevé dans une réplique au tiret ni entre guillemets.
+# Le niveau : « faute », ou « à vérifier » pour une forme discutée par les dictionnaires ou affaire de sens,
+# ou « style » pour un calque ou un pléonasme : jamais une faute, la règle s'appelle alors « tour-… ».
+# Une ligne illisible est ignorée et signalée ; les autres servent. L'identifiant de la règle se tire de la
+# forme juste : « locution-nez-a-nez » ; si elle n'a aucun mot à elle, de la forme fautive.
+nez-à-nez	nez à nez	« Nez à nez » s'écrit sans traits d'union.		faute
+petit-à-petit	petit à petit	« Petit à petit » s'écrit sans traits d'union.		faute
+peu-à-peu	peu à peu	« Peu à peu » s'écrit sans traits d'union.		faute
+pas-à-pas	pas à pas	L'adverbe « pas à pas » s'écrit sans traits d'union ; le nom « un pas-à-pas » en prend.		à vérifier
+tour-à-tour	tour à tour	« Tour à tour » s'écrit sans traits d'union.		faute
+côte-à-côte	côte à côte	« Côte à côte » s'écrit sans traits d'union.		faute
+dos-à-dos	dos à dos	L'adverbe « dos à dos » s'écrit sans traits d'union.		à vérifier
+bout-à-bout	bout à bout	L'adverbe « bout à bout » s'écrit sans traits d'union.		à vérifier
+un-à-un	un à un	« Un à un » s'écrit sans traits d'union.		faute
+une-à-une	une à une	« Une à une » s'écrit sans traits d'union.		faute
+tout-à-coup	tout à coup	« Tout à coup » s'écrit sans traits d'union.		faute
+tout-à-fait	tout à fait	« Tout à fait » s'écrit sans traits d'union.		faute
+tout-à-l'heure	tout à l'heure	« Tout à l'heure » s'écrit sans traits d'union.		faute
+tout-de-suite	tout de suite	« Tout de suite » s'écrit sans traits d'union.		faute
+au fur-et-à-mesure	au fur et à mesure	« Au fur et à mesure » s'écrit sans traits d'union.		faute
+parce-que	parce que	« Parce que » s'écrit en deux mots, sans trait d'union.		faute
+par-contre	par contre	« Par contre » s'écrit sans trait d'union.		faute
+bien-sûr	bien sûr	« Bien sûr » s'écrit sans trait d'union.		faute
+en-dessous	en dessous	« En dessous » s'écrit sans trait d'union.		faute
+en-dehors	en dehors	« En dehors » s'écrit sans trait d'union.		faute
+en-face	en face	« En face » s'écrit sans trait d'union.		faute
+quelque-chose	quelque chose	« Quelque chose » s'écrit sans trait d'union.		faute
+par dessus	par-dessus	« Par-dessus » prend un trait d'union.		faute
+par dessous	par-dessous	« Par-dessous » prend un trait d'union.		faute
+au dessus	au-dessus	« Au-dessus » prend un trait d'union.		faute
+au dessous	au-dessous	« Au-dessous » prend un trait d'union.		faute
+au delà	au-delà	« Au-delà » prend un trait d'union.		faute
+là dessus	là-dessus	« Là-dessus » prend un trait d'union.		faute
+là dedans	là-dedans	« Là-dedans » prend un trait d'union.		faute
+là bas	là-bas	« Là-bas » prend un trait d'union.		faute
+là haut	là-haut	« Là-haut » prend un trait d'union.		faute
+jusque là	jusque-là	« Jusque-là » prend un trait d'union.		faute
+ci dessus	ci-dessus	« Ci-dessus » prend un trait d'union.		faute
+ci dessous	ci-dessous	« Ci-dessous » prend un trait d'union.		faute
+vis à vis / vis-à vis / vis à-vis	vis-à-vis	« Vis-à-vis » prend deux traits d'union.		faute
+c'est à dire / c'est-à dire / c'est à-dire	c'est-à-dire	« C'est-à-dire » prend deux traits d'union.		faute
+après demain	après-demain	« Après-demain » prend un trait d'union.		faute
+avant hier	avant-hier	« Avant-hier » prend un trait d'union.		faute
+rendez vous	rendez-vous	« Rendez-vous » prend un trait d'union, le nom comme l'impératif.		faute
+entre temps	entre-temps	« Entre-temps » prend un trait d'union (ou s'écrit « entretemps »).		faute
+ce|cet|cette jour|soir|matin|fois|nuit|année|moment|instant|endroit|homme|femme là	{1} {2}-là	Après un nom précédé de « ce », « cet » ou « cette », « là » s'attache par un trait d'union.		faute
+à mi chemin|voix|hauteur|course|parcours|distance|pente|mot	à mi-{3}	« Mi » s'attache au nom par un trait d'union.		faute
+demi heure|tour|sourire|cercle|douzaine|journée|seconde|sommeil|frère|mesure	demi-{2}	« Demi » placé devant le nom s'y attache par un trait d'union.		faute
+à contre cœur / à contre-cœur	à contrecœur	« À contrecœur » s'écrit en un mot après « à ».		faute
+sur le champs / sur-le-champs	sur-le-champ	« Sur-le-champ » (aussitôt) prend deux traits d'union et pas de s.		faute
+soit disant / sois disant / soi disant / soit-disant / sois-disant	soi-disant	« Soi-disant » : « soi », avec un trait d'union.		faute
+s'en suivit|suit|suivait|suivra|suivirent|suivent|suivaient|suivrait	s'en{2}	Le verbe est « s'ensuivre », en un mot.		faute
+de temps à autres	de temps à autre	« De temps à autre » ne prend pas de s.		faute
+de part et d'autres	de part et d'autre	« De part et d'autre » ne prend pas de s.		faute
+entre autre	entre autres	« Entre autres » prend toujours un s.	entre autre chose	faute
+en terme de	en termes de	« En termes de » prend un s.		faute
+tout à coups	tout à coup	« Tout à coup » ne prend pas de s.		faute
+à nouveaux	à nouveau	« À nouveau » ne prend pas de x.	à nouveaux frais	faute
+sans arrêts	sans arrêt	« Sans arrêt » (sans cesse) reste au singulier.		à vérifier
+sans doutes	sans doute	« Sans doute » reste au singulier.		faute
+sans encombres	sans encombre	« Sans encombre » reste au singulier.		faute
+quelques chose	quelque chose	« Quelque chose » ne prend pas de s.		faute
+quelques part	quelque part	« Quelque part » ne prend pas de s.		faute
+nul part / nulle parts	nulle part	On écrit « nulle part ».		faute
+quelque fois	quelquefois	« Quelquefois » (parfois) s'écrit en un mot ; « quelques fois » veut dire plusieurs fois.		faute
+tout les	tous les	Devant « les » suivi d'un nom, on écrit « tous » ; « tout les oppose » est juste.		à vérifier
+tout ces	tous ces	Devant « ces », on écrit « tous ».		faute
+tous le monde	tout le monde	On écrit « tout le monde ».		faute
+tous le temps	tout le temps	On écrit « tout le temps ».		faute
+toute les	toutes les	Devant « les », on écrit « toutes ».		faute
+à tout allure|vitesse|heure	à toute {3}	« Toute » s'accorde avec le nom féminin.		faute
+de tout façon / de toutes façon	de toute façon	On écrit « de toute façon ».		faute
+à tous prix	à tout prix	On écrit « à tout prix ».		faute
+toute de suite	tout de suite	On écrit « tout de suite ».		faute
+toute à l'heure	tout à l'heure	On écrit « tout à l'heure ».		faute
+tout azimut	tous azimuts	On écrit « tous azimuts ».		faute
+chiffre d'affaire / chiffres d'affaire	{1} d'affaires	« Chiffre d'affaires » prend un s à « affaires ».		faute
+hoch* de la tête	{1} la tête	On hoche la tête, sans « de ».		faute
+secou* de la tête	{1} la tête	On secoue la tête, sans « de ».		faute
+hauss* des épaules	{1} les épaules	On hausse les épaules.		faute
+fronc*|fronç* des sourcils	{1} les sourcils	On fronce les sourcils.		faute
+quatre par quatre	quatre à quatre	On monte ou on descend un escalier « quatre à quatre ».	si-avant: mont*|descend*|grimp*|déval*|dégringol*|gravi*	faute
+palli* à	{1}	« Pallier » se construit sans « à » : on pallie un manque.		à vérifier
+malgré que	bien que	« Malgré que » est critiqué ; « bien que » ne l'est pas.		à vérifier
+si il / si ils	s'{2}	« Si » s'élide devant « il » et « ils ».		faute
+que il|ils|elle|elles|on	qu'{2}	« Que » s'élide devant une voyelle.		faute
+lorsque il|ils|elle|elles|on	lorsqu'{2}	« Lorsque » s'élide devant « il », « elle », « on ».		faute
+puisque il|ils|elle|elles|on	puisqu'{2}	« Puisque » s'élide devant « il », « elle », « on ».		faute
+jusque à	jusqu'à	« Jusque » s'élide devant « à ».		faute
+fort intérieur	for intérieur	« For » (du latin forum, le tribunal) : dans son for intérieur.		faute
+d'avantages en / d'avantage en / d'avantage que / d'avantages que	davantage {2}	« Davantage » (plus) s'écrit en un mot.	pas d'avantage; peu d'avantage; aucun avantage; tant d'avantage; autant d'avantage; plus d'avantage; beaucoup d'avantage	faute
+cote de mailles / cote de maille / côte de mailles / côte de maille	cotte de mailles	La « cotte » est le vêtement : cotte de mailles.		faute
+autant pour moi	au temps pour moi	Pour reconnaître une erreur, l'Académie écrit « au temps pour moi » ; l'usage hésite.	que pour; autant pour moi que	à vérifier
+quelque soit / quelque soient / quelques soient	quel que {2}	« Quel que soit » s'écrit en deux mots ; « quel » s'accorde avec le nom qui suit.		faute
+^ et bien, / ^ et bien… / ^ et bien !	eh {2}	L'interjection s'écrit « eh bien ».		faute
+c'est|c'était|sera|serait|était peut être	{1} peut-être	L'adverbe « peut-être » prend un trait d'union.		faute
+quand à moi|toi|lui|elle|nous|vous|eux|elles	quant à {3}	« Quant à » (pour ce qui est de) s'écrit avec un t.		faute
+tant qu'à moi|toi|lui|elle|nous|vous|eux|elles	quant à {3}	On écrit « quant à moi ».		faute
+quant même	quand même	On écrit « quand même ».		faute
+quant bien même	quand bien même	On écrit « quand bien même ».		faute
+comme même	quand même	On écrit « quand même ».	comme même les; comme même le; comme même la	à vérifier
+fai*|fera*|fit|firent|fass* parti de|des|du	{1} partie {3}	On fait partie d'un groupe : « partie », avec un e.		faute
+pren*|prit|prirent|pris à parti	{1} à partie	On prend quelqu'un « à partie ».		faute
+tir* partie de|du|des	{1} parti {3}	On tire parti d'une situation : « parti », sans e.		faute
+en suspend	en suspens	On écrit « en suspens ».		faute
+sans dessus dessous	sens dessus dessous	On écrit « sens dessus dessous ».		faute
+aux dépends / au dépend / au dépends / aux dépend	aux dépens	On écrit « aux dépens de ».		faute
+à tord	à tort	On écrit « à tort ».		faute
+a|as|ai|avait|avais|avez|avons|ont|avaient|aura|aurait|eu|avoir|donn* tord	{1} tort	On a tort, on donne tort : avec un t.		faute
+en faite	en fait	On écrit « en fait ».		faute
+d'ors et déjà / dors et déjà	d'ores et déjà	On écrit « d'ores et déjà ».		faute
+hors mis	hormis	« Hormis » s'écrit en un mot.		faute
+temps pis	tant pis	On écrit « tant pis ».		faute
+temps mieux	tant mieux	On écrit « tant mieux ».		faute
+en temps que	en tant que	On écrit « en tant que ».		faute
+à bien tôt	à bientôt	On écrit « à bientôt ».		faute
+quoique ce soit	quoi que ce soit	« Quoi que ce soit » (n'importe quoi) s'écrit en deux mots ; « quoique ce soit difficile » est juste.		à vérifier
+quoiqu'il en soit	quoi qu'il en soit	« Quoi qu'il en soit » s'écrit en deux mots.		faute
+quoiqu'il arrive	quoi qu'il arrive	« Quoi qu'il arrive » (quel que soit l'évènement) s'écrit en deux mots.		à vérifier
+va de soit	va de soi	On écrit « cela va de soi ».		faute
+chacun pour soit	chacun pour soi	On écrit « chacun pour soi ».		faute
+faire ce peut	faire se peut	On écrit « autant que faire se peut ».		faute
+à peu prêt / à peut près / à peu prés	à peu près	On écrit « à peu près ».		faute
+au paravant / au par avant	auparavant	« Auparavant » s'écrit en un mot.		faute
+la plus part / la plus-part	la plupart	« La plupart » s'écrit en deux mots.		faute
+de bon|plein grès	de {2} gré	On écrit « gré » : de bon gré, de plein gré.		faute
+de son|mon|ton|leur|notre|votre plein grès	de {2} plein gré	On écrit « de son plein gré ».		faute
+au grès de|des|du	au gré {3}	On écrit « au gré de ».		faute
+au sain de|des|du	au sein {3}	On écrit « au sein de ».		faute
+à tout bout de champs	à tout bout de champ	On écrit « à tout bout de champ ».		faute
+à haute voie	à haute voix	On parle « à haute voix ».		faute
+à voie basse	à voix basse	On parle « à voix basse ».		faute
+voix de garage	voie de garage	On écrit « voie de garage ».		faute
+en bonne voix	en bonne voie	Ce qui avance bien est « en bonne voie ».		à vérifier
+est|était|étais|suis|es|sont|étaient|êtes|sommes|être entrain de	{1} en train de	« En train de » s'écrit en deux mots ; l'entrain est la bonne humeur.		faute
+à l'aire libre	à l'air libre	On écrit « à l'air libre ».		faute
+a|as|ai|avait|avais|avaient|ont|avez|avons|avoir|aura|aurait l'aire	{1} l'air	On a « l'air » de quelque chose.		faute
+par acquis de conscience	par acquit de conscience	On écrit « par acquit de conscience ».		faute
+fosse sceptique	fosse septique	Une fosse est « septique » ; une personne est sceptique.		faute
+point de repaire / points de repaire	{1} de repère	On écrit « point de repère ».		faute
+filtre d'amour	philtre d'amour	La boisson magique est un « philtre ».		faute
+cote à cote / côtes à côtes	côte à côte	On écrit « côte à côte ».		faute
+à|du|de|d'un|l'autre coté	{1} côté	« Côté » prend un accent circonflexe.		faute
+aux|mes|tes|ses|nos|vos|leurs cotés	{1} côtés	« Côtés » prend un accent circonflexe.		faute
+à coup sur	à coup sûr	On écrit « à coup sûr ».		faute
+bien sur que|qu'il|qu'elle	bien sûr {3}	« Bien sûr » prend un accent circonflexe.		faute
+ça et là	çà et là	« Çà et là » : « çà » prend un accent grave.		faute
+et voila / me|te|le|la|les|nous|vous|en voila	{1} voilà	« Voilà » prend un accent grave.		faute
+sans crier garde	sans crier gare	On écrit « sans crier gare ».		faute
+en but à|au|aux	en butte {3}	On est « en butte à » des critiques.		faute
+en définitif	en définitive	On écrit « en définitive ».		faute
+fai*|fit|fass* fit de|des|du	{1} fi {3}	On fait « fi » de quelque chose.		faute
+va|vont|allait|allaient|aller|ira|iront|irait|allant de paire	{1} de pair	On écrit « aller de pair ».		faute
+hors paire	hors pair	On écrit « hors pair ».		faute
+en chaire et en os / en cher et en os	en chair et en os	On écrit « en chair et en os ».		faute
+chaire de poule	chair de poule	On écrit « chair de poule ».		faute
+sous les hospices	sous les auspices	On écrit « sous les auspices de ».		faute
+à dessin	à dessein	« À dessein » (exprès) s'écrit avec « ein ».	papier à dessin; planche à dessin; table à dessin; carton à dessin; crayon à dessin; feuille à dessin	à vérifier
+tâche d'huile|d'encre|d'eau	tache {2}	Une salissure est une « tache », sans accent ; une tâche est un travail.		faute
+tâches d'huile|d'encre|d'eau	taches {2}	Une salissure est une « tache », sans accent ; une tâche est un travail.		faute
+# --- 30/12/2026 : relevées à la relecture complète d'un roman
+en tous cas	en tout cas	On écrit le plus souvent « en tout cas », au singulier.		à vérifier
+de toutes façons	de toute façon	On écrit le plus souvent « de toute façon », au singulier.		à vérifier
+aux moyens de|d'un|d'une|du|des	au moyen {3}	La locution « au moyen de » (à l'aide de) s'écrit au singulier ; « penser aux moyens de fuir » garde son pluriel.		à vérifier
+en trombes	en trombe	« En trombe » s'écrit au singulier.		faute
+par endroit	par endroits	« Par endroits » s'écrit au pluriel.		faute
+à grand peine	à grand-peine	« À grand-peine » prend un trait d'union.		faute
+sur pieds	sur pied	On met, on remet « sur pied », au singulier.	pieds nus; si-avant: mett*|mis|mise|mit|mirent|remett*|remis|remise|remit|remirent	faute
+en sueurs	en sueur	« En sueur » s'écrit au singulier.		faute
+toute entière	tout entière	Devant un adjectif qui commence par une voyelle, « tout » reste invariable : « tout entière ».		faute
+toutes entières	tout entières	Devant un adjectif qui commence par une voyelle, « tout » reste invariable : « tout entières ».		faute
+de quoi il en retourne	de quoi il retourne	On dit « de quoi il retourne », sans « en ».		faute
+par la même, / par la même. / par la même ;	par là {3}	L'adverbe s'écrit « par là même » ; « par la même porte » garde son article.		à vérifier
+à l'opposée de|du|des|d'un|d'une	à l'opposé {3}	« À l'opposé de » : le nom « opposé » est masculin.		faute
+il ne vaut mieux pas	il vaut mieux ne pas	On dit « il vaut mieux ne pas ».		faute
+sans surprises	sans surprise	« Sans surprise » s'écrit le plus souvent au singulier.		à vérifier
+sans soucis	sans souci	« Sans souci » s'écrit le plus souvent au singulier.		à vérifier
+sans difficultés	sans difficulté	« Sans difficulté » s'écrit le plus souvent au singulier.	sans difficultés majeures; sans difficultés particulières; sans difficultés notables	à vérifier
+prise|prises à parti	{1} à partie	On prend quelqu'un « à partie ».		faute
+en joug	en joue	On met, on tient quelqu'un « en joue » ; le joug est la pièce de bois de l'attelage.		faute
+fai*|fera*|fit|firent|fass* de son|mon|ton|leur|notre|votre possible	{1} {3} possible	On dit « faire son possible », sans « de ».		faute
+à flots	à flot	On met, on remet « à flot », au singulier ; le vin, lui, coule « à flots ».	si-avant: mett*|mis|mise|mit|mirent|remett*|remis|remise|remit|remirent	faute
+à-même	à même	« À même » s'écrit sans trait d'union.		faute
+au-travers	au travers	« Au travers » s'écrit sans trait d'union.		faute
+rentrer en contact	entrer en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentre en contact	entre en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrent en contact	entrent en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentra en contact	entra en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrèrent en contact	entrèrent en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrait en contact	entrait en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentraient en contact	entraient en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentré en contact	entré en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrée en contact	entrée en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrés en contact	entrés en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrées en contact	entrées en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrera en contact	entrera en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+rentrant en contact	entrant en contact	On « entre » en contact ; « rentrer », c'est entrer de nouveau.		à vérifier
+# --- homophones
+seine et sauve	saine et sauve	« Saine et sauve » : en bonne santé, de « sain ».		faute
+seines et sauves	saines et sauves	« Saines et sauves » : en bonne santé, de « sain ».		faute
+sein et sauf	sain et sauf	« Sain et sauf » : en bonne santé.		faute
+les|des|ses|leurs|mes|tes|nos|vos|aux rennes	{1} rênes	On prend, on tient, on lâche les « rênes » (les courroies du cheval) ; le renne est l'animal.	traîneau; troupeau; si-avant: pren*|pris|prise|prit|prirent|repren*|repris|reprit|ten*|tin*|tien*|lâch*|confi*|laiss*|rend*|saisi*|empar*	faute
+aux rennes du chariot|carrosse|fiacre|coche|tombereau|char|fourgon|convoi	aux rênes du {4}	Les « rênes » sont les courroies qui mènent l'attelage ; le renne est l'animal.		faute
+aux rennes de l'attelage|l'équipage	aux rênes de {4}	Les « rênes » sont les courroies qui mènent l'attelage ; le renne est l'animal.		faute
+aux rennes de la charrette|carriole|voiture|diligence|calèche|charrue|roulotte|berline	aux rênes de la {5}	Les « rênes » sont les courroies qui mènent l'attelage ; le renne est l'animal.		faute
+tâché de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre	taché de {3}	« Taché » (sali) s'écrit sans accent ; « tâcher de », c'est essayer.		faute
+tâchée de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre	tachée de {3}	« Tachée » (salie) s'écrit sans accent.		faute
+tâchés de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre	tachés de {3}	« Tachés » (salis) s'écrit sans accent.		faute
+tâchées de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre	tachées de {3}	« Tachées » (salies) s'écrit sans accent.		faute
+tâché d'encre|d'huile|d'eau|d'herbe	taché {2}	« Taché » (sali) s'écrit sans accent.		faute
+tâchée d'encre|d'huile|d'eau|d'herbe	tachée {2}	« Tachée » (salie) s'écrit sans accent.		faute
+tâchés d'encre|d'huile|d'eau|d'herbe	tachés {2}	« Tachés » (salis) s'écrit sans accent.		faute
+tâchées d'encre|d'huile|d'eau|d'herbe	tachées {2}	« Tachées » (salies) s'écrit sans accent.		faute
+tâche de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre|naissance|rousseur|vieillesse	tache de {3}	La « tache » (la salissure, la marque) s'écrit sans accent ; la « tâche » est le travail.		faute
+tâches de sang|boue|graisse|vin|peinture|suie|rouille|terre|sueur|café|cambouis|poussière|cendre|naissance|rousseur|vieillesse	taches de {3}	Les « taches » (les marques) s'écrivent sans accent.		faute
+en flagrant délis / en flagrants délits / en flagrant délie	en flagrant délit	On écrit « en flagrant délit ».		faute
+^ peut être	peut-être	En tête de phrase, l'adverbe « peut-être » prend un trait d'union.		à vérifier
+le|son|mon|ton|leur|notre|votre|du|au|un|ce bien être	{1} bien-être	Le nom « bien-être » prend un trait d'union.		faute
+le|son|mon|ton|leur|notre|votre|du|au|un|ce mal être	{1} mal-être	Le nom « mal-être » prend un trait d'union.		faute
+pour|de ça part	{1} sa part	« Pour sa part », « de sa part » : le possessif.		faute
+# --- style : calques de l'anglais, pléonasmes, tours
+regard|air|visage|ton|œil concerné	{1} inquiet	« Concerné » au sens d'inquiet est un calque de l'anglais « concerned ».		style
+mine|voix|expression concernée	{1} inquiète	« Concernée » au sens d'inquiète est un calque de l'anglais « concerned ».		style
+support moral|indéfectible|inconditionnel|sans	soutien {2}	« Support » pour « soutien » est un calque de l'anglais ; le support est ce qui porte un objet.		style
+son|ton|mon|leur|notre|votre support moral|indéfectible|inconditionnel|et	{1} soutien {3}	« Support » pour « soutien » est un calque de l'anglais.		style
+^ définitivement,	assurément,	En tête de phrase, « définitivement » pour « assurément » est un calque de l'anglais « definitely ».		style
+capable de pouvoir	capable de	Pléonasme : être capable, c'est déjà pouvoir.		style
+capables de pouvoir	capables de	Pléonasme : être capable, c'est déjà pouvoir.		style
+mélange mixte	mélange	Pléonasme : un mélange est mixte par nature.		style
+mélanges mixtes	mélanges	Pléonasme : un mélange est mixte par nature.		style
+il y a deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|quarante|cinquante|cent|mille|quelques|plusieurs ans|années|mois|jours|semaines|siècles|heures|minutes|nuits|saisons|hivers|étés de cela	{4} {5} plus tôt	Dans un récit au passé, « il y a… de cela » se compte depuis aujourd'hui ; « plus tôt », « auparavant » se comptent depuis le moment du récit.	hors-dialogue	style
+il y a un an|mois|siècle|jour de cela	un {5} plus tôt	Dans un récit au passé, « il y a… de cela » se compte depuis aujourd'hui ; « plus tôt » se compte depuis le moment du récit.	hors-dialogue	style
+il y a une semaine|heure|année|minute de cela	une {5} plus tôt	Dans un récit au passé, « il y a… de cela » se compte depuis aujourd'hui ; « plus tôt » se compte depuis le moment du récit.	hors-dialogue	style
+ferma l'écart	combla l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermait l'écart	comblait l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermer l'écart	combler l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermé l'écart	comblé l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+ferme l'écart	comble l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermèrent l'écart	comblèrent l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+fermaient l'écart	comblaient l'écart	« Fermer l'écart » est un calque de l'anglais « close the gap » : on comble, on réduit un écart.		style
+prit place lors|durant|pendant|demain|hier|aujourd'hui	eut lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prenait place lors|durant|pendant|demain|hier|aujourd'hui	avait lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prendra place lors|durant|pendant|demain|hier|aujourd'hui	aura lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prendrait place lors|durant|pendant|demain|hier|aujourd'hui	aurait lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prirent place lors|durant|pendant|demain|hier|aujourd'hui	eurent lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prenaient place lors|durant|pendant|demain|hier|aujourd'hui	avaient lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prend place lors|durant|pendant|demain|hier|aujourd'hui	a lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+prennent place lors|durant|pendant|demain|hier|aujourd'hui	ont lieu {3}	« Prendre place » pour « avoir lieu » est un calque de l'anglais « take place » ; on prend place à table.		style
+remmener	ramener	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmena	ramena	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenait	ramenait	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmené	ramené	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenée	ramenée	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenés	ramenés	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmène	ramène	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmènera	ramènera	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenèrent	ramenèrent	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style
+remmenant	ramenant	« Remmener », c'est emmener de nouveau. Pour faire revenir quelqu'un : « ramener » ; pour une chose : « rapporter ».		style

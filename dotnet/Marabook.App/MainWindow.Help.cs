@@ -127,6 +127,7 @@ namespace Marabook.App
             if (IsHelpItem(item)) return "centre-aide";
             if (IsAtelierItem(item)) return AtelierHelpPage();
             if (IsReviewsItem(item)) return "relectures";
+            if (IsCorrectionItem(item)) return "correction"; // la page a son chapitre d'aide (2.2.0, lot F)
             if (IsProfilerItem(item)) return "profiler";
             if (IsGraphItem(item)) return "graphe";
             if (item.IsCategory) return HelpPageOfRoot(item.CategoryKey);
@@ -498,11 +499,7 @@ namespace Marabook.App
                 case "dictionary":
                     if (!_dictionaryView.IsVisible) TutorialSelect(_project.Category(Project.KeyDictionary));
                     if (arg == "new") TutorialOpen(LexiconEntryDialog.OpenForTutorial(this, true));
-                    else if (arg == "unknown")
-                    {
-                        var engine = Correction.SpellDictionary.Default;
-                        if (engine != null) TutorialOpen(UnknownWordsDialog.OpenForTutorial(this, _project, engine));
-                    }
+                    else if (arg == "unknown") ShowCorrection(CorrectionPage.TabNames); // la revue des noms est une page (2.2.0)
                     break;
                 case "fenetre":
                     // Une fenêtre de paramétrage, montrée telle qu'elle s'ouvre (23/12, Rémi : les aides des fenêtres).

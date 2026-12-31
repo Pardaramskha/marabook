@@ -264,6 +264,15 @@ namespace Marabook.App
             return Item.Kind == ItemKind.Sheet ? _sheet.TryRedo() : _text.HasItem && _text.Redo();
         }
 
+        /// <summary>Sélectionne ce passage de l'écrit montré et l'amène à l'écran (la page Correction, 31/12/2026).</summary>
+        public bool ShowRange(int paragraph, int start, int end)
+        {
+            if (Item == null || Item.Kind != ItemKind.Text || !_text.HasItem || Item.Document == null) return false;
+            if (paragraph < 0 || paragraph >= Item.Document.Paragraphs.Count) return false;
+            _text.SelectRange(paragraph, start, end);
+            return true;
+        }
+
         public void FocusContent()
         {
             if (Item == null) return;

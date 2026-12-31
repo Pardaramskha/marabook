@@ -97,7 +97,7 @@ namespace Marabook.Tests
                 t.Check(style != null && style.Id == ExtraPages.TocStyleId(toc, ExtraPages.TocEntryRole) && style.TabLeader == "- " && style.Scope == ParagraphStyle.ScopeDocument && style.OwnerId == toc.Id,
                     "le style des lignes garde sa tabulation de conduite et sa portée (la table seule)");
                 t.Check(loaded.Styles.Find("body").TabLeader == null, "un style ordinaire n'en porte pas");
-                t.Equal(49, loaded.LoadedFormatVersion, "le format du jour (v49, la table des matières réglable)");
+                t.Equal(50, loaded.LoadedFormatVersion, "le format du jour (v50, la correction de la 2.2)");
                 var shown = ExtraPages.TocShown(back.Document);
                 t.Check(shown.Count == 1 && shown[0].Title == "Un" && shown[0].Folio == 3, "la page enregistrée se relit ligne à ligne");
             }

@@ -120,7 +120,7 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
 * (123) Réviser et corriger
   * (image ed-correction.jpg : nav:chapter ; seed:correction ; ribbon-tab:Correction ; rail:correction ; highlight:ribbon ; highlight:rail-panel)
   * L'onglet **Révision** pose des notes dans la marge. L'onglet **Correction** règle le correcteur — orthographe, grammaire, typographie — et lance le **bilan de style**, qui compte vos répétitions et vos tics.
-  * Un clic droit sur un mot souligné propose des corrections. Le panneau des relevés, dans le rail, les liste tous.
+  * Un clic droit sur un mot souligné propose des corrections. Le panneau des relevés, dans le rail, les liste tous. Pour le livre entier, voyez la page **Correction**.
 
 * (123) Versions
   * (image ed-versions.jpg : nav:chapter ; rail:versions ; highlight:rail-panel)
@@ -265,7 +265,7 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
 
 # Le dictionnaire
 (clé : dictionnaire)
-(pages : dictionnaire, fenetre-mot, fenetre-mots-inconnus)
+(pages : dictionnaire, fenetre-mot)
 (résumé : Vos mots inventés, connus du correcteur.)
 
 * (123) Vos mots
@@ -274,7 +274,7 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
 
 * (123) Les mots inconnus
   * (image d-inconnus.jpg : nav:dictionary ; highlight:dictionary-unknown ; zoom)
-  * **Mots inconnus** relève dans vos écrits tout ce que le correcteur ne connaît pas. Choisissez où chercher, cochez ce qui est bien à vous, et tout rejoint le dictionnaire d'un coup.
+  * **Mots inconnus** ouvre la page Correction sur son onglet **Noms inconnus** : tout ce que le correcteur ne connaît pas dans vos écrits. Cochez ce qui est bien à vous, et tout rejoint le dictionnaire d'un coup.
 
 # Les plans
 (clé : plans)
@@ -564,6 +564,41 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
   * Une boîte ou un outil venu d'un DLC a sa propre aide : `F1` l'ouvre quand il est à l'écran.
   * Ces outils travaillent sur des **fichiers de votre disque**, jamais sur le projet, et ne modifient jamais l'original.
   * Certains outils demandent un composant à télécharger une fois : il est proposé au moment voulu, et il se retire depuis Préférences › Dépendances.
+
+# La correction
+(clé : correction)
+(pages : correction)
+(résumé : Les relevés du livre entier, les noms inconnus, la cohérence, le carnet et les réglages.)
+
+* (123) Fautes et points à vérifier
+  * Le correcteur range ce qu'il relève en deux niveaux : une **Faute** est sûre, un point **À vérifier** demande votre œil. Il ne s'appuie que sur des règles, des listes et le dictionnaire : rien ne sort de votre ordinateur.
+  * La page **Correction** de la Pile analyse le livre ou le dossier actif en entier. Vous pouvez continuer d'écrire pendant qu'elle travaille.
+
+* (123) Les relevés
+  * L'onglet **Relevés** regroupe les alertes par mot ou par règle. Un clic sur un passage ouvre l'écrit à cet endroit, en vue scindée à côté de la liste ; si la fenêtre est trop étroite, il s'ouvre dans un nouvel onglet. Quand tous les passages d'un groupe reçoivent la même correction sûre, « Corriger les N » les traite d'un coup, et `Ctrl+Z` annule le tout.
+  * **Ignorer** cesse de relever un passage, à cet endroit seulement. Le bouton **⋮** à côté va plus loin : ignorer dans cet écrit, dans tout le projet, ne plus relever la règle, ou ajouter le mot au dictionnaire. L'onglet **Écartés** les garde tous : vous y rétablissez ce que vous voulez.
+  * Dans un Livre, l'onglet **Correcteur** ouvre la même page, bornée aux écrits de ce livre : inutile de passer par un texte.
+  * Un brouillon ou un hors-livre gardé dans le Livre peut rester en dehors : clic droit sur l'écrit, **Exclure des relevés de correction**. Une coche le marque dans le menu ; le même geste le fait revenir.
+
+* (123) Les noms inconnus
+  * L'onglet **Noms inconnus** liste les mots que le dictionnaire ne connaît pas, avec leur nombre de passages. Cochez vos noms de personnages et de lieux, puis enseignez-les : ils rejoignent le dictionnaire du projet.
+
+* (123) La cohérence du livre
+  * L'onglet **Cohérence** rapproche les graphies qui se ressemblent d'un écrit à l'autre : une capitale, un trait d'union, un accent, deux noms voisins. **Unifier** remplace les passages cochés par la forme choisie ; **Garder les deux** range la paire parmi les Écartés.
+
+* (23) Le carnet de corrections
+  * L'onglet **Carnet** garde la trace de ce qui a été corrigé ou écarté, et accueille les relevés d'un relecteur. **Importer** montre ce qui sera ajouté avant d'écrire ; **Exporter** sort le carnet en tableau, entier ou par auteur.
+  * Chaque ligne suit son passage dans le texte : elle passe à « Fait » quand la correction est posée, et à « Passage disparu » si le texte a changé au point de ne plus le retrouver.
+
+* (123) Les réglages de correction
+  * **Réglages de correction** choisit, famille par famille, ce qui est une Faute, ce qui est À vérifier et ce qui se tait : orthographe, grammaire, typographie, dialogues, locutions, style, cohérence. Le **profil de correction** se règle pour l'application ou pour le projet, et un modèle de projet l'emporte avec lui.
+  * La **norme des dialogues** s'y choisit aussi : tirets ou guillemets, et la façon de les enchaîner.
+
+* (23) Le contrôle avant impression
+  * Dans un Livre, l'onglet **Prépresse** porte le **contrôle avant impression**. « Contrôler le livre » le met en pages et relève un titre resté seul en bas de page, une page vide, un mot coupé entre deux pages, un numéro sur une page sans folio et les mentions légales à revoir.
+  * Il relève aussi ce qui se voit à l'impression : une ligne aux espaces quatre fois trop larges, une fin de paragraphe réduite à un bout de mot, un ornement resté seul en bas de page, un numéro ou un titre courant sur une page blanche, une dernière page de moins de trois lignes, un nombre de pages qui n'est pas un multiple de quatre, une page de titre dans une autre police que le corps, une image codée en couleur, des espaces fines et insécables mêlées dans les guillemets. Tous sont « À vérifier » : à vous de dire si c'est voulu.
+  * Les points se rangent par catégories, que l'on déplie d'un clic sur leur nom ; une longue liste arrive repliée, avec le compte de chacune.
+  * « Y aller » ouvre l'écrit au bon endroit. « Écarter » retire un point de la liste pour ce livre. Le contrôle prévient : il n'empêche jamais d'exporter.
 
 # Les relectures
 (clé : relectures)

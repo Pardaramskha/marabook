@@ -44,7 +44,7 @@ Une question peut porter une balise de niveau, comme une étape : « * (23) Ma q
   * `Ctrl+K` dans un écrit pose un lien vers une fiche. Dans le texte libre d'une fiche, écrivez son nom entre doubles crochets : `[[Nom de la fiche]]`.
 
 * Le correcteur souligne un mot que j'ai inventé.
-  * Ajoutez-le au **Dictionnaire** : clic droit sur le mot, ou la fenêtre « Mots inconnus » pour en ajouter beaucoup d'un coup. Il sera accepté partout, avec ses variantes.
+  * Ajoutez-le au **Dictionnaire** : clic droit sur le mot, ou l'onglet « Noms inconnus » de la page Correction pour en ajouter beaucoup d'un coup. Il sera accepté partout, avec ses variantes.
 
 * (23) Pourquoi des réglages de mise en page sont-ils grisés ?
   * Parce que l'écrit est dans un **Livre** : c'est le Livre qui fixe le format, les marges et les gabarits, depuis son onglet Gabarits & Format. L'infobulle du réglage grisé vous le rappelle.

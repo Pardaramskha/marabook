@@ -188,7 +188,7 @@ namespace Marabook.App
                 if (arg == "--settings" && i + 1 < args.Length) { launch.SettingsPath = args[++i]; continue; }
                 if (arg == "--demo") { launch.Demo = true; continue; }
                 if (arg == "--images-aide" && i + 1 < args.Length) { launch.HelpImages = args[++i]; launch.Demo = true; launch.CapturePath = System.IO.Path.Combine(launch.HelpImages, "_fabrique.png"); continue; } // sans écran, isolé, comme une capture
-                if (arg == "--probe") { launch.Probe = true; continue; }
+                if (arg == "--probe") { launch.Probe = true; AppPlatform.SystemPythonAllowed = false; continue; }
                 if (arg == "--dark") { launch.Dark = true; continue; }
                 if (arg == "--prefs") { launch.Prefs = true; continue; }
                 if (arg == "--animer-globe") { launch.AnimateGlobe = true; continue; } // capture : la premiere carte du monde entier, au globe, animee (lot 15)

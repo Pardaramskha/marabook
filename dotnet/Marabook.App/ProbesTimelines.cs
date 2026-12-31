@@ -22,6 +22,9 @@ namespace Marabook.App
         {
             try
             {
+                // Jouée seule, la cible lève elle-même le voile de l'accueil : sous lui, la coquille est
+                // désactivée et le champ d'une fiche ne prend pas le clavier (lot S, 30/12).
+                shell.HideVeilForProbe();
                 var project = shell.Project;
                 var root = project.Category(Project.KeyTimelines);
                 var timeline = Timelines.FindByTitle(project, TimelineSamples.TimelineTitle);
@@ -913,6 +916,10 @@ namespace Marabook.App
                     shell.Binder.SelectItem(sheet.Id);
                     await Settle();
                     var sheetView = shell.Sheet;
+                    // Jouée seule, la fiche s'ouvre sur son onglet Général : le Texte libre n'est pas à l'écran
+                    // et ne prend pas le clavier. La cible ouvre l'onglet elle-même (lot S, 30/12).
+                    sheetView.ShowTextTabPublic();
+                    await Settle();
                     var box = sheetView.BodyBox;
                     var kept = box.Text;
                     box.Text = "Le livre des marées date de E2.905, dit-on.";

@@ -89,6 +89,13 @@ namespace Marabook.Tests
         [STAThread]
         public static int Main(string[] args)
         {
+            // Le banc d'essai du correcteur (2.2.0, lot 0) : un autre mode du harnais, sans les suites.
+            if (args != null && Array.IndexOf(args, "--banc") >= 0)
+            {
+                // Les accents des libellés, quelle que soit la console (Git Bash lisait de l'OEM).
+                try { Console.OutputEncoding = new System.Text.UTF8Encoding(false); } catch { }
+                return Bench.Main(args, Console.Out);
+            }
             var harness = new Harness();
             var suites = new List<Action<Harness>>
             {
@@ -189,6 +196,18 @@ namespace Marabook.Tests
                 ProfilesTests.Run,        // C93 — 2.0.0 : profils en choix de difficulté, « Moi-même » hérite du profil quitté (25/11)
                 PileSectionsTests.Run,    // C113 — 2.0.0 : la Pile se souvient de ses sections (26/12)
                 UniverseLockTests.Run,    // C112 — 2.0.0 : l'Univers se déverrouille à cinq personnages (26/12)
+                ProofProfileTests.Run,    // C115 — 2.2.0 : le profil de correction — niveaux, familles, conflits, reprise des options, .plot (30/12)
+                ProofGroupsTests.Run,     // C116 — 2.2.0 : le regroupement du panneau — par mot, par règle, noms inconnus, corriger les N (30/12)
+                ProofScopeTests.Run,      // C125 — 2.2.0 : les écrits exclus des relevés de correction d'un livre (31/12)
+                Compat22Tests.Run,        // C124 — 2.2.0 : un .plot d'avant s'ouvre, se réenregistre, sans clé nouvelle (30/12)
+                PrintCheckTests.Run,      // C123 — 2.2.0 : le contrôle avant impression (30/12)
+                GrammarContextTests.Run,  // C122 — 2.2.0 : la grammaire en contexte, par le vrai pont (30/12)
+                NotebookTests.Run,        // C121 — 2.2.0 : le carnet de corrections — ancrage, états, import et export (30/12)
+                CoherenceTests.Run,       // C120 — 2.2.0 : la cohérence du livre — capitale, trait d'union, accent, nom voisin (30/12)
+                BookProofTests.Run,       // C119 — 2.2.0 : l'analyse du livre — cache par écrit, annulation, noms inconnus, voisins (30/12)
+                LocutionsTests.Run,       // C118 — 2.2.0 : les locutions (dict/locutions-fr.tsv) et les petits signes (30/12)
+                DialogueProofTests.Run,   // C117 — 2.2.0 : les dialogues à la norme de la maison — incise, guillemets, dernière réplique, deux-points (30/12)
+                BenchTests.Run,           // C114 — 2.2.0 : le banc d'essai du correcteur — banc public, banc privé qui ne dit que des nombres (30/12)
                 ProofingTests.Run,        // C93 — 2.0.0 : relecture — nature d'un cran d'annulation, bascules, verbes, synonymes par nature, ignorer défait (30/11)
                 ColorCodesTests.Run,      // C92 — 2.0.0 : lot 31 — codes de couleur du sélecteur (RVB, HSL, CMJN, TSV, lecture HEX et RVB) (25/11)
                 Lot30Tests.Run,           // C91 — 2.0.0 : lot 30 — palette nommée, listes de pages, compacteur de PDF, verrou par mot de passe (22/11)

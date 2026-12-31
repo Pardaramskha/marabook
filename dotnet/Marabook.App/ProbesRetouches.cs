@@ -188,43 +188,46 @@ namespace Marabook.App
 
                 // ================================================== la liste des ignorés
                 var editor = shell.Editor;
-                var corrButtons = editor.CorrectionPanelForProbe.GetLogicalDescendants().OfType<Button>().ToList();
-                var optionsAt = corrButtons.FindIndex(delegate(Button b) { return "corr-options".Equals(b.Tag); });
+                // 2.2.0, lot 2 : le bouton a quitté le panneau pour le ruban, sous « Réglages de correction ».
+                var corrButtons = editor.GetLogicalDescendants().OfType<Button>().ToList();
+                var optionsAt = corrButtons.FindIndex(delegate(Button b) { return "corr-ribbon-settings".Equals(b.Tag); });
                 var ignoredAt = corrButtons.FindIndex(delegate(Button b) { return "corr-ignored".Equals(b.Tag); });
-                Check(optionsAt >= 0 && ignoredAt == optionsAt + 1 && ReferenceEquals(corrButtons[optionsAt].Parent, corrButtons[ignoredAt].Parent),
-                    "panneau Correction : « Liste des ignorés » à côté d'« Options des relevés »");
-                var before = editor.IgnoredEntries().Count;
+                Check(optionsAt >= 0 && ignoredAt >= 0 && ReferenceEquals(corrButtons[optionsAt].Parent, corrButtons[ignoredAt].Parent),
+                    "ruban Correction : « Écartés » sous « Réglages de correction »");
+                // 2.2.0, lot 5 : la « Liste des ignorés » est devenue l'onglet « Écartés » de la page Correction.
+                var page = shell.CorrectionPageForProbe;
+                Func<List<DismissedEntry>> dismissedNow = delegate { return page.Dismissed(project); };
+                var before = dismissedNow().Count;
                 var hereFinding = new Correction.Finding { ParagraphIndex = 0, Start = 11, Length = 9, Word = "consiente", RuleId = "spelling", CheckerId = "spelling", Message = "« consiente » est inconnu du dictionnaire" };
                 editor.IgnoreHereForProbe(hereFinding);
                 editor.IgnoreInItemForProbe(new Correction.Finding { ParagraphIndex = 0, Start = 24, Length = 6, Word = "danger", RuleId = "repetition", CheckerId = "style" });
                 editor.IgnoreInProjectForProbe(new Correction.Finding { ParagraphIndex = 1, Start = 0, Length = 2, Word = "Ca", RuleId = "spelling", CheckerId = "spelling" });
                 editor.IgnoreRuleForProbe(new Correction.Finding { ParagraphIndex = 1, Start = 0, Length = 2, RuleId = "sonde_retouches", CheckerId = "grammar", Message = "Une règle de la sonde." });
                 await Settle();
-                var entries = editor.IgnoredEntries();
-                Func<string, int> inScope = delegate(string scope) { return entries.Count(delegate(IgnoredListDialog.Entry e) { return e.Scope == scope; }); };
-                Check(entries.Count == before + 4 && inScope(IgnoredListDialog.ScopeHere) == 1 && inScope(IgnoredListDialog.ScopeItem) == 1 && inScope(IgnoredListDialog.ScopeProject) >= 2,
+                var entries = dismissedNow();
+                Func<string, int> inScope = delegate(string scope) { return entries.Count(delegate(DismissedEntry e) { return e.Scope == scope; }); };
+                Check(entries.Count == before + 4 && inScope(DismissedEntry.ScopeHere) == 1 && inScope(DismissedEntry.ScopeItem) == 1 && inScope(DismissedEntry.ScopeProject) >= 2,
                     "quatre gestes « ignorer » : un ici, un dans l'écrit, un mot et une règle dans le projet (" + entries.Count + " lignes)");
-                Check(entries.Any(delegate(IgnoredListDialog.Entry e) { return e.Scope == IgnoredListDialog.ScopeHere && e.Label.Contains("consiente") && e.Label.Contains("paragraphe 1"); })
-                    && entries.Any(delegate(IgnoredListDialog.Entry e) { return e.Scope == IgnoredListDialog.ScopeProject && e.Label.Contains("sonde_retouches"); }),
+                Check(entries.Any(delegate(DismissedEntry e) { return e.Scope == DismissedEntry.ScopeHere && e.Label.Contains("consiente") && e.Label.Contains("paragraphe 1"); })
+                    && entries.Any(delegate(DismissedEntry e) { return e.Scope == DismissedEntry.ScopeProject && e.Label.Contains("sonde_retouches"); }),
                     "…chaque ligne dit ce qu'elle tait (le mot et son paragraphe, la règle)");
                 Check(text.ProofHere.Count == 1 && text.ProofHere[0].Word == "consiente" && text.ProofHere[0].ParagraphIn(text.Document) == 0,
                     "l'« ignoré ici » est ENREGISTRÉ dans l'écrit, ancré au texte de son paragraphe");
-                var dialog = IgnoredListDialog.BuildForProbe(text.Title, editor.IgnoredEntries);
-                dialog.Show(shell);
+                shell.ShowCorrection(CorrectionPage.TabDismissed);
                 for (var i = 0; i < 4; i++) await Settle();
-                Check(dialog.RowsForProbe == entries.Count && dialog.GetVisualDescendants().OfType<TextBlock>().Count(delegate(TextBlock t) { return "ignored-scope".Equals(t.Tag); }) >= 3,
-                    "la fenêtre « Liste des ignorés » montre ces lignes, rangées par portée");
-                Shot(dialog, "retouches-ignores.png");
-                Check(dialog.RestoreFirstForProbe(), "« Réactiver » sur la première ligne (ignoré ici)");
+                Check(page.IsVisible && page.DismissedRowsForProbe == entries.Count && page.GetVisualDescendants().OfType<TextBlock>().Count(delegate(TextBlock t) { return "dismissed-scope".Equals(t.Tag); }) >= 3,
+                    "la page Correction, onglet « Écartés », montre ces lignes, rangées par portée (" + page.DismissedRowsForProbe + ")");
+                Shot(shell, "retouches-ignores.png");
+                Check(page.RestoreFirstForProbe(), "« Remettre » sur la première ligne (écarté dans un passage)");
                 await Settle();
-                Check(dialog.RowsForProbe == entries.Count - 1 && text.ProofHere.Count == 0 && editor.IgnoredEntries().All(delegate(IgnoredListDialog.Entry e) { return e.Scope != IgnoredListDialog.ScopeHere; }),
+                Check(page.DismissedRowsForProbe == entries.Count - 1 && text.ProofHere.Count == 0 && dismissedNow().All(delegate(DismissedEntry e) { return e.Scope != DismissedEntry.ScopeHere; }),
                     "…la ligne s'en va, le signalement n'est plus ignoré ici");
-                foreach (var entry in editor.IgnoredEntries())
+                foreach (var entry in dismissedNow())
                     if (entry.Label.Contains("« danger »") || entry.Label.Contains("« Ca »") || entry.Label.Contains("sonde_retouches")) entry.Restore();
                 await Settle();
-                Check(!text.ProofIgnored.Contains("danger") && !project.ProofIgnored.Contains("Ca") && !project.IgnoredRules.Contains("sonde_retouches") && editor.IgnoredEntries().Count == before,
+                Check(!text.ProofIgnored.Contains("danger") && !project.ProofIgnored.Contains("Ca") && !project.IgnoredRules.Contains("sonde_retouches") && dismissedNow().Count == before,
                     "réactiver le mot de l'écrit, le mot et la règle du projet : les trois listes les ont rendus");
-                dialog.Close();
+                shell.Binder.SelectItem(text.Id); // retour à l'écrit, pour la suite
                 await Settle();
 
                 // ================================================== la frappe après une insécable

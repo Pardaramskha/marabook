@@ -168,6 +168,17 @@ namespace Marabook.App
             _binderRebuildTimer.Start();
         }
 
+        /// <summary>Sonde (lot S, 30/12/2026) : la reconstruction de la Pile en attente se fait tout de suite.
+        /// Sans cela, un clic de la sonde sur une ligne de la Pile peut tomber sur une ligne que la minuterie
+        /// remplace l'instant d'après. Vrai si une reconstruction attendait.</summary>
+        internal bool FlushBinderRebuildForProbe()
+        {
+            if (_binderRebuildTimer == null || !_binderRebuildTimer.IsEnabled) return false;
+            _binderRebuildTimer.Stop();
+            if (_project != null && _binder != null) _binder.Rebuild();
+            return true;
+        }
+
         private MenuItem _editMenu;
         private MenuItem _undoMenu, _redoMenu, _darkMenu, _binderMenu, _inspectorMenu, _recentMenu, _rulersMenu;
         // La feuille de styles telle qu'elle était AVANT le changement en
@@ -1084,6 +1095,13 @@ namespace Marabook.App
 
             _bookView = new BookView { IsVisible = false };
             _bookView.PageCounter = PageCountOf; // filtres du corkboard du livre
+            // Le contrôle avant impression (2.2.0, lot 9) : la même mise en pages que le compte des pages.
+            _bookView.ComposeText = delegate(BinderItem text)
+            {
+                return Print.Composer.Compose(Links.Strip(text.Document), _project.Styles.EffectiveFor(text),
+                    BookInfo.CountingPageFor(text, _project), _project, new AvaloniaFontEngine());
+            };
+            _bookView.OpenParagraphRequested += OpenAtParagraph;
             _bookView.ChapterOddEnd = ChapterOddEnd; // la pastille d'enchaînement des tuiles (18/10)
             _bookView.LimitExceeded = LimitExceeded; // le liseré rouge d'une limite dépassée (1.1.0)
             _bookView.Navigate += delegate(BinderItem item) { _binder.SelectItem(item.Id); };
@@ -1173,6 +1191,7 @@ namespace Marabook.App
             center.Children.Add(BuildGraphView()); // le graphe relationnel (1.1.0)
             center.Children.Add(BuildAtelierView()); // l'Atelier, section Outils (2.0.0, 21/11)
             center.Children.Add(BuildReviewsView()); // les Relectures, section Outils (2.0.0, 02/12)
+            center.Children.Add(BuildCorrectionView()); // la Correction, section Outils (2.2.0)
             center.Children.Add(BuildHelpView()); // le Centre d'aide, section Outils (2.0.0, 21/12)
 
             // Le Journal perso : sa vue n'est plus dans la grille du centre (25/11) — la fenêtre du
@@ -3521,6 +3540,8 @@ namespace Marabook.App
             // L'accueil se ferme avec l'app (c'est sa seule autre sortie).
             if (_welcome != null) _welcome.Release();
             // Quitter n'attend jamais la correction différée (batch 29).
+            if (_correctionPage != null) _correctionPage.Stop(); // l'analyse du livre non plus (2.2.0)
+            _bookView.Correction.Stop();
             _editor.ShutdownProofing();
             EndRecovery(); // fermeture propre : témoin et secours retirés (18/09)
             ReleaseLock(); // le verrou du .plot aussi (1.0.3)
@@ -3757,6 +3778,8 @@ namespace Marabook.App
                 return _atelierView != null && _atelierView.IsVisible;
             if (IsReviewsItem(item))
                 return _reviewsView != null && _reviewsView.IsVisible;
+            if (IsCorrectionItem(item))
+                return _correctionPage != null && _correctionPage.IsVisible;
             if (IsHelpItem(item))
                 return _helpView != null && _helpView.IsVisible;
             if (item.Kind == ItemKind.Text)
@@ -3871,6 +3894,11 @@ namespace Marabook.App
             if (IsReviewsItem(item)) // les Relectures (02/12)
             {
                 ShowReviewsCore();
+                return;
+            }
+            if (IsCorrectionItem(item)) // la Correction (2.2.0)
+            {
+                ShowCorrectionCore();
                 return;
             }
             if (item != null && item.Kind == ItemKind.PageTemplate)
@@ -4065,6 +4093,7 @@ namespace Marabook.App
             _mediaView.IsVisible = false;
             if (_graphView != null) _graphView.IsVisible = false; // le graphe relationnel (1.1.0)
             if (_reviewsView != null) _reviewsView.IsVisible = false; // les Relectures (02/12)
+            if (_correctionPage != null) _correctionPage.IsVisible = false; // la Correction (2.2.0)
             if (_helpView != null) _helpView.IsVisible = false; // le Centre d'aide (21/12)
             if (_atelierView != null && _atelierView.IsVisible) { _atelierView.IsVisible = false; AtelierHidden(); } // l'Atelier (2.0.0) ; quitté, son outil rend son PDF (22/11)
             _placeholder.IsVisible = false;
@@ -4153,6 +4182,7 @@ namespace Marabook.App
             }
             if (_binder.AtelierItem != null) list.Add(new QuickDestination { Title = _atelierItem.Title, Path = "Outils", Item = _atelierItem, Open = ShowAtelier });
             if (_binder.ReviewsItem != null) list.Add(new QuickDestination { Title = _reviewsItem.Title, Path = "Outils", Item = _reviewsItem, Open = ShowReviews });
+            if (_binder.CorrectionItem != null) list.Add(new QuickDestination { Title = "Réglages de correction", Path = "Outils", Item = _correctionItem, Open = ShowCorrection });
             if (_binder.HelpItem != null) list.Add(new QuickDestination { Title = _helpItem.Title, Path = "Outils", Item = _helpItem, Open = ShowHelpCenter });
             list.Add(new QuickDestination { Title = "Journal perso", Path = "Pile", Icon = "journal-perso", Open = ShowJournal });
             if (_binder.AtelierItem != null)
@@ -7043,12 +7073,7 @@ namespace Marabook.App
             dialog.TabsChanged += ApplyTabsSettings; // bascule et plafond des onglets (1.1.0)
             dialog.ProjectTouched += delegate { if (_project != null) MarkDirty(); }; // une couleur du projet retirée de la palette (22/11)
             dialog.ShortcutsChanged += ScheduleAchievementCheck;  // « Picky eater »
-            dialog.ProofingChanged += delegate
-            {
-                _editor.RefreshProofing();
-                if (_project != null) MarkDirty(); // la liste projet a pu changer
-                ScheduleAchievementCheck(); // « Sur-stimulation »
-            };
+            dialog.CorrectionRequested += ShowCorrection; // 2.2.0 : la correction se règle dans sa page
             dialog.ShortcutsChanged += RefreshShortcuts;
             // Styles globaux édités dans les Préférences (22/09) : le projet
             // ouvert les reprend aussitôt.
@@ -7202,6 +7227,7 @@ namespace Marabook.App
                                : IsGraphItem(item) ? "Graphe relationnel"
                                : IsAtelierItem(item) ? "Outils"
                                : IsReviewsItem(item) ? "Bêta-lectures et comités de lecture"
+                               : IsCorrectionItem(item) ? "Ce que Marabook relève, et à quel niveau"
                                : IsHelpItem(item) ? "Aides, tutoriel et FAQ"
                                : item.IsCategory ? "Catégorie"
                                : item.Kind == ItemKind.Folder ? "Dossier"

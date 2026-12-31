@@ -11,7 +11,9 @@
 # sont échappés par json.dumps — une ligne EST un message, toujours.
 #
 # Au démarrage, le pont annonce :
-#   {"ready": true, "version": "<version Grammalecte>"}
+#   {"ready": true, "version": "<version Grammalecte>", "context": true}
+# « context » : les règles de contexte de Marabook répondent ; sinon false, avec « contextError » (la
+# raison). Une règle qui plante en cours de route ajoute « contextError » à la réponse de sa requête.
 #
 # Requête (Marabook → pont) :
 #   {"id": <entier>, "text": "<paragraphe>", "options": {"gn": true, ...}}
@@ -32,6 +34,8 @@
 #                                "aSuggestions": ["..", ...]}, ...]}
 # En cas d'échec d'analyse d'UNE requête :
 #   {"id": <entier>, "error": "<message>"}
+# Les règles de contexte de Marabook (2.2.0, marabook_context.py) arrivent dans la même liste :
+# sRuleId « contexte-… », sType « contexte » (ou « contexte_style » : relevé de style).
 # Toute ligne inanalysable côté Marabook vaut « grammaire indisponible »,
 # jamais une tentative de rattrapage.
 #
@@ -117,7 +121,21 @@ def main():
     from grammalecte.graphspell.tokenizer import Tokenizer
     spell = checker.getSpellChecker()
     tokenizer = Tokenizer("fr")
-    print(json.dumps({"ready": True, "version": engine.version}), flush=True)
+    # La grammaire en contexte se charge et s'essaie ICI (30/12) : absente ou abîmée, l'application le
+    # lit dans la ligne « ready » et le montre — la sortie d'erreur, elle, n'est lue par personne.
+    context = None
+    context_error = None
+    try:
+        import marabook_context
+        marabook_context.find(spell, tokenizer, "Les lampes du vieux port s'allumaient une à une.", [])
+        context = marabook_context
+    except Exception as exception:
+        context_error = type(exception).__name__ + " : " + str(exception)
+        print("grammaire en contexte ignorée : " + str(exception), file=sys.stderr, flush=True)
+    ready = {"ready": True, "version": engine.version, "context": context is not None}
+    if context_error:
+        ready["contextError"] = context_error
+    print(json.dumps(ready, ensure_ascii=False), flush=True)
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -153,8 +171,17 @@ def main():
             text = request.get("text", "")
             options = request.get("options") or None
             errors = []
-            for error in marabook_filters.keep(spell, tokenizer, text,
-                                               list(engine.parse(text, "FR", dOptions=options))):
+            found = marabook_filters.keep(spell, tokenizer, text,
+                                          list(engine.parse(text, "FR", dOptions=options)))
+            # La grammaire en contexte (2.2.0, lot 8), sous garde : module absent ou abîmé, règle
+            # qui plante — la grammaire d'origine répond comme avant, et la réponse le dit.
+            failed = None
+            if context is not None:
+                try:
+                    found = found + context.find(spell, tokenizer, text, found, options)
+                except Exception as exception:
+                    failed = type(exception).__name__ + " : " + str(exception)
+            for error in found:
                 errors.append({
                     "nStart": error.get("nStart"),
                     "nEnd": error.get("nEnd"),
@@ -163,8 +190,10 @@ def main():
                     "sMessage": error.get("sMessage", ""),
                     "aSuggestions": error.get("aSuggestions", []),
                 })
-            print(json.dumps({"id": request_id, "errors": errors},
-                             ensure_ascii=False), flush=True)
+            answer = {"id": request_id, "errors": errors}
+            if failed:
+                answer["contextError"] = failed
+            print(json.dumps(answer, ensure_ascii=False), flush=True)
         except Exception as exception:  # le pont ne meurt pas d'UNE requête
             print(json.dumps({"id": request_id, "error": str(exception)}),
                   flush=True)
