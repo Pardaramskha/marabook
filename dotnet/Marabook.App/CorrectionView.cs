@@ -86,7 +86,7 @@ namespace Marabook.App
                 if (index >= 0 && index < _choices.Count && _choices[index] != null) Choose(_choices[index]);
             };
             tools.Children.Add(_profiles);
-            var saveAs = Buttons.Text("Enregistrer sous…", "Garder ces réglages sous un nom, pour les retrouver dans vos autres projets", Buttons.Bar, Buttons.Look.Outline);
+            var saveAs = Buttons.Text("Enregistrer sous…", "Garder ces réglages sous un nom, pour vos autres projets", Buttons.Bar, Buttons.Look.Outline);
             saveAs.Tag = "correction-save-as";
             saveAs.Margin = new Thickness(8, 0, 0, 0);
             saveAs.Click += async delegate
@@ -114,7 +114,7 @@ namespace Marabook.App
                 Margin = new Thickness(0, 4, 0, 0)
             });
             _own = new CheckBox { Content = "Ce projet a ses propres réglages", Tag = "correction-own", Margin = new Thickness(0, 8, 0, 0) };
-            ToolTip.SetTip(_own, "Coché : ces réglages s'enregistrent dans le projet et le suivent partout.\nDécoché : le projet suit les réglages de Marabook, communs à vos projets.");
+            ToolTip.SetTip(_own, "Coché : ces réglages s'enregistrent dans le projet.\nDécoché : le projet suit les réglages de Marabook.");
             _own.IsCheckedChanged += delegate { if (!_loading) SetOwn(_own.IsChecked == true); };
             titles.Children.Add(_own);
             _scope = new TextBlock { Foreground = Chrome.SoftText, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0), Tag = "correction-scope" };
@@ -396,7 +396,7 @@ namespace Marabook.App
             content.Children.Add(new TextBlock { Text = label, Foreground = Chrome.Ink });
             content.Children.Add(new TextBlock { Text = detail, Foreground = Chrome.SoftText, FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 500, HorizontalAlignment = HorizontalAlignment.Left });
             var box = new CheckBox { Content = content, IsChecked = !Profile.IsOff(sub), IsEnabled = familyOn, Margin = new Thickness(0, 3, 0, 3), Tag = "correction-sub-" + sub };
-            if (!familyOn) ToolTip.SetTip(box, "La famille est à « Rien » : choisissez « Style » dans le tableau pour la relever");
+            if (!familyOn) ToolTip.SetTip(box, "Sans effet : la famille est à « Rien »");
             box.IsCheckedChanged += delegate
             {
                 if (_loading) return;
@@ -412,7 +412,7 @@ namespace Marabook.App
             var style = Profile.StyleOn;
             _detail.Children.Add(Sub("Répétitions", "Un mot qui revient trop vite après son dernier emploi (cheval et chevaux comptent pour un). On regarde en arrière sur ce nombre de mots, tous comptés :", ProofProfile.SubRepetitions, style));
             var radius = new TextBox { Text = Profile.RepetitionRadius.ToString(), Width = 70, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(28, 0, 0, 4), IsEnabled = style, Tag = "correction-radius" };
-            ToolTip.SetTip(radius, "Entre 20 et 500 mots du texte, petits mots compris — 40 convient au roman");
+            ToolTip.SetTip(radius, "Entre 20 et 500 mots — 40 convient au roman");
             radius.LostFocus += delegate
             {
                 int value;
@@ -507,7 +507,7 @@ namespace Marabook.App
             var row = new DockPanel();
             var combo = new ComboBox { MinWidth = 200, Tag = "correction-inclusive", ItemsSource = new[] { "Point médian : prêt·es", "Ne rien proposer" } };
             combo.SelectedIndex = Profile.Inclusive == InclusiveWriting.MiddleDot ? 0 : 1;
-            ToolTip.SetTip(combo, "Point médian : devant une autre forme d'écriture inclusive, Marabook propose le point médian.\nNe rien proposer : Marabook laisse l'écriture inclusive comme vous l'écrivez.");
+            ToolTip.SetTip(combo, "Point médian : proposé devant une autre forme inclusive.\nNe rien proposer : l'écriture inclusive reste telle quelle.");
             combo.SelectionChanged += delegate
             {
                 if (_loading) return;
@@ -555,7 +555,7 @@ namespace Marabook.App
                     Margin = new Thickness(0, 3, 0, 0),
                     Tag = "correction-fine-" + option.Name
                 };
-                if (!familyOn) ToolTip.SetTip(check, "La famille « " + (typographic ? "Typographie" : "Grammaire") + " » est à « Rien » : ce réglage n'a pas d'effet tant qu'elle n'est pas relevée");
+                if (!familyOn) ToolTip.SetTip(check, "Sans effet : la famille « " + (typographic ? "Typographie" : "Grammaire") + " » est à « Rien »");
                 check.IsCheckedChanged += delegate
                 {
                     if (_loading) return;

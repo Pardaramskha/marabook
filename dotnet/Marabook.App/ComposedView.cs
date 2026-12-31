@@ -17,13 +17,15 @@ using Marabook.Print;
 
 namespace Marabook.App
 {
-    /// <summary>Une façon d'écarter une alerte (2.2.0) : un libellé, un geste, ou un sous-menu.</summary>
+    /// <summary>Une façon d'ignorer une alerte (2.2.0) : un libellé, un geste, ou un sous-menu.</summary>
     public sealed class DismissChoice
     {
         public readonly string Label;
         public readonly Action Run;
         public readonly List<DismissChoice> Children = new List<DismissChoice>();
-        public DismissChoice(string label, Action run) { Label = label; Run = run; }
+        /// <summary>Le libellé hors de son sous-menu « Écarter » (le menu « ⋮ », 31/12/2026) : avec son verbe.</summary>
+        public string Long;
+        public DismissChoice(string label, Action run) { Label = label; Run = run; Long = label; }
     }
 
     /// <summary>The home-grown editing engine's view: the document composed by
@@ -1622,13 +1624,18 @@ namespace Marabook.App
                     apply.Click += delegate { ApplySuggestion(findingRef, suggestionRef); };
                     section.Add(apply);
                 }
-                // 2.2.0, lot 2 : « Écarter » — les mêmes mots, dans le même ordre, que le panneau de correction.
+                // « Ignorer » (31/12/2026, Rémi) : ce passage seulement, puis les autres portées en dessous — les
+                // mêmes gestes, dans le même ordre, que le panneau de correction et son menu « ⋮ ».
                 var dismissProvider = DismissChoices;
                 if (dismissProvider != null)
                 {
-                    var dismiss = new MenuItem { Header = "Écarter", Tag = "menu-dismiss" };
-                    foreach (var choice in dismissProvider(findingRef)) dismiss.Items.Add(DismissItem(choice));
-                    section.Add(dismiss);
+                    var dismissChoices = dismissProvider(findingRef);
+                    for (var d = 0; d < dismissChoices.Count; d++)
+                    {
+                        var dismissEntry = DismissItem(dismissChoices[d], true);
+                        if (d == 0) { dismissEntry.Header = "Ignorer"; dismissEntry.Tag = "menu-dismiss"; }
+                        section.Add(dismissEntry);
+                    }
                 }
                 section.Add(new Separator());
                 // L'ORTHOGRAPHE D'ABORD (29/11/2026, Rémi, en pleine correction) : sur un mot mal écrit, on
@@ -4126,9 +4133,12 @@ namespace Marabook.App
         /// <summary>Les façons d'écarter une alerte (2.2.0) : posées par EditorView, partagées avec le panneau.</summary>
         public Func<Correction.Finding, List<DismissChoice>> DismissChoices;
 
-        internal static MenuItem DismissItem(DismissChoice choice)
+        internal static MenuItem DismissItem(DismissChoice choice) { return DismissItem(choice, false); }
+
+        /// <summary>full : le libellé entier (« Ignorer dans cet écrit »), pour un menu sans titre au-dessus.</summary>
+        internal static MenuItem DismissItem(DismissChoice choice, bool full)
         {
-            var item = new MenuItem { Header = choice.Label };
+            var item = new MenuItem { Header = full ? choice.Long : choice.Label };
             if (choice.Children.Count > 0)
                 foreach (var child in choice.Children) item.Items.Add(DismissItem(child));
             else if (choice.Run != null)

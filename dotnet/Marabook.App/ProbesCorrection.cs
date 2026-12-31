@@ -115,8 +115,8 @@ namespace Marabook.App
                 var texts = MenuTexts(menu);
                 var cut = texts.IndexOf("Couper");
                 Check(menu != null && menu.IsOpen && cut > 0, "un vrai clic droit sur un mot mal orthographié ouvre le menu (" + string.Join(" · ", texts.Take(9).ToArray()) + "…)");
-                Check(texts.Count > 0 && texts[0] == spelling.Message && texts.IndexOf("texte") == 1 && texts.IndexOf("Écarter") > 1 && texts.IndexOf("Écarter") < cut,
-                    "…l'orthographe D'ABORD : le signalement, « texte » et « Écarter » passent avant Couper / Copier / Coller");
+                Check(texts.Count > 0 && texts[0] == spelling.Message && texts.IndexOf("texte") == 1 && texts.IndexOf("Ignorer") > 1 && texts.IndexOf("Ignorer") < cut,
+                    "…l'orthographe D'ABORD : le signalement, « texte » et « Ignorer » passent avant Couper / Copier / Coller");
                 Check(cut > 0 && texts[cut - 1] == "—" && texts.IndexOf("Coller") > cut && texts.FindIndex(delegate(string t) { return t.StartsWith("Synonymes de") || t.StartsWith("Conjuguer"); }) > cut,
                     "…un filet, puis l'édition, puis les outils du mot, comme avant");
                 if (menu != null) menu.Close();

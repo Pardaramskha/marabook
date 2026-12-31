@@ -280,7 +280,13 @@ namespace Marabook.Persistence
         //      ids "toc-title-<id>", "toc-entry-<id>", "toc-part-<id>" (portée
         //      document), réécrits d'après les réglages. Un vieux Marabook
         //      ouvre en lecture seule (réécrite, la table perdrait ses réglages).
-        private const int FormatVersion = 49;
+        //  50. LA CORRECTION DE LA 2.2.0 (31/12/2026, décidé par Rémi) : aucune clé nouvelle au-delà de
+        //      celles que la 2.2 écrivait déjà en v49, toutes facultatives et omises tant qu'elles ne
+        //      servent pas — le carnet de corrections, les paires de cohérence gardées, le glossaire du
+        //      livre, les points écartés du contrôle avant impression, et sur un livre "proofExcluded" =
+        //      les ids des écrits exclus des relevés de correction. La version monte pour qu'un Marabook
+        //      d'avant ouvre en lecture seule : réécrit par lui, le projet les perdrait sans rien dire.
+        private const int FormatVersion = 50;
 
         private static Dictionary<string, object> BuildTocSettings(TocSettings toc)
         {
@@ -1433,6 +1439,7 @@ namespace Marabook.Persistence
                 if (item.Book.ChapterGoal > 0) book["chapterGoal"] = item.Book.ChapterGoal;
                 if (!item.Book.FlowWarnings) book["flowWarnings"] = false; // v40 : avertissements d'enchaînement débrayés
                 if (item.Book.ChartExcluded.Count > 0) book["chartExcluded"] = new List<object>(item.Book.ChartExcluded.ToArray()); // 2.0.0 : textes écartés du graphique des statistiques
+                if (item.Book.ProofExcluded.Count > 0) book["proofExcluded"] = new List<object>(item.Book.ProofExcluded.ToArray()); // 2.2.0 : écrits exclus des relevés de correction
                 if (item.Book.PrintDismissed.Count > 0) book["printDismissed"] = new List<object>(item.Book.PrintDismissed.ToArray()); // 2.2.0 : points écartés du contrôle avant impression (clé facultative)
                 if (item.Book.Deadline.Length > 0) book["deadline"] = item.Book.Deadline; // v23
                 if (item.Book.SizeGoal > 0) book["sizeGoal"] = item.Book.SizeGoal;
@@ -2659,6 +2666,13 @@ namespace Marabook.Persistence
                         {
                             var excludedText = Json.AsString(excludedId);
                             if (!string.IsNullOrEmpty(excludedText) && !item.Book.ChartExcluded.Contains(excludedText)) item.Book.ChartExcluded.Add(excludedText);
+                        }
+                    var proofExcluded = Json.AsList(Json.Field(book, "proofExcluded")); // 2.2.0
+                    if (proofExcluded != null)
+                        foreach (var excludedId in proofExcluded)
+                        {
+                            var excludedText = Json.AsString(excludedId);
+                            if (!string.IsNullOrEmpty(excludedText) && !item.Book.ProofExcluded.Contains(excludedText)) item.Book.ProofExcluded.Add(excludedText);
                         }
                     var printDismissed = Json.AsList(Json.Field(book, "printDismissed")); // 2.2.0
                     if (printDismissed != null)

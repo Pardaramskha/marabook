@@ -297,6 +297,24 @@ namespace Marabook.Model
             return entry;
         }
 
+        /// <summary>Un « ignoré ici » rétabli (31/12/2026) : la ligne « Écarté » que ce geste avait mise au carnet
+        /// en sort — sinon le carnet dit écartée une alerte qui est de nouveau relevée. Seules les lignes du
+        /// correcteur, écartées, sans proposition, de la même règle et encore au même endroit. Le nombre retiré.</summary>
+        public static int ForgetDismissed(Project project, BinderItem item, ProofSpot spot)
+        {
+            if (project == null || item == null || spot == null || item.Document == null) return 0;
+            var at = spot.ParagraphIn(item.Document);
+            if (at < 0) return 0;
+            var paragraphs = Flat(item.Document);
+            return project.Notebook.RemoveAll(delegate(NotebookEntry entry)
+            {
+                if (entry.ItemId != item.Id || entry.State != NotebookEntry.Dismissed || entry.Origin.Length > 0 || entry.Proposal.Length > 0) return false;
+                if (entry.Rule != (spot.Rule ?? "")) return false;
+                int paragraph, start;
+                return Find(entry, paragraphs, out paragraph, out start) && paragraph == at && start == spot.Start;
+            });
+        }
+
         /// <summary>La proposition qu'une remarque de relecteur porte en clair : une coquille dont la note
         /// tient en quelques mots sans ponctuation de phrase (« cotte »). Sinon "" — c'est une remarque.</summary>
         public static string ProposalOf(ReviewNote note)

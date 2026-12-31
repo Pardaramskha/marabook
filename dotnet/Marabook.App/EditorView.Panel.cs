@@ -17,7 +17,7 @@ namespace Marabook.App
 {
     /// <summary>LE PANNEAU DE CORRECTION du rail (2.2.0, lot 2). Trois niveaux et leur compte ; un bandeau pour
     /// les noms inconnus, mis de côté ; un groupe par ligne (un mot, une règle), UNE fiche ouverte ; deux
-    /// gestes — « Corriger » et « Écarter ▾ » ; en pied, ce qui a été corrigé et écarté. Corriger ou écarter
+    /// gestes — « Corriger » et « Ignorer » (les autres portées sous « ⋮ ») ; en pied, ce qui a été corrigé et écarté. Corriger ou écarter
     /// ouvre la fiche suivante et fait défiler le texte.
     ///
     /// Le regroupement vit dans le cœur (ProofGroups) ; ici, on ne fait que l'afficher. La liste est
@@ -98,13 +98,13 @@ namespace Marabook.App
 
             // — L'en-tête : le titre, la portée, les réglages.
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            var settings = Buttons.Icon("gear-six-bold", "Réglages de correction : ce que Marabook relève, et à quel niveau", Buttons.Compact, Buttons.Look.Calm);
+            var settings = Buttons.Icon("gear-six-bold", "Réglages de correction", Buttons.Compact, Buttons.Look.Calm);
             settings.Tag = "corr-options";
             Keyed(settings);
             settings.Click += delegate { if (CorrectionSettingsRequested != null) CorrectionSettingsRequested(); };
             DockPanel.SetDock(settings, Dock.Right);
             head.Children.Add(settings);
-            var scope = Buttons.Text("Cet écrit ▾", "Ce que montre le panneau : l'écrit ouvert. « Tout le livre » ouvre la page Correction.", Buttons.Compact, Buttons.Look.Outline);
+            var scope = Buttons.Text("Cet écrit ▾", "Le panneau montre l'écrit ouvert", Buttons.Compact, Buttons.Look.Outline);
             scope.Tag = "corr-scope";
             Keyed(scope);
             scope.Margin = new Thickness(0, 0, 4, 0);
@@ -158,7 +158,7 @@ namespace Marabook.App
             review.Tag = "corr-names-review";
             Keyed(review);
             review.Click += delegate { if (UnknownNamesRequested != null) UnknownNamesRequested(); };
-            var later = Buttons.Text("Plus tard", "Replier ce bandeau pour cet écrit, jusqu'à la fermeture de Marabook. Les noms restent de côté.", Buttons.Compact, Buttons.Look.Calm);
+            var later = Buttons.Text("Plus tard", "Replier ce bandeau pour cet écrit, jusqu'à la fermeture", Buttons.Compact, Buttons.Look.Calm);
             later.Tag = "corr-names-later";
             Keyed(later);
             later.Margin = new Thickness(6, 0, 0, 0);
@@ -415,7 +415,7 @@ namespace Marabook.App
                 Tag = "corr-group"
             };
             Avalonia.Automation.AutomationProperties.SetName(closed, group.Title + (group.Count > 1 ? ", " + group.Count + " passages" : ""));
-            ToolTip.SetTip(closed, group.Title);
+            ToolTip.SetTip(closed, Ui.WrappedTip(group.Title));
             closed.Click += delegate { OpenGroup(group, 0, true); };
             return closed;
         }
@@ -464,7 +464,7 @@ namespace Marabook.App
             if (!string.IsNullOrWhiteSpace(finding.Message))
             {
                 var message = new TextBlock { Text = finding.Message, Foreground = Chrome.SoftText, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0), Tag = "corr-message" };
-                if (!string.IsNullOrEmpty(finding.Detail)) ToolTip.SetTip(message, finding.Detail);
+                if (!string.IsNullOrEmpty(finding.Detail)) ToolTip.SetTip(message, Ui.WrappedTip(finding.Detail));
                 body.Children.Add(message);
             }
 
@@ -518,7 +518,7 @@ namespace Marabook.App
                 }
                 if (ProofGroups.CanFixAll(group, FixForAll))
                 {
-                    var all = Buttons.Text("Corriger les " + group.Count, "Poser la même correction aux " + group.Count + " passages — une seule annulation défait tout", Buttons.Compact, Buttons.Look.Outline);
+                    var all = Buttons.Text("Corriger les " + group.Count, "Corriger les " + group.Count + " passages ; une seule annulation défait tout", Buttons.Compact, Buttons.Look.Outline);
                     all.Tag = "corr-fix-all";
                     Keyed(all);
                     all.Margin = new Thickness(0, 0, 6, 4);
@@ -526,17 +526,34 @@ namespace Marabook.App
                     actions.Children.Add(all);
                 }
             }
-            var dismiss = Buttons.Text("Écarter ▾", "Ne plus relever : ici, dans cet écrit, dans tout le projet…", Buttons.Compact, Buttons.Look.Outline);
+            // « Ignorer » (31/12/2026, Rémi) : le geste courant — ce passage seulement — en bouton ; les autres
+            // portées (cet écrit, le projet, la règle, le dictionnaire) sous « ⋮ », plus de menu déroulant.
+            var dismiss = Buttons.Text("Ignorer", "Ne plus relever ce passage", Buttons.Compact, Buttons.Look.Outline);
             dismiss.Tag = "corr-dismiss";
             Keyed(dismiss);
-            dismiss.Margin = new Thickness(0, 0, 0, 4);
+            dismiss.Margin = new Thickness(0, 0, 2, 4);
             dismiss.Click += delegate
             {
-                var menu = new ContextMenu();
-                foreach (var choice in DismissChoicesOf(finding)) menu.Items.Add(ComposedView.DismissItem(choice));
-                menu.Open(dismiss);
+                var choices = DismissChoicesOf(finding);
+                if (choices.Count > 0 && choices[0].Run != null) choices[0].Run();
             };
             actions.Children.Add(dismiss);
+            if (DismissChoicesOf(finding).Count > 1)
+            {
+                var more = Buttons.Icon("dots-three-vertical-bold", "Ignorer plus largement", Buttons.Compact, Buttons.Look.Calm);
+                more.Tag = "corr-more";
+                Avalonia.Automation.AutomationProperties.SetName(more, "Autres façons d'ignorer");
+                Keyed(more);
+                more.Margin = new Thickness(0, 0, 0, 4);
+                more.Click += delegate
+                {
+                    var menu = new ContextMenu();
+                    var choices = DismissChoicesOf(finding);
+                    for (var i = 1; i < choices.Count; i++) menu.Items.Add(ComposedView.DismissItem(choices[i], true));
+                    menu.Open(more);
+                };
+                actions.Children.Add(more);
+            }
             if (primary == null) primary = dismiss;
             body.Children.Add(actions);
             _panelPrimary = primary;
@@ -637,10 +654,10 @@ namespace Marabook.App
             var choices = new List<DismissChoice>();
             choices.Add(new DismissChoice("Ici seulement", delegate { Dismiss(finding, delegate { IgnoreHere(finding); }); }));
             if (CheckerHost.ItemKey(finding) != null)
-                choices.Add(new DismissChoice("Dans cet écrit", delegate { Dismiss(finding, delegate { IgnoreInItem(finding); }); }));
+                choices.Add(new DismissChoice("Dans cet écrit", delegate { Dismiss(finding, delegate { IgnoreInItem(finding); }); }) { Long = "Ignorer dans cet écrit" });
             // Un indice de style ne propose pas d'écarter LE MOT dans le projet : cela tairait aussi son orthographe.
             if (finding.Word.Length > 0 && finding.CheckerId != "style")
-                choices.Add(new DismissChoice("Dans tout le projet", delegate { Dismiss(finding, delegate { IgnoreInProject(finding); }); }));
+                choices.Add(new DismissChoice("Dans tout le projet", delegate { Dismiss(finding, delegate { IgnoreInProject(finding); }); }) { Long = "Ignorer dans tout le projet" });
             // Une règle se tait ; « orthographe », « familier » et « néologisme » sont des vérificateurs entiers : ils se règlent, ils ne s'écartent pas.
             if (finding.RuleId.Length > 0 && finding.Category != FindingCategory.Spelling && finding.Category != FindingCategory.Familiar && finding.Category != FindingCategory.Neologism)
                 choices.Add(new DismissChoice("Ne plus relever cette règle", delegate { Dismiss(finding, delegate { IgnoreRule(finding); }); }));

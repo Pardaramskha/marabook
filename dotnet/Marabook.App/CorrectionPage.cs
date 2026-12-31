@@ -39,6 +39,7 @@ namespace Marabook.App
     {
         public const string TabFindings = "releves", TabNames = "noms", TabCoherence = "coherence", TabDismissed = "ecartes", TabSettings = "reglages";
         private const int MaxGroups = 200, MaxPassages = 60, MaxNames = 300;
+        private const double WideColumn = 236, NarrowColumn = 188, NarrowBelow = 760;
 
         /// <summary>Les réglages de correction (lot 1), devenus un onglet de la page.</summary>
         public readonly CorrectionView Settings;
@@ -65,8 +66,14 @@ namespace Marabook.App
         public Func<string, string> RuleName;
         /// <summary>Les noms des fiches du projet : ils font autorité sur la graphie d'un nom.</summary>
         public Func<List<string>> SheetNames;
+        /// <summary>Sans réglages à elle (la page posée dans un Livre) : le lien « Réglages de correction »
+        /// demande à la coquille de les ouvrir.</summary>
+        public Action SettingsRequested;
+        /// <summary>Les écrits du livre exclus de ses relevés : la page le dit sous son titre.</summary>
+        public Func<int> ExcludedCount;
 
         private Project _project;
+        private object _scope; // ce que la page lit : tout le projet (null), ou un livre
         private readonly BookProof _book = new BookProof();
         private List<BookAlert> _alerts;
         private List<UnknownName> _names = new List<UnknownName>();
@@ -119,6 +126,7 @@ namespace Marabook.App
         internal List<BookAlert> FindingsForProbe { get { return _findings; } }
         internal string NavCountForProbe(string tab) { return _navCount[tab].Text; }
         internal string StatusForProbe { get { return _status.Text; } }
+        internal string SubtitleForProbe { get { return _subtitle.Text; } }
         internal string LeadForProbe { get { return _lead.Text; } }
         internal int RowsForProbe { get { return _rows.Children.Count; } }
         internal bool IsCheckedForProbe(UnknownName name) { return IsChecked(name); }
@@ -134,6 +142,11 @@ namespace Marabook.App
         internal void KeepBothForProbe(CoherencePair pair) { KeepBoth(pair); }
         internal void OpenPairForProbe(CoherencePair pair) { _openPair = pair.Key; Rebuild(); }
         internal void CancelForProbe() { Cancel(); }
+        internal void OpenGroupsForProbe()
+        {
+            foreach (var group in BookProof.Groups(_findings, _level, delegate(Finding finding) { return ProofGroups.RuleTitle(finding.RuleId); })) _openGroups.Add(group.Key);
+            Rebuild();
+        }
         internal int TaggedForProbe(string tag)
         {
             var n = 0;
@@ -150,14 +163,24 @@ namespace Marabook.App
             return true;
         }
 
-        public CorrectionPage(CorrectionView settings)
+        public CorrectionPage(CorrectionView settings) : this(settings, false) { }
+
+        /// <summary>embedded : la page posée dans l'onglet « Correction » d'un Livre (31/12/2026) — sans son
+        /// grand titre (l'onglet le porte), et sans réglages à elle si settings est null.</summary>
+        public CorrectionPage(CorrectionView settings, bool embedded)
         {
             Settings = settings;
             Skin.Ground(this);
             Tag = "correction-book";
 
             // ---- la colonne
-            var column = new DockPanel { Width = 236, Margin = new Thickness(0) };
+            var column = new DockPanel { Width = WideColumn, Margin = new Thickness(0) };
+            // À l'étroit (la page à gauche d'une vue scindée) : la colonne se resserre, les passages gardent la place.
+            SizeChanged += delegate(object sender, SizeChangedEventArgs e)
+            {
+                var width = e.NewSize.Width < NarrowBelow ? NarrowColumn : WideColumn;
+                if (column.Width != width) column.Width = width;
+            };
             var bottom = new StackPanel { Margin = new Thickness(14, 0, 14, 16) };
             bottom.Children.Add(new Border { Height = 1, Background = Chrome.Border, Margin = new Thickness(0, 0, 0, 8) });
             var settingsLink = NavButton(TabSettings, "Réglages de correction", false);
@@ -165,7 +188,7 @@ namespace Marabook.App
             SetDock(bottom, Dock.Bottom);
             column.Children.Add(bottom);
             var top = new StackPanel { Margin = new Thickness(14, 20, 14, 0) };
-            top.Children.Add(new TextBlock { Text = "Correction", FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Chrome.Ink, Margin = new Thickness(8, 0, 0, 2) });
+            top.Children.Add(new TextBlock { Text = "Correction", FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Chrome.Ink, Margin = new Thickness(8, 0, 0, 2), IsVisible = !embedded });
             _subtitle = new TextBlock { Foreground = Chrome.SoftText, FontSize = 12, Margin = new Thickness(8, 0, 0, 14), TextWrapping = TextWrapping.Wrap, Tag = "book-subtitle" };
             top.Children.Add(_subtitle);
             top.Children.Add(NavButton(TabFindings, "Relevés", true));
@@ -209,7 +232,7 @@ namespace Marabook.App
 
             var statusLine = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(28, 10, 28, 0) };
             _status = new TextBlock { Foreground = Chrome.SoftText, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Tag = "book-status" };
-            _undo = Buttons.Text("Annuler", "Rendre aux écrits le texte d'avant ce geste, ou le refaire", Buttons.Compact, Buttons.Look.Outline);
+            _undo = Buttons.Text("Annuler", "Rendre aux écrits le texte d'avant, ou refaire le geste", Buttons.Compact, Buttons.Look.Outline);
             _undo.Tag = "book-undo";
             _undo.Margin = new Thickness(10, 0, 0, 0);
             _undo.IsVisible = false;
@@ -238,8 +261,11 @@ namespace Marabook.App
 
             var content = new Panel();
             content.Children.Add(_bookPane);
-            Settings.IsVisible = false;
-            content.Children.Add(Settings);
+            if (Settings != null)
+            {
+                Settings.IsVisible = false;
+                content.Children.Add(Settings);
+            }
             Children.Add(content);
             ShowTab(_tab, false);
         }
@@ -268,9 +294,13 @@ namespace Marabook.App
         // ------------------------------------------------------------ ouverture, onglets
 
         /// <summary>La page s'ouvre sur le projet. Un autre projet : l'analyse en cours s'arrête, tout s'oublie.</summary>
-        public void Load(Project project)
+        public void Load(Project project) { Load(project, null); }
+
+        /// <summary>scope : ce que lisent les écrits fournis (un livre, ou null pour le projet). Un autre
+        /// livre, comme un autre projet : tout s'oublie.</summary>
+        public void Load(Project project, object scope)
         {
-            if (!ReferenceEquals(project, _project))
+            if (!ReferenceEquals(project, _project) || !ReferenceEquals(scope, _scope))
             {
                 Cancel();
                 _book.Invalidate();
@@ -291,7 +321,8 @@ namespace Marabook.App
                 _fixing = null;
             }
             _project = project;
-            Settings.Load(project);
+            _scope = scope;
+            if (Settings != null) Settings.Load(project);
             ShowTab(_tab, true);
         }
 
@@ -306,6 +337,11 @@ namespace Marabook.App
 
         internal void ShowTab(string tab, bool analyze)
         {
+            if (tab == TabSettings && Settings == null)
+            {
+                if (SettingsRequested != null) SettingsRequested();
+                return;
+            }
             _tab = tab;
             foreach (var pair in _nav)
             {
@@ -320,7 +356,7 @@ namespace Marabook.App
                         if (block != null) block.FontWeight = on ? FontWeight.SemiBold : FontWeight.Normal;
                     }
             }
-            Settings.IsVisible = tab == TabSettings;
+            if (Settings != null) Settings.IsVisible = tab == TabSettings;
             _bookPane.IsVisible = tab != TabSettings;
             if (tab == TabSettings) { Settings.Refresh(); return; }
             if (tab == TabNotebook) RefreshNotebook();
@@ -499,7 +535,7 @@ namespace Marabook.App
         private void Rebuild()
         {
             var writings = Texts != null && _project != null ? Texts().Count : 0;
-            _subtitle.Text = _project == null ? "Aucun projet ouvert" : "Tout le livre, " + Plural(writings, "écrit", "écrits");
+            _subtitle.Text = _project == null ? "Aucun projet ouvert" : "Tout le livre, " + Plural(writings, "écrit", "écrits") + Excluded();
             if (_alerts != null)
             {
                 var taught = new List<string>();
@@ -531,6 +567,12 @@ namespace Marabook.App
             else if (_tab == TabCoherence) BuildCoherence();
             else if (_tab == TabNotebook) BuildNotebook();
             else BuildDismissed(dismissed);
+        }
+
+        private string Excluded()
+        {
+            var excluded = ExcludedCount == null ? 0 : ExcludedCount();
+            return excluded == 0 ? "" : " (" + Plural(excluded, "exclu", "exclus") + " des relevés)";
         }
 
         private bool Waiting()
@@ -644,7 +686,7 @@ namespace Marabook.App
             foreach (var alert in group.Alerts)
             {
                 if (passages++ >= MaxPassages) break;
-                panel.Children.Add(Passage(alert, new Thickness(36, 0, 18, 0)));
+                panel.Children.Add(PassageRow(alert));
             }
             if (group.Alerts.Count > MaxPassages)
                 panel.Children.Add(new TextBlock { Text = "… et " + (group.Alerts.Count - MaxPassages) + " autres passages.", Foreground = Chrome.SoftText, FontSize = 12, Margin = new Thickness(36, 4, 18, 8) });
@@ -674,6 +716,169 @@ namespace Marabook.App
             ToolTip.SetTip(button, "Ouvrir ce passage dans « " + alert.ItemTitle + " »");
             button.Click += delegate { Open(alert); };
             return button;
+        }
+
+        // ---- Ignorer (31/12/2026, Rémi) : le geste courant en bouton, les autres portées sous « ⋮ »
+
+        /// <summary>Un passage des Relevés et ses gestes : « Ignorer » (ce passage seulement), puis « ⋮ ».</summary>
+        private Control PassageRow(BookAlert alert)
+        {
+            var row = new DockPanel { Margin = new Thickness(36, 0, 18, 0), Tag = "book-passage-row" };
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            var ignore = Buttons.Text("Ignorer", "Ne plus relever ce passage", Buttons.Compact, Buttons.Look.Outline);
+            ignore.Tag = "book-ignore";
+            Avalonia.Automation.AutomationProperties.SetName(ignore, "Ignorer ce passage : " + alert.Text);
+            ignore.Click += delegate { IgnoreHere(alert); };
+            actions.Children.Add(ignore);
+            var choices = IgnoreChoices(alert);
+            if (choices.Count > 0)
+            {
+                var more = Buttons.Icon("dots-three-vertical-bold", "Ignorer plus largement", Buttons.Compact, Buttons.Look.Calm);
+                more.Tag = "book-ignore-more";
+                more.Margin = new Thickness(2, 0, 0, 0);
+                Avalonia.Automation.AutomationProperties.SetName(more, "Autres façons d'ignorer");
+                more.Click += delegate
+                {
+                    var menu = new ContextMenu();
+                    foreach (var choice in choices) menu.Items.Add(ComposedView.DismissItem(choice, true));
+                    menu.Open(more);
+                };
+                actions.Children.Add(more);
+            }
+            SetDock(actions, Dock.Right);
+            row.Children.Add(actions);
+            row.Children.Add(Passage(alert, new Thickness(0)));
+            return row;
+        }
+
+        private BinderItem ItemOf(BookAlert alert)
+        {
+            if (Texts == null) return null;
+            foreach (var item in Texts()) if (item.Id == alert.ItemId) return item;
+            return null;
+        }
+
+        private static bool SameWord(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+
+        /// <summary>Les portées plus larges que « ce passage » — les mêmes, dans le même ordre, qu'au panneau
+        /// de correction du rail.</summary>
+        internal List<DismissChoice> IgnoreChoices(BookAlert alert)
+        {
+            var choices = new List<DismissChoice>();
+            var finding = alert.Finding;
+            if (finding == null) return choices;
+            var word = finding.Word ?? "";
+            var rule = finding.RuleId ?? "";
+            if (CheckerHost.ItemKey(finding) != null)
+                choices.Add(new DismissChoice("Dans cet écrit", delegate { IgnoreInItem(alert); }) { Long = "Ignorer dans cet écrit" });
+            if (word.Length > 0 && finding.CheckerId != "style")
+                choices.Add(new DismissChoice("Dans tout le projet", delegate { IgnoreInProject(alert); }) { Long = "Ignorer dans tout le projet" });
+            if (rule.Length > 0 && finding.Category != FindingCategory.Spelling && finding.Category != FindingCategory.Familiar && finding.Category != FindingCategory.Neologism)
+                choices.Add(new DismissChoice("Ne plus relever cette règle", delegate { IgnoreRule(alert); }));
+            if (finding.CheckerId == "spelling" && word.Length > 0 && Teach != null)
+                choices.Add(new DismissChoice("Ajouter au dictionnaire du projet", delegate { LearnWord(alert); }));
+            return choices;
+        }
+
+        /// <summary>Le geste est fait : les alertes qu'il tait quittent la page sans relire le livre, le projet
+        /// est marqué modifié, l'éditeur se rafraîchit. L'onglet « Écartés » garde de quoi revenir en arrière.</summary>
+        private void AfterIgnore(Predicate<BookAlert> gone, string status)
+        {
+            if (_alerts != null)
+            {
+                _book.Forget(gone);
+                _alerts.RemoveAll(gone);
+            }
+            _signature = Signature(); // les listes ont changé, et la page en a déjà tenu compte
+            if (Restored != null) Restored(true, false);
+            _status.Text = status + " L'onglet « Écartés » le garde.";
+            Rebuild();
+        }
+
+        /// <summary>« Ignorer » : ce passage seulement, enregistré avec l'écrit et noté au carnet, comme au panneau.</summary>
+        internal bool IgnoreHere(BookAlert alert)
+        {
+            var item = ItemOf(alert);
+            var finding = alert.Finding;
+            if (item == null || finding == null || item.Document == null || _project == null) return false;
+            if (Flush != null) Flush();
+            if (finding.ParagraphIndex < 0 || finding.ParagraphIndex >= item.Document.Paragraphs.Count) return false;
+            var text = PivotEdit.FlatText(item.Document.Paragraphs[finding.ParagraphIndex]);
+            var spot = new ProofSpot
+            {
+                Rule = finding.RuleId ?? "", Word = finding.Word ?? "", Start = finding.Start, Anchor = ProofSpot.AnchorOf(text),
+                Excerpt = alert.Text ?? "", Message = finding.Message ?? ""
+            };
+            var known = false;
+            foreach (var other in item.ProofHere) if (other.Same(spot)) known = true;
+            if (!known) item.ProofHere.Add(spot);
+            if (item.Kind == ItemKind.Text && finding.Length > 0)
+            {
+                var entry = ProofNotebook.Record(_project, item, ProofNotebook.Flat(item.Document), finding.ParagraphIndex, finding.Start, finding.Length, null, finding.RuleId ?? "", finding.Message ?? "");
+                if (entry != null) entry.Author = _project.AuthorOf(item);
+            }
+            AfterIgnore(delegate(BookAlert other) { return ReferenceEquals(other, alert); },
+                "« " + (alert.Text.Length > 0 ? alert.Text : finding.Word) + " » n'est plus relevé à cet endroit.");
+            return true;
+        }
+
+        internal bool IgnoreInItem(BookAlert alert)
+        {
+            var item = ItemOf(alert);
+            var key = alert.Finding == null ? null : CheckerHost.ItemKey(alert.Finding);
+            if (item == null || key == null) return false;
+            var isRule = key.StartsWith(CheckerHost.RulePrefix, StringComparison.Ordinal);
+            var has = false;
+            foreach (var other in item.ProofIgnored) if (isRule ? other == key : SameWord(other, key)) has = true;
+            if (!has) item.ProofIgnored.Add(key);
+            AfterIgnore(delegate(BookAlert other)
+            {
+                if (other.ItemId != alert.ItemId || other.Finding == null) return false;
+                var otherKey = CheckerHost.ItemKey(other.Finding);
+                return otherKey != null && (isRule ? otherKey == key : SameWord(otherKey, key));
+            }, (isRule ? "La règle n'est plus relevée" : "« " + key + " » n'est plus relevé") + " dans « " + item.Title + " ».");
+            return true;
+        }
+
+        internal bool IgnoreInProject(BookAlert alert)
+        {
+            var word = alert.Finding == null ? "" : alert.Finding.Word ?? "";
+            if (_project == null || word.Length == 0) return false;
+            var has = false;
+            foreach (var other in _project.ProofIgnored) if (SameWord(other, word)) has = true;
+            if (!has) _project.ProofIgnored.Add(word);
+            AfterIgnore(delegate(BookAlert other) { return other.Finding != null && SameWord(other.Finding.Word ?? "", word); },
+                "« " + word + " » n'est plus relevé dans le projet.");
+            return true;
+        }
+
+        internal bool IgnoreRule(BookAlert alert)
+        {
+            var rule = alert.Finding == null ? "" : alert.Finding.RuleId ?? "";
+            if (_project == null || rule.Length == 0) return false;
+            if (!_project.IgnoredRules.Contains(rule)) _project.IgnoredRules.Add(rule);
+            AfterIgnore(delegate(BookAlert other) { return other.Finding != null && other.Finding.RuleId == rule; },
+                "La règle « " + Rule(rule) + " » n'est plus relevée dans le projet.");
+            return true;
+        }
+
+        private void LearnWord(BookAlert alert)
+        {
+            var word = alert.Finding == null ? "" : alert.Finding.Word ?? "";
+            if (word.Length == 0 || Teach == null) return;
+            Teach(new List<string> { word });
+            if (_alerts != null)
+            {
+                Predicate<BookAlert> gone = delegate(BookAlert other)
+                {
+                    return other.Finding != null && other.Finding.CheckerId == "spelling" && SameWord(other.Finding.Word ?? "", word);
+                };
+                _book.Forget(gone);
+                _alerts.RemoveAll(gone);
+            }
+            _signature = Signature();
+            _status.Text = "« " + word + " » est enseigné.";
+            Rebuild();
         }
 
         private void Open(BookAlert alert)
@@ -733,7 +938,7 @@ namespace Marabook.App
             };
             _tools.Children.Add(all);
             var teach = Buttons.Text(chosen.Count == 0 ? "Enseigner les mots cochés" : "Enseigner " + (chosen.Count == 1 ? "le mot coché" : "les " + chosen.Count + " mots cochés"),
-                "Ajouter les mots cochés au dictionnaire du projet : leurs alertes disparaissent de tout le livre", Buttons.Bar, Buttons.Look.Primary);
+                "Ajouter les mots cochés au dictionnaire du projet", Buttons.Bar, Buttons.Look.Primary);
             teach.Tag = "book-teach-checked";
             teach.Margin = new Thickness(8, 0, 0, 0);
             teach.IsEnabled = chosen.Count > 0;
@@ -790,7 +995,7 @@ namespace Marabook.App
             teach.Click += delegate { TeachWords(new List<UnknownName> { name }); };
             if (name.Neighbour != null)
             {
-                var fix = Buttons.Text("Corriger", "Voir les passages, puis remplacer « " + name.Word + " » par « " + name.Neighbour + " » dans tout le livre", Buttons.Compact, Buttons.Look.Primary);
+                var fix = Buttons.Text("Corriger", "Voir les passages, puis remplacer par « " + name.Neighbour + " »", Buttons.Compact, Buttons.Look.Primary);
                 fix.Tag = "book-name-fix";
                 fix.Click += delegate { _fixing = _fixing == BookProof.NameKey(name.Word) ? null : BookProof.NameKey(name.Word); Rebuild(); };
                 decision.Children.Add(fix);
@@ -819,7 +1024,7 @@ namespace Marabook.App
                 }
                 var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(46, 6, 18, 12) };
                 var replace = Buttons.Text("Remplacer par « " + name.Neighbour + " » dans " + (name.Count == 1 ? "ce passage" : "ces " + name.Count + " passages"),
-                    "Le remplacement touche aussi les écrits fermés ; « Annuler ce remplacement » rend le texte d'avant", Buttons.Compact, Buttons.Look.Primary);
+                    "Touche aussi les écrits fermés ; le geste s'annule", Buttons.Compact, Buttons.Look.Primary);
                 replace.Tag = "book-name-replace";
                 replace.Click += delegate { ReplaceEverywhere(name); };
                 var back = Buttons.Text("Laisser", null, Buttons.Compact, Buttons.Look.Outline);
@@ -1015,12 +1220,12 @@ namespace Marabook.App
             var open = _openPair == pair.Key;
             var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var see = Buttons.Text(open ? "Replier" : pair.Directed ? "Unifier les " + pair.B.Count + "…" : "Voir les " + (pair.A.Count + pair.B.Count) + " passages",
-                pair.Directed ? "Voir les passages de « " + pair.B.Form + " », puis les écrire « " + pair.A.Form + " »" : "Les deux graphies sont presque aussi fréquentes : voir les passages avant de choisir",
+                pair.Directed ? "Voir les passages de « " + pair.B.Form + " », puis les écrire « " + pair.A.Form + " »" : "Graphies presque aussi fréquentes : voir avant de choisir",
                 Buttons.Compact, pair.Directed ? Buttons.Look.Primary : Buttons.Look.Outline);
             see.Tag = "coherence-open";
             see.Click += delegate { _openPair = open ? null : pair.Key; _skipped.Clear(); Rebuild(); };
             actions.Children.Add(see);
-            var keep = Buttons.Text("Garder les deux", "Ces deux graphies sont voulues : la paire ne reviendra plus dans ce projet", Buttons.Compact, Buttons.Look.Outline);
+            var keep = Buttons.Text("Garder les deux", "Graphies voulues : la paire ne reviendra plus", Buttons.Compact, Buttons.Look.Outline);
             keep.Tag = "coherence-keep";
             keep.Margin = new Thickness(6, 0, 0, 0);
             keep.Click += delegate { KeepBoth(pair); };
@@ -1035,7 +1240,7 @@ namespace Marabook.App
                 foreach (var passage in pair.B.Passages) if (!_skipped.Contains(passage)) chosen++;
                 var footer = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(46, 6, 18, 12) };
                 var unify = Buttons.Text(chosen == pair.B.Count ? "Unifier les " + chosen + " en « " + pair.A.Form + " »" : "Unifier les " + chosen + " cochés en « " + pair.A.Form + " »",
-                    "Écrire « " + pair.A.Form + " » dans les passages cochés, écrits fermés compris ; le geste s'annule depuis cette page", Buttons.Compact, Buttons.Look.Primary);
+                    "Écrire « " + pair.A.Form + " » dans les passages cochés ; le geste s'annule", Buttons.Compact, Buttons.Look.Primary);
                 unify.Tag = "coherence-unify";
                 unify.IsEnabled = chosen > 0;
                 unify.Click += delegate { Unify(pair, false, _skipped); };
@@ -1171,7 +1376,7 @@ namespace Marabook.App
                     var kept = entry;
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 4), Tag = "glossary-row" };
                     row.Children.Add(new TextBlock { Text = Glossary.Show(entry), Foreground = Chrome.Ink, VerticalAlignment = VerticalAlignment.Center, MinWidth = 260 });
-                    var remove = Buttons.Text("Retirer", "Retirer cette entrée du glossaire : « " + entry.Wrong + " » ne sera plus relevé", Buttons.Compact, Buttons.Look.Outline);
+                    var remove = Buttons.Text("Retirer", "Retirer cette entrée du glossaire", Buttons.Compact, Buttons.Look.Outline);
                     remove.Tag = "glossary-remove";
                     remove.Margin = new Thickness(8, 0, 0, 0);
                     remove.Click += delegate { RemoveGlossary(kept); };

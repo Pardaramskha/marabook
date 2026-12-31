@@ -37,6 +37,11 @@ namespace Marabook.App
         private readonly BookEditionTab _edition;
         private readonly BookFormatPanel _format;
         private readonly BookPublicationTab _publication;
+        // « Correction » et « Maquette prépresse » (31/12/2026, Rémi) : la correction du livre entier sans
+        // passer par un texte, et le contrôle avant impression sorti de Publication.
+        private readonly CorrectionPage _correction;
+        private readonly BookPrepressTab _prepress;
+        private readonly TabItem _correctionTab, _prepressTab;
         private readonly BookStatsTab _stats;
         private PrintCalculatorPanel _calculator; // le calculateur d'impression de « Gabarits & Format » (29/12)
         internal PrintCalculatorPanel CalculatorForProbe { get { return _calculator; } }
@@ -77,8 +82,24 @@ namespace Marabook.App
         /// <summary>La mise en pages d'un écrit pour le contrôle avant impression (2.2.0, lot 9).</summary>
         public Func<BinderItem, Marabook.Print.Composition> ComposeText
         {
-            get { return _publication.ComposeText; }
-            set { _publication.ComposeText = value; }
+            get { return _prepress.ComposeText; }
+            set { _prepress.ComposeText = value; }
+        }
+        /// <summary>La page Correction de ce livre : la coquille la branche comme celle des Outils.</summary>
+        public CorrectionPage Correction { get { return _correction; } }
+        /// <summary>Les écrits que la correction du livre lit : ceux de ce livre, dans l'ordre de la Pile.</summary>
+        public List<BinderItem> CorrectionTexts()
+        {
+            var texts = new List<BinderItem>();
+            if (_project == null || _item == null) return texts;
+            foreach (var item in _project.TextsIn(_item))
+                if (item.Kind == ItemKind.Text && item.Document != null && !item.IsDescendantOf(_project.Trash) && !ProofScope.IsExcluded(item)) texts.Add(item);
+            return texts;
+        }
+        /// <summary>Les écrits de ce livre exclus de ses relevés (clic droit › « Exclure des relevés de correction »).</summary>
+        public int CorrectionExcluded()
+        {
+            return _project == null || _item == null ? 0 : ProofScope.ExcludedCount(_item, _project.TextsIn(_item));
         }
 
         public BookView()
@@ -168,10 +189,22 @@ namespace Marabook.App
             _statsTab = Tab("calculator-fill", "Statistiques", Scrolled(_stats));
             _tabs.Items.Add(_statsTab);
 
-            _publication = new BookPublicationTab();
-            _publication.OpenParagraphRequested += delegate(BinderItem text, int paragraph)
+            // « Correction » : la page des Outils, posée ici et bornée à ce livre. Elle ne lit le livre
+            // qu'à l'affichage de l'onglet.
+            _correction = new CorrectionPage(null, true);
+            _correction.Texts = CorrectionTexts;
+            _correction.ExcludedCount = CorrectionExcluded;
+            _correctionTab = Tab("check-square-bold", "Correction", _correction);
+            _tabs.Items.Add(_correctionTab);
+
+            _prepress = new BookPrepressTab();
+            _prepress.OpenParagraphRequested += delegate(BinderItem text, int paragraph)
             { var h = OpenParagraphRequested; if (h != null) h(text, paragraph); };
-            _publication.PrintDismissedChanged += delegate { var h = Changed; if (h != null) h(); };
+            _prepress.PrintDismissedChanged += delegate { var h = Changed; if (h != null) h(); };
+            _prepressTab = Tab("printer-bold", BookPrepressTab.Label, Scrolled(_prepress));
+            _tabs.Items.Add(_prepressTab);
+
+            _publication = new BookPublicationTab();
             _publication.PublishRequested += delegate(BinderItem book)
             { var h = PublishRequested; if (h != null) h(book); };
             _publication.EpubRequested += delegate(BinderItem book)
@@ -199,7 +232,7 @@ namespace Marabook.App
         // LE BANDEAU DU LIVRE RESTE EN HAUT (01/12/2026, Rémi) : au-dessus des onglets, jamais glissé entre
         // deux sections d’un onglet. Ses actions suivent l’onglet : « Textes » garde les siennes (filtres,
         // Curation, « Nouveau ▾ ») ; « Gabarits & Format » : « Nouveau gabarit… », « Importer… » ;
-        // « Publication » : « Publier… », « Créer un EPUB… » ; Édition, Styles et Statistiques : le titre seul.
+        // « Publication » : « Publier… », « Créer un EPUB… » ; les autres onglets : le titre seul.
         private readonly Grid _bannerHost = new Grid();
         private ViewBanner _textsBanner, _formatBanner, _publicationBanner, _plainBanner;
 
@@ -264,6 +297,7 @@ namespace Marabook.App
         private void RefreshCountingTab()
         {
             if (_tabs.SelectedItem == _publicationTab) _publication.Refresh();
+            else if (_tabs.SelectedItem == _correctionTab) { if (_item != null) _correction.Load(_project, _item); }
             else if (_tabs.SelectedItem == _statsTab) _stats.Refresh();
             else if (_tabs.SelectedItem == _formatTab) _calculator.RefreshPages(); // le nombre de pages du livre, pour le calculateur
         }
@@ -380,6 +414,7 @@ namespace Marabook.App
             }
             else _format.Sync();
             _publication.Load(book, project, PageCounter);
+            _prepress.Load(book, project);
             _stats.Load(book, project, PageCounter);
             _calculator.Load(book, PageCounter);
             _syncingFlow = true;
@@ -425,6 +460,8 @@ namespace Marabook.App
             _edition.Clear();
             _format.Clear();
             _publication.Clear();
+            _prepress.Clear();
+            _correction.Stop();
             _stats.Clear();
             _calculator.Clear();
         }
@@ -476,6 +513,7 @@ namespace Marabook.App
         /// <summary>Sonde : la case « Avertir des enchaînements de pages ».</summary>
         internal CheckBox FlowWarningsBoxForProbe { get { return _flowWarnings; } }
         internal BookPublicationTab PublicationForProbe { get { return _publication; } }
+        internal BookPrepressTab PrepressForProbe { get { return _prepress; } }
         internal BookStatsTab StatsForProbe { get { return _stats; } }
 
         /// <summary>Relais du compteur de pages vers le corkboard du livre
@@ -496,9 +534,9 @@ namespace Marabook.App
             _format.Sync();
         }
 
-        /// <summary>L'onglet courant (les sondes) : 0 Textes … 4 Statistiques, 5 Publication.</summary>
+        /// <summary>L'onglet courant (les sondes) : 0 Textes … 4 Statistiques, 5 Correction, 6 Maquette prépresse, 7 Publication.</summary>
         /// <summary>Tutoriel (29/10) : l'onglet par son libellé (« Textes »,
-        /// « Édition », « Gabarits & Format », « Styles », « Statistiques », « Publication »).</summary>
+        /// « Édition », « Gabarits & Format », « Styles », « Statistiques », « Correction », « Maquette prépresse », « Publication »).</summary>
         internal bool SelectTabForTutorial(string label)
         {
             foreach (var item in _tabs.Items)

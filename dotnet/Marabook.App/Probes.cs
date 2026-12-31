@@ -364,6 +364,25 @@ namespace Marabook.App
         {
             var top = _frameSource;
             if (top == null) return;
+            // EN FENÊTRE VISIBLE (31/12/2026) : le début d'une image ne suffit pas. Ce qui répond au clic vient
+            // de la scène RENDUE ; rendre la main au battement laissait un clic injecté viser la scène d'avant
+            // (le nom d'une section de la Pile tout juste reconstruite : le clic tombait sur le fond de la liste).
+            // On attend donc que le lot de composition en cours soit rendu — une image, pas davantage.
+            if (!ProbeInput.IsHeadless(top))
+            {
+                try
+                {
+                    var visual = Avalonia.Rendering.Composition.ElementComposition.GetElementVisual(top);
+                    if (visual != null)
+                    {
+                        var rendered = visual.Compositor.RequestCompositionBatchCommitAsync().Rendered;
+                        if (!rendered.IsCompleted)
+                            try { await rendered.WaitAsync(TimeSpan.FromMilliseconds(250)); } catch (TimeoutException) { }
+                        return;
+                    }
+                }
+                catch (Exception) { } // fenêtre en cours de fermeture : le battement de l'écran fait foi
+            }
             var frame = new TaskCompletionSource<bool>();
             try { top.RequestAnimationFrame(delegate { frame.TrySetResult(true); }); }
             catch (Exception) { return; }

@@ -3541,6 +3541,7 @@ namespace Marabook.App
             if (_welcome != null) _welcome.Release();
             // Quitter n'attend jamais la correction différée (batch 29).
             if (_correctionPage != null) _correctionPage.Stop(); // l'analyse du livre non plus (2.2.0)
+            _bookView.Correction.Stop();
             _editor.ShutdownProofing();
             EndRecovery(); // fermeture propre : témoin et secours retirés (18/09)
             ReleaseLock(); // le verrou du .plot aussi (1.0.3)

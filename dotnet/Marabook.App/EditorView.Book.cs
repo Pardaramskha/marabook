@@ -137,6 +137,7 @@ namespace Marabook.App
         internal void RestoreSpotFromPage(BinderItem item, ProofSpot spot)
         {
             if (item == null || spot == null) return;
+            ProofNotebook.ForgetDismissed(_project, item, spot); // sa ligne « Écarté » du carnet s'en va avec lui
             if (ReferenceEquals(item, _item)) { _checkHost.UnignoreSpot(spot); return; }
             item.ProofHere.RemoveAll(delegate(ProofSpot known) { return ReferenceEquals(known, spot) || known.Same(spot); });
         }

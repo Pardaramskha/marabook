@@ -68,7 +68,7 @@ namespace Marabook.App
             // Les mots inconnus du projet (1.0.5, Rémi) : tout ce que
             // l'orthographe rougit, en une liste à cocher — apprendre en lot.
             var unknown = _unknownButton = Buttons.IconText("magnifying-glass-bold", "Noms inconnus",
-                "Ouvrir la page Correction : les noms que le correcteur ne connaît pas dans tout le livre, à enseigner d'un coup",
+                "Les noms inconnus de tout le livre, à enseigner d'un coup",
                 Buttons.Bar, Buttons.Look.Outline);
             unknown.Margin = new Thickness(8, 0, 0, 0);
             unknown.Click += delegate { if (UnknownWordsRequested != null) UnknownWordsRequested(); };

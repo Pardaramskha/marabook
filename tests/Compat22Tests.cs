@@ -49,7 +49,7 @@ namespace Marabook.Tests
                 var written = new List<string>();
                 foreach (var key in NewKeys) if (manifest.Contains(key)) written.Add(key);
                 t.Check(manifest.Length > 0 && written.Count == 0, "aucune clé de la 2.2 n'est écrite tant qu'elle ne sert pas (" + string.Join(", ", written.ToArray()) + ")");
-                t.Check(manifest.Contains("\"version\":49") || manifest.Contains("\"version\": 49"), "le format du fichier reste le 49");
+                t.Check(manifest.Contains("\"version\":50") || manifest.Contains("\"version\": 50"), "le format du fichier est le 50 : un Marabook d'avant l'ouvre en lecture seule");
             }
             finally { try { File.Delete(path); } catch (Exception) { } }
         }

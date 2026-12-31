@@ -217,7 +217,7 @@ namespace Marabook.App
             _title.Text = "Carnet";
             _lead.Text = "Tout ce qui a été relevé, par Marabook ou par un relecteur, et ce que c'est devenu d'une version à l'autre.";
             if (_project == null) { _lead.Text = "Ouvrez un projet : le carnet est le sien."; return; }
-            var import = Buttons.Text("Importer", "Lire un tableau de relevés (CSV) ; Marabook montre ce qu'il a compris avant d'écrire", Buttons.Bar, Buttons.Look.Outline);
+            var import = Buttons.Text("Importer", "Lire un tableau de relevés (CSV), montré avant d'être écrit", Buttons.Bar, Buttons.Look.Outline);
             import.Tag = "notebook-import";
             import.Click += async delegate
             {
@@ -356,7 +356,7 @@ namespace Marabook.App
             AddCell(grid, 1, passage);
             AddCell(grid, 2, new TextBlock { Text = entry.OriginLabel, Foreground = Chrome.Ink, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             AddCell(grid, 3, StatePill(entry.State));
-            var more = Buttons.Text("⋯", "Changer l'état de ce relevé, ou le retirer du carnet", Buttons.Compact, Buttons.Look.Outline);
+            var more = Buttons.Icon("dots-three-vertical-bold", "Changer l'état, ou retirer du carnet", Buttons.Compact, Buttons.Look.Calm);
             more.Tag = "notebook-more-actions";
             Avalonia.Automation.AutomationProperties.SetName(more, "Actions sur ce relevé");
             var menu = new MenuFlyout();

@@ -3194,12 +3194,12 @@ namespace Marabook.App
             }
             if (shown == 0) menu.Items.Add(new MenuItem { Header = "Aucune suggestion", IsEnabled = false });
             menu.Items.Add(new Separator());
-            var here = new MenuItem { Header = "Écarter ici" };
+            var here = new MenuItem { Header = "Ignorer" };
             here.Click += delegate { _spellIgnoredHere.Add(Correction.FrenchTokenizer.Fold(finding.Word)); RunSpell(); };
             menu.Items.Add(here);
             var inProject = new MenuItem
             {
-                Header = "Écarter « " + finding.Word + " » dans ce projet",
+                Header = "Ignorer « " + finding.Word + " » dans ce projet",
                 [ToolTip.TipProperty] = "Le mot ne sera plus signalé dans ce projet"};
             inProject.Click += delegate
             {

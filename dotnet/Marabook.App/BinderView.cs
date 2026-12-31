@@ -1873,6 +1873,17 @@ namespace Marabook.App
                 var active = _project.ActiveScope() == item;
                 plan.Toggle(MenuPlan.State, "Projet actif", active, delegate { SetActiveScope(active ? null : item); });
             }
+            // Exclure des relevés de correction (31/12/2026, Rémi) : un brouillon, un hors-livre gardé dans
+            // le livre — la correction du livre ne le lit plus. Une bascule annulable, cochée quand il est exclu.
+            if (item.Kind == ItemKind.Text && item.Document != null && rootKey != Project.KeyTrash)
+            {
+                var proofBook = item.EnclosingBook();
+                if (proofBook != null && proofBook.Book != null)
+                {
+                    var excluded = ProofScope.IsExcluded(item);
+                    plan.Toggle(MenuPlan.State, "Exclure des relevés de correction", excluded, delegate { SetProofExcluded(item, !excluded); });
+                }
+            }
             // Épingler sur l'Accueil (batch 41) : une bascule annulable.
             plan.Toggle(MenuPlan.State, "Épingler à l'accueil", item.Pinned, delegate { TogglePin(item); });
             if (item.Kind == ItemKind.Text || item.Kind == ItemKind.Sheet)
@@ -2410,6 +2421,13 @@ namespace Marabook.App
         }
 
         /// <summary>Le projet actif (1.0.5-a) : posé ou retiré, annulable.</summary>
+        /// <summary>Exclut un écrit des relevés de correction de son livre, ou l'y remet — par l'historique.</summary>
+        public void SetProofExcluded(BinderItem item, bool excluded)
+        {
+            if (item == null || ProofScope.IsExcluded(item) == excluded) return;
+            RunAndSelect(new DelegateAction(delegate { ProofScope.SetExcluded(item, excluded); }, delegate { ProofScope.SetExcluded(item, !excluded); }), null, null);
+        }
+
         public void SetActiveScope(BinderItem item)
         {
             if (_project == null) return;

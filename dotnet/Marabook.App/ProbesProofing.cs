@@ -24,17 +24,11 @@ namespace Marabook.App
     /// sur la ligne, « Appliquer » à droite. MARABOOK_PROBE_ONLY=relecture la joue seule.</summary>
     public static partial class Probes
     {
-        /// <summary>Une entrée du sous-menu « Écarter » du clic droit (2.2.0) : les mêmes mots que le panneau.</summary>
+        /// <summary>Une façon d'ignorer du clic droit (31/12/2026) : « Ignorer », puis les autres portées, à plat.</summary>
         private static MenuItem DismissEntry(ContextMenu menu, string label)
         {
-            var dismiss = MenuEntry(menu, delegate(string t) { return t == "Écarter"; });
-            if (dismiss == null) return null;
-            foreach (var entry in dismiss.Items)
-            {
-                var item = entry as MenuItem;
-                if (item != null && label.Equals(item.Header as string)) return item;
-            }
-            return null;
+            if (MenuEntry(menu, delegate(string t) { return t == "Ignorer"; }) == null) return null;
+            return MenuEntry(menu, delegate(string t) { return t == label; });
         }
 
         private static MenuItem MenuEntry(ContextMenu menu, Func<string, bool> match)
@@ -294,7 +288,7 @@ namespace Marabook.App
                 var everywhere = shell.Editor.DismissChoicesForProbe(spelling).FirstOrDefault(delegate(DismissChoice c) { return c.Label == "Dans cet écrit"; });
                 if (everywhere != null) everywhere.Run();
                 await Settle();
-                Check(everywhere != null && text.ProofIgnored.Contains("marabout"), "« Écarter ▾ › Dans cet écrit » inscrit le mot dans la liste de l'écrit");
+                Check(everywhere != null && text.ProofIgnored.Contains("marabout"), "« ⋮ › Ignorer dans cet écrit » inscrit le mot dans la liste de l'écrit");
                 composed.Undo();
                 await Settle();
                 Check(!text.ProofIgnored.Contains("marabout") && shell.LastHistoryNoticeForProbe == "Annulé : Mot écarté dans cet écrit", "Ctrl+Z l'en retire (« " + shell.LastHistoryNoticeForProbe + " »)");
@@ -304,7 +298,7 @@ namespace Marabook.App
                 composed.PlaceCaretForProbe(0, spelling.Start + 2);
                 await Settle();
                 menu = await RightClickAtCaret(shell, top);
-                var inProject = DismissEntry(menu, "Dans tout le projet");
+                var inProject = DismissEntry(menu, "Ignorer dans tout le projet");
                 if (inProject != null) inProject.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 if (menu != null) menu.Close();
                 await Settle();

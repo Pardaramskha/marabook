@@ -188,7 +188,7 @@ namespace Marabook.App
                 shell.SetRightPanelPublic(RightPanel.Correction);
                 await Settle();
                 // 2.2.0, lot 2 : le panneau refait — trois niveaux, les noms inconnus de côté, un groupe par ligne,
-                // une fiche ouverte, « Corriger » et « Écarter ▾ ».
+                // une fiche ouverte, « Corriger », « Ignorer » et « ⋮ ».
                 var panel = editor.CorrectionPanel;
                 Func<string, List<Control>> tagged = delegate(string tag) { return panel.GetVisualDescendants().OfType<Control>().Where(delegate(Control c) { return tag.Equals(c.Tag); }).ToList(); };
                 Check(editor.FindingCount >= 3, "l'écrit garni relève tezte, fôte et Varenh (" + editor.FindingCount + ")");
@@ -204,10 +204,10 @@ namespace Marabook.App
                 Check(tezte != null && tagged("corr-group").Count >= 2 && tagged("corr-open").Count == 0, "un groupe par ligne, fermé à l'ouverture (" + tagged("corr-group").Count + ")");
                 if (tezte != null) editor.OpenGroupForProbe(tezte, 0);
                 await ProbeUntil(delegate { return tagged("corr-fix").Count == 1; }, 6000); // les propositions du dictionnaire arrivent en fond
-                Check(tagged("corr-open").Count == 1 && tagged("corr-fix").Count == 1 && tagged("corr-dismiss").Count == 1, "le groupe « tezte » ouvert : une fiche, « Corriger » et « Écarter ▾ »");
+                Check(tagged("corr-open").Count == 1 && tagged("corr-fix").Count == 1 && tagged("corr-dismiss").Count == 1 && tagged("corr-more").Count == 1, "le groupe « tezte » ouvert : une fiche, « Corriger », « Ignorer » et le menu « ⋮ »");
                 Check(tagged("corr-fix-all").Count == 0, "…pas de « Corriger les N » pour un seul passage");
                 var labels = string.Join(" | ", editor.DismissChoicesForProbe(tezte.Findings[0]).Select(delegate(DismissChoice c) { return c.Label; }).ToArray());
-                Check(labels == "Ici seulement | Dans cet écrit | Dans tout le projet | Ajouter au dictionnaire", "« Écarter ▾ » d'un mot inconnu : " + labels);
+                Check(labels == "Ici seulement | Dans cet écrit | Dans tout le projet | Ajouter au dictionnaire", "les façons d'ignorer un mot inconnu : " + labels);
                 editor.SetPanelLevelForProbe(Marabook.Correction.ProofLevel.Style);
                 await Settle();
                 Check(editor.PanelEmptyForProbe == "Plus rien à relever à ce niveau.", "un niveau vide dit « Plus rien à relever à ce niveau. », pas « tout est propre »");
@@ -218,7 +218,7 @@ namespace Marabook.App
                 inItem.Run();
                 await ProbeUntil(delegate { return editor.FindingCount == countBefore - 1; }, 4000); // l'analyse repasse en fond
                 await Task.Delay(700); await Settle(); // …et le relevé ne revient pas : une passe de plus (debounce de 600 ms) a le temps de finir
-                Check(chapter.ProofIgnored.Count == 1 && chapter.ProofIgnored[0] == "tezte", "« Écarter ▾ › Dans cet écrit » inscrit « tezte » dans la liste de CET écrit (" + string.Join(", ", chapter.ProofIgnored) + ")");
+                Check(chapter.ProofIgnored.Count == 1 && chapter.ProofIgnored[0] == "tezte", "« ⋮ › Ignorer dans cet écrit » inscrit « tezte » dans la liste de CET écrit (" + string.Join(", ", chapter.ProofIgnored) + ")");
                 Check(shell.Project.ProofIgnored.Count == 0 && !AppSettings.ProofIgnored.Contains("tezte"), "…ni dans le projet, ni dans l'application");
                 Check(editor.FindingCount == countBefore - 1, "…et le relevé disparaît (" + countBefore + " → " + editor.FindingCount + ")");
                 Check(editor.PanelFootForProbe == "0 corrigées, 1 écartée", "le pied du panneau compte : « " + editor.PanelFootForProbe + " »");
@@ -318,7 +318,7 @@ namespace Marabook.App
                         await Settle();
                         var bookView = shell.BookViewPublic;
                         Check(bookView.FlowWarningsBoxForProbe.IsChecked == true, "Gabarits & Format › Contenu & Fichiers : la case suit le livre (cochée)");
-                        bookView.SelectedTab = 5;
+                        bookView.SelectedTab = 7;
                         await Settle();
                         var publication = bookView.PublicationForProbe;
                         Check(publication.RowIsRedForProbe("flow-row") == true, "check-list : la ligne d'enchaînement est là, en rouge (critique)");
@@ -382,7 +382,7 @@ namespace Marabook.App
                         else Check(true, "(graphique sans place à l'écran : tracé non vérifié)");
                         stats.ChartToggleForProbe.IsChecked = false;
                         await Settle();
-                        bookView.SelectedTab = 5;
+                        bookView.SelectedTab = 7;
                         await Settle();
                         bookView.FlowWarningsBoxForProbe.IsChecked = false;
                         await Settle();
@@ -1497,12 +1497,12 @@ namespace Marabook.App
                         foreach (var entry in menu.Items) { var item = entry as MenuItem; if (item != null) headers.Add(item.Header as string ?? ""); }
                         Check(headers.Contains("Couper") && headers.Contains("Coller") && headers.Contains("Tout sélectionner"),
                             "clic droit dans le corps Markdown : Couper / Copier / Coller / Tout sélectionner (" + string.Join(" · ", headers.ToArray()) + ")");
-                        Check(headers.Contains("texte") && headers.Contains("Écarter ici") && headers.Exists(delegate(string h) { return h.StartsWith("Ajouter « tezte »"); }),
-                            "…puis la suggestion « texte », Écarter ici, Ajouter au dictionnaire");
+                        Check(headers.Contains("texte") && headers.Contains("Ignorer") && headers.Exists(delegate(string h) { return h.StartsWith("Ajouter « tezte »"); }),
+                            "…puis la suggestion « texte », Ignorer, Ajouter au dictionnaire");
                         var plain = sheetView.BuildBodyMenuForProbe("Un tezte avec une fôte et [[Kaladinn]] dedans.".Length - 2);
                         var plainHeaders = new List<string>();
                         foreach (var entry in plain.Items) { var item = entry as MenuItem; if (item != null) plainHeaders.Add(item.Header as string ?? ""); }
-                        Check(plainHeaders.Count == 4 && !plainHeaders.Contains("Écarter ici"), "…et rien de plus sur un mot sain");
+                        Check(plainHeaders.Count == 4 && !plainHeaders.Contains("Ignorer"), "…et rien de plus sur un mot sain");
                     }
                     // 1.0.5-b : le clic droit au-delà de la première ligne —
                     // l'index sous le point d'un [[lien]] de la seconde ligne

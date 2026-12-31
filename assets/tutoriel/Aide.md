@@ -575,8 +575,10 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
   * La page **Correction** de la Pile analyse le livre ou le dossier actif en entier. Vous pouvez continuer d'écrire pendant qu'elle travaille.
 
 * (123) Les relevés
-  * L'onglet **Relevés** regroupe les alertes par mot ou par règle. Un clic sur un passage ouvre l'écrit à cet endroit. Quand tous les passages d'un groupe reçoivent la même correction sûre, « Corriger les N » les traite d'un coup, et `Ctrl+Z` annule le tout.
-  * **Écarter** cesse de relever un point : ici seulement, dans cet écrit, ou dans tout le projet. L'onglet **Écartés** les garde tous : vous y rétablissez ce que vous voulez.
+  * L'onglet **Relevés** regroupe les alertes par mot ou par règle. Un clic sur un passage ouvre l'écrit à cet endroit, en vue scindée à côté de la liste ; si la fenêtre est trop étroite, il s'ouvre dans un nouvel onglet. Quand tous les passages d'un groupe reçoivent la même correction sûre, « Corriger les N » les traite d'un coup, et `Ctrl+Z` annule le tout.
+  * **Ignorer** cesse de relever un passage, à cet endroit seulement. Le bouton **⋮** à côté va plus loin : ignorer dans cet écrit, dans tout le projet, ne plus relever la règle, ou ajouter le mot au dictionnaire. L'onglet **Écartés** les garde tous : vous y rétablissez ce que vous voulez.
+  * Dans un Livre, l'onglet **Correction** ouvre la même page, bornée aux écrits de ce livre : inutile de passer par un texte.
+  * Un brouillon ou un hors-livre gardé dans le Livre peut rester en dehors : clic droit sur l'écrit, **Exclure des relevés de correction**. Une coche le marque dans le menu ; le même geste le fait revenir.
 
 * (123) Les noms inconnus
   * L'onglet **Noms inconnus** liste les mots que le dictionnaire ne connaît pas, avec leur nombre de passages. Cochez vos noms de personnages et de lieux, puis enseignez-les : ils rejoignent le dictionnaire du projet.
@@ -593,8 +595,9 @@ Balise de chaque étape : 1 = Écrivain, 2 = Éditeur, 3 = Cinglé ; sans balise
   * La **norme des dialogues** s'y choisit aussi : tirets ou guillemets, et la façon de les enchaîner.
 
 * (23) Le contrôle avant impression
-  * Dans un Livre, l'onglet **Publication** porte, sous la check-list, le **contrôle avant impression**. « Contrôler le livre » le met en pages et relève un titre resté seul en bas de page, une page vide, un mot coupé entre deux pages, un numéro sur une page sans folio et les mentions légales à revoir.
+  * Dans un Livre, l'onglet **Maquette prépresse** porte le **contrôle avant impression**. « Contrôler le livre » le met en pages et relève un titre resté seul en bas de page, une page vide, un mot coupé entre deux pages, un numéro sur une page sans folio et les mentions légales à revoir.
   * Il relève aussi ce qui se voit à l'impression : une ligne aux espaces quatre fois trop larges, une fin de paragraphe réduite à un bout de mot, un ornement resté seul en bas de page, un numéro ou un titre courant sur une page blanche, une dernière page de moins de trois lignes, un nombre de pages qui n'est pas un multiple de quatre, une page de titre dans une autre police que le corps, une image codée en couleur, des espaces fines et insécables mêlées dans les guillemets. Tous sont « À vérifier » : à vous de dire si c'est voulu.
+  * Les points se rangent par catégories, que l'on déplie d'un clic sur leur nom ; une longue liste arrive repliée, avec le compte de chacune.
   * « Y aller » ouvre l'écrit au bon endroit. « Écarter » retire un point de la liste pour ce livre. Le contrôle prévient : il n'empêche jamais d'exporter.
 
 # Les relectures

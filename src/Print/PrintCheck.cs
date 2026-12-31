@@ -60,6 +60,26 @@ namespace Marabook.Print
             "000-0-0000000-0-0", "Imprimerie Exemple", "Nom de l'éditeur", "Titre d'un autre ouvrage"
         };
 
+        /// <summary>LES CATÉGORIES (31/12/2026, Rémi) : la liste du contrôle se range par famille, pour qu'un
+        /// roman de 500 pages ne rende pas une liste sans fin. L'ordre est celui de l'affichage.</summary>
+        public static readonly string[] Categories =
+        {
+            "Bas et fins de page", "Lignes et coupures", "Folios et titres courants", "Polices et images", "Livre et mentions légales"
+        };
+
+        /// <summary>La catégorie d'un contrôle. Un contrôle inconnu va à la dernière : il se voit toujours.</summary>
+        public static string CategoryOf(string kind)
+        {
+            switch (kind)
+            {
+                case LoneTitle: case LoneOrnament: case EmptyPage: case ShortEnd: return Categories[0];
+                case SplitWord: case LooseLine: case Runt: case MixedSpaces: return Categories[1];
+                case Folio: case BlankDecor: return Categories[2];
+                case TitleFont: case ColorImage: return Categories[3];
+                default: return Categories[4];
+            }
+        }
+
         public static string LevelLabel(int level)
         {
             return level == Fault ? "Faute" : level == Verify ? "À vérifier" : "Non vérifié";

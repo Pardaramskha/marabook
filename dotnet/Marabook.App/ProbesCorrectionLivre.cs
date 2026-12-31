@@ -200,6 +200,7 @@ namespace Marabook.App
                 shell.ShowCorrection(CorrectionPage.TabFindings);
                 await Settle();
                 var target = page.FindingsForProbe[0];
+                shell.CorrectionSplitForced = false; // ici, l'écrit prend la place ; la vue scindée a sa cible (refonte3112)
                 page.OpenFirstForProbe();
                 await ProbeUntil(delegate { return shell.CurrentForProbe != null && shell.CurrentForProbe.Id == target.ItemId && editor.PanelOpenKeyForProbe != null; }, 8000);
                 Check(shell.CurrentForProbe != null && shell.CurrentForProbe.Id == target.ItemId && composed.SelectedPlainText() == target.Text,
@@ -391,6 +392,7 @@ namespace Marabook.App
             finally
             {
                 page.CancelForProbe();
+                shell.CorrectionSplitForced = null;
                 editor.BookBridgeAllowed = bridgeBefore;
                 AppSettings.AppCorrection = appBefore;
                 project.ProofProfile = projectProfile;

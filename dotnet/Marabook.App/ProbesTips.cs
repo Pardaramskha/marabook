@@ -121,6 +121,20 @@ namespace Marabook.App
                 if (log) Console.WriteLine("TIP " + at() + " en 2,5 s : mises en page " + layouts + ", déplacements " + moves + ", image demandée " + paints + (host == null ? "" : " ; visible=" + host.IsVisible + " taille=" + host.Bounds.Size));
                 var open = ToolTip.GetIsOpen(target);
                 if (log) Console.WriteLine("TIP " + at() + " déplacements vus : " + seen + " (5 injectés)");
+                // LA VRAIE SOURIS S'EN MÊLE (31/12/2026) : posée au-dessus de la fenêtre de sonde, elle reçoit du
+                // système un déplacement à chaque fenêtre de bulle qui s'ouvre ou se ferme sous elle ; l'application
+                // voit alors deux pointeurs se disputer la bulle, qui clignote. Ce n'est pas un défaut de Marabook
+                // (un auteur n'a qu'une souris) : on le reconnaît aux déplacements reçus, bien plus nombreux que
+                // les 155 injectés, et on le dit au lieu de juger.
+                var steady = opens == 1 && closes == 0 && open;
+                if (!steady && seen > 230)
+                {
+                    Console.WriteLine("  SAUTÉ  « " + ToolTip.GetTip(target) + " » : la vraie souris est au-dessus de la fenêtre de sonde (" + seen
+                        + " déplacements reçus pour 155 injectés) — écartez-la, ou jouez la sonde sans écran");
+                    RawMove(prefs, device, new Point(3, prefs.Bounds.Height - 3));
+                    await Task.Delay(500);
+                    continue;
+                }
                 Check(opens == 1 && closes == 0 && open, "survolé d'une main qui tremble, « " + ToolTip.GetTip(target) + " » s'ouvre une fois et reste ouverte trois secondes (ouvertures " + opens + ", fermetures " + closes + ")");
                 RawMove(prefs, device, new Point(3, prefs.Bounds.Height - 3));
                 await Task.Delay(500);
