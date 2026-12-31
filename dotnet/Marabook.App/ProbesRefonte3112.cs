@@ -59,6 +59,9 @@ namespace Marabook.App
                 await Settle();
                 var entryOn = excludeEntry(draft);
                 Check(ProofScope.IsExcluded(draft) && book.Book.ProofExcluded.Count == 1 && entryOn != null && entryOn.Icon != null, "…exclu, la ligne porte sa coche");
+                // La sonde complète joue toutes les cibles dans la même application : une cible d'avant a pu
+                // laisser le livre sur un autre onglet, et la page sur un autre livre. On repart de « Textes ».
+                bookView.SelectedTab = 0;
                 shell.Binder.SelectItem(book.Id, true);
                 for (var i = 0; i < 3; i++) await Settle();
 
@@ -72,7 +75,7 @@ namespace Marabook.App
                     "le contrôle avant impression a quitté Publication pour « " + BookPrepressTab.Label + " »");
 
                 // ---- l'onglet Correction : la page, bornée à ce livre
-                Check(page.AlertsForProbe == null && !page.RunningForProbe, "la correction du livre n'est pas lue tant que son onglet n'est pas montré");
+                Check(!page.RunningForProbe && (page.AlertsForProbe == null || !ReferenceEquals(page.ScopeForProbe, book)), "la correction du livre n'est pas lue tant que son onglet n'est pas montré");
                 Check(bookView.SelectTabForTutorial("Correction"), "le livre a son onglet « Correction »");
                 var done = await BookSettled(page, 25000);
                 Check(done && page.LastTextsForProbe == 2, "l'onglet lit les écrits de CE livre (" + page.LastTextsForProbe + "), pas ceux du projet ni l'écrit exclu");

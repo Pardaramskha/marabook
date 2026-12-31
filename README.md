@@ -174,7 +174,7 @@ Rejoignez [le serveur Discord de Marabook](https://discord.gg/VDzE64fmNB) pour d
 
 ## Licence
 
-**GNU GPL v3 ou ultérieure** (voir [LICENSE](LICENSE)). Marabook est un logiciel libre : vous pouvez l'utiliser, l'étudier, le modifier et le redistribuer, à condition que vos versions restent libres aux mêmes conditions. Les ressources embarquées gardent leurs propres licences (Grammalecte GPL-3.0+, dictionnaire MPL-2.0, Python PSF, icônes Phosphor MIT — détail dans [APPROVISIONNEMENT.md](APPROVISIONNEMENT.md)).
+**GNU GPL v3 ou ultérieure** (voir [LICENSE](LICENSE)). Marabook est un logiciel libre : vous pouvez l'utiliser, l'étudier, le modifier et le redistribuer, à condition que vos versions restent libres aux mêmes conditions. Les ressources embarquées gardent leurs propres licences (Grammalecte GPL-3.0+, dictionnaire MPL-2.0, Python PSF, icônes Phosphor MIT).
 
 ## Patch notes
 

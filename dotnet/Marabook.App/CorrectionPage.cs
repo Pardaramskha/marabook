@@ -122,6 +122,7 @@ namespace Marabook.App
         internal long LastMsForProbe;
         internal int LastReusedForProbe, LastTextsForProbe;
         internal List<BookAlert> AlertsForProbe { get { return _alerts; } }
+        internal object ScopeForProbe { get { return _scope; } }
         internal List<UnknownName> NamesForProbe { get { return _names; } }
         internal List<BookAlert> FindingsForProbe { get { return _findings; } }
         internal string NavCountForProbe(string tab) { return _navCount[tab].Text; }
