@@ -834,7 +834,10 @@ namespace Marabook.App
                         {
                             if (panel.InOverflow(command)) { later.Add(command); continue; }
                             if (ProbeAtHand(command)) continue;
-                            for (var i = 0; i < 3; i++) await Settle(); // la rangée finit de se poser
+                            // La rangée finit de se poser. Tant qu'il faut, et non trois tours (31/12/2026) : sur un
+                            // poste chargé (Mac Intel de GitHub), le ruban n'avait pas encore rangé la commande dans
+                            // son volet, et la sonde la disait hors d'atteinte.
+                            for (var i = 0; i < 60 && !panel.InOverflow(command) && !ProbeAtHand(command); i++) await Settle();
                             if (panel.InOverflow(command)) later.Add(command);
                             else if (!ProbeAtHand(command)) unreachable.Add(head + " › " + ProbeCommandName(command) + " (x " + (command.TranslatePoint(new Point(0, 0), shell) ?? new Point(-1, -1)).X.ToString("0") + ", large de " + command.Bounds.Width.ToString("0") + ", panneau " + panel.Bounds.Width.ToString("0") + ")");
                         }
