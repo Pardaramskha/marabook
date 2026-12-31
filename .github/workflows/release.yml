@@ -207,10 +207,11 @@ jobs:
           # vraie carte graphique ni session à elles — en fenêtre visible, le clic droit n'ouvrait pas son
           # menu (Windows, macOS) et le rendu plantait sur Mac Intel. Le dessin reste celui de Skia. La
           # sonde en fenêtre visible (--visible) se joue à la main, avant une fusion.
-          # Le Mac Intel de GitHub est un poste partagé, parfois plusieurs fois plus lent d'un essai à
-          # l'autre (31/12 : trois essais de suite tombés sur trois mesures de durée différentes). La sonde y
-          # est donc rejouée UNE fois quand elle échoue : un vrai défaut échoue deux fois, une lenteur passe.
-          $essais = if ('${{ matrix.rid }}' -eq 'osx-x64') { 2 } else { 1 }
+          # Les Mac de GitHub sont des postes partagés, parfois plusieurs fois plus lents d'un essai à
+          # l'autre (31/12 : quatre essais de suite tombés sur quatre mesures de durée différentes, Intel puis
+          # ARM). La sonde y est donc rejouée UNE fois quand elle échoue : un vrai défaut échoue deux fois,
+          # une lenteur passe.
+          $essais = if ('${{ runner.os }}' -eq 'macOS') { 2 } else { 1 }
           for ($essai = 1; $essai -le $essais; $essai++) {
             $reglages = Join-Path ([IO.Path]::GetTempPath()) "marabook-sonde-$essai.json"
             dotnet dotnet/Marabook.App/bin/Release/net8.0/Marabook.dll --probe --settings $reglages
