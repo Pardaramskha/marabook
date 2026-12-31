@@ -32,7 +32,7 @@ namespace Marabook.App
                 shell.Binder.SelectItem(book.Id, true);
                 for (var i = 0; i < 3; i++) await Settle();
                 var bookView = shell.BookViewForProbe;
-                Check(bookView.SelectTabForTutorial(BookPrepressTab.Label) && bookView.SelectedTab == 6, "le livre a son onglet « Maquette prépresse », avant Publication");
+                Check(bookView.SelectTabForTutorial(BookPrepressTab.Label) && bookView.SelectedTab == 6, "le livre a son onglet « Prépresse », avant Publication");
                 for (var i = 0; i < 2; i++) await Settle();
                 var publication = bookView.PrepressForProbe;
                 Check((publication.RunTipForProbe ?? "").Length <= 80, "l'infobulle de « Contrôler le livre » tient en une ligne (" + (publication.RunTipForProbe ?? "").Length + " signes)");

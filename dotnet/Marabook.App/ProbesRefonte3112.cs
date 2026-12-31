@@ -9,14 +9,14 @@ using Marabook.Settings;
 
 namespace Marabook.App
 {
-    /// <summary>Cible « refonte3112 » (31/12/2026, Rémi) : les onglets « Correction » et « Maquette prépresse »
+    /// <summary>Cible « refonte3112 » (31/12/2026, Rémi) : les onglets « Correcteur » et « Prépresse »
     /// du Livre, « Ignorer » et son menu « ⋮ » dans la page Correction, des infobulles qui tiennent à l'écran.</summary>
     public static partial class Probes
     {
         private static async Task ProbeRefonte3112(MainWindow shell)
         {
             var project = shell.Project;
-            Console.WriteLine("-- refonte du 31/12 : onglets Correction et Maquette prépresse du Livre, « Ignorer » et « ⋮ », infobulles courtes");
+            Console.WriteLine("-- refonte du 31/12 : onglets Correcteur et Prépresse du Livre, « Ignorer » et « ⋮ », infobulles courtes");
             var editor = shell.Editor;
             var writings = project.Category(Project.KeyWritings);
             var appBefore = AppSettings.AppCorrection;
@@ -68,7 +68,7 @@ namespace Marabook.App
                 // ---- les onglets du livre
                 var tabs = bookView.TabsForProbe as TabControl;
                 var labels = tabs.Items.OfType<TabItem>().Select(delegate(TabItem t) { return t.Tag as string; }).ToArray();
-                Check(string.Join(" | ", labels).EndsWith("Statistiques | Correction | " + BookPrepressTab.Label + " | Publication"),
+                Check(string.Join(" | ", labels).EndsWith("Statistiques | Correcteur | " + BookPrepressTab.Label + " | Publication"),
                     "les onglets du livre : " + string.Join(" | ", labels));
                 Check(!bookView.PublicationForProbe.GetType().GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)
                     .Any(delegate(System.Reflection.MethodInfo m) { return m.Name == "RunPrintCheck"; }) && bookView.PrepressForProbe != null,
@@ -76,7 +76,7 @@ namespace Marabook.App
 
                 // ---- l'onglet Correction : la page, bornée à ce livre
                 Check(!page.RunningForProbe && (page.AlertsForProbe == null || !ReferenceEquals(page.ScopeForProbe, book)), "la correction du livre n'est pas lue tant que son onglet n'est pas montré");
-                Check(bookView.SelectTabForTutorial("Correction"), "le livre a son onglet « Correction »");
+                Check(bookView.SelectTabForTutorial("Correcteur"), "le livre a son onglet « Correcteur »");
                 var done = await BookSettled(page, 25000);
                 Check(done && page.LastTextsForProbe == 2, "l'onglet lit les écrits de CE livre (" + page.LastTextsForProbe + "), pas ceux du projet ni l'écrit exclu");
                 Check(page.SubtitleForProbe.Contains("2 écrits") && page.SubtitleForProbe.Contains("1 exclu"), "…et le dit : « " + page.SubtitleForProbe + " »");
@@ -126,7 +126,7 @@ namespace Marabook.App
                     if (tip == null) continue;
                     foreach (var line in tip.Split('\n')) if (line.Length > longest.Length) longest = line;
                 }
-                Check(longest.Length <= 100, "aucune infobulle de la Correction ni de la Maquette prépresse ne dépasse cent signes par ligne (la plus longue : " + longest.Length + ")");
+                Check(longest.Length <= 100, "aucune infobulle du Correcteur ni de la Prépresse ne dépasse cent signes par ligne (la plus longue : " + longest.Length + ")");
 
                 // ---- un passage s'ouvre en vue scindée ; à l'étroit, dans un nouvel onglet
                 var lum = page.FindingsForProbe.FirstOrDefault(delegate(BookAlert a) { return a.Text == "lumièrre"; });

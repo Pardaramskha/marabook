@@ -110,7 +110,7 @@ Elles se découpent selon le mode d'utilisation (écrivain, éditeur, cinglé) q
 
 * Aperçu des pages avant export
 * Fonds perdus, grille de lignes, veuves et orphelines
-* Vérification du Livre avant impression (onglet Maquette prépresse)
+* Vérification du Livre avant impression (onglet Prépresse)
 * Préréglages d'export pour l'imprimeur
 
 ### En DLC (gratuit aussi)

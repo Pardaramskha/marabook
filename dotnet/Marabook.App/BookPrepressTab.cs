@@ -9,12 +9,12 @@ using Marabook.Model;
 
 namespace Marabook.App
 {
-    /// <summary>L'onglet « Maquette prépresse » de la page livre (31/12/2026, Rémi) : LE CONTRÔLE AVANT
+    /// <summary>L'onglet « Prépresse » de la page livre (31/12/2026, Rémi) : LE CONTRÔLE AVANT
     /// IMPRESSION (2.2.0, lot 9), sorti de l'onglet Publication où il se cachait sous la check-list. À la
     /// demande (il met le livre en pages) — Print.PrintCheck fait le travail, ici on montre.</summary>
     public class BookPrepressTab : StackPanel
     {
-        public const string Label = "Maquette prépresse";
+        public const string Label = "Prépresse";
 
         private BinderItem _item;
         private Project _project;

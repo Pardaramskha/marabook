@@ -37,7 +37,7 @@ namespace Marabook.App
         private readonly BookEditionTab _edition;
         private readonly BookFormatPanel _format;
         private readonly BookPublicationTab _publication;
-        // « Correction » et « Maquette prépresse » (31/12/2026, Rémi) : la correction du livre entier sans
+        // « Correcteur » et « Prépresse » (31/12/2026, Rémi) : la correction du livre entier sans
         // passer par un texte, et le contrôle avant impression sorti de Publication.
         private readonly CorrectionPage _correction;
         private readonly BookPrepressTab _prepress;
@@ -194,7 +194,7 @@ namespace Marabook.App
             _correction = new CorrectionPage(null, true);
             _correction.Texts = CorrectionTexts;
             _correction.ExcludedCount = CorrectionExcluded;
-            _correctionTab = Tab("check-square-bold", "Correction", _correction);
+            _correctionTab = Tab("check-square-bold", "Correcteur", _correction);
             _tabs.Items.Add(_correctionTab);
 
             _prepress = new BookPrepressTab();
@@ -534,9 +534,9 @@ namespace Marabook.App
             _format.Sync();
         }
 
-        /// <summary>L'onglet courant (les sondes) : 0 Textes … 4 Statistiques, 5 Correction, 6 Maquette prépresse, 7 Publication.</summary>
+        /// <summary>L'onglet courant (les sondes) : 0 Textes … 4 Statistiques, 5 Correcteur, 6 Prépresse, 7 Publication.</summary>
         /// <summary>Tutoriel (29/10) : l'onglet par son libellé (« Textes »,
-        /// « Édition », « Gabarits & Format », « Styles », « Statistiques », « Correction », « Maquette prépresse », « Publication »).</summary>
+        /// « Édition », « Gabarits & Format », « Styles », « Statistiques », « Correcteur », « Prépresse », « Publication »).</summary>
         internal bool SelectTabForTutorial(string label)
         {
             foreach (var item in _tabs.Items)

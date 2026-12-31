@@ -71,7 +71,7 @@ namespace Marabook.App
             T("locutions", "locutions et petits signes : vérificateur, niveaux, corrections (2.2.0)", ProbeLocutions),
             T("dialogue-norme", "dialogues à la norme de la maison : vérificateur, niveaux, corrections (2.2.0)", ProbeDialogueNorme),
             T("panneau", "panneau de correction : niveaux, groupes, corriger, écarter (2.2.0)", ProbePanneau),
-            T("refonte3112", "onglets Correction et Maquette prépresse du Livre, « Ignorer » et « ⋮ », infobulles courtes (2.2.0)", ProbeRefonte3112),
+            T("refonte3112", "onglets Correcteur et Prépresse du Livre, « Ignorer » et « ⋮ », infobulles courtes (2.2.0)", ProbeRefonte3112),
             T("reglages", "réglages de correction : page, profils, niveaux (2.2.0)", ProbeReglages),
             T("museum", "Muséum des skins", ProbeMuseum),
             T("dette", "lot « dette » (novembre)", ProbeDebt),
