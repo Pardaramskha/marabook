@@ -287,6 +287,20 @@ namespace Marabook.App
         /// sonde passe par là) dans sa passe de rendu, au plus soixante fois par seconde — une file vide ne
         /// dit pas que la passe a eu lieu. Ce qui dépend d'une MINUTERIE ou d'une ANIMATION ne s'attend pas
         /// ici : la sonde attend sa condition avec ProbeUntil.</summary>
+        /// <summary>LE POSTE PARTAGÉ LENT (31/12/2026) : le Mac Intel de GitHub, qui sert plusieurs travaux à la
+        /// fois — la même sonde y mesure 30 ms un jour et 117 le lendemain, sans que le code ait changé. Les
+        /// contrôles de DURÉE y prennent de la marge ; partout ailleurs (et chez qui développe) ils restent
+        /// stricts. Ce qui se compte (recalculs, passes, lignes) ne prend jamais de marge.</summary>
+        internal static bool SharedSlowRunner
+        {
+            get
+            {
+                return Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true"
+                    && System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX)
+                    && System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.X64;
+            }
+        }
+
         private static async Task Settle()
         {
             if (Restful) await Task.Delay(120);
